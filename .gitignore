@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# training outputs and datasets never go in git (they live in runs/, data/, or the HF Hub)
+runs/
+data/
+*.pt
+*.ckpt
+*.safetensors
+*.gguf
+.env
+scripts/kaggle/build/

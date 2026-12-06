@@ -1,0 +1,117 @@
+"""Grounding gate: deterministic check that a report states only what tools returned.
+
+This is the anti-hallucination core of every orthoagent agent. The LLM may choose which tools
+to call and how to phrase things; it may not invent a number. Rules:
+
+    UNKNOWN_EVIDENCE      a finding cites a call_id that does not exist
+    FAILED_EVIDENCE       a finding cites a tool call that returned an error
+    UNGROUNDED_FIELD      a numeric field is not a rounding of a number in the cited outputs
+    CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
+    UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
+    WRONG_CASE            the report is about a different case than any tool looked at
+
+'Rounding of' means: equal to the tool value rounded to 0-4 decimals (23.47 -> 23.5 or 23 ok;
+24 not ok). Small integers equal to the number of findings are allowed in the text (counts).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from pydantic import BaseModel
+
+from orthoagent.agent.report import FractureReport
+from orthoagent.tools.registry import ToolResult
+
+# A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
+# Case ids ('synth-val-0003') are blanked out of the text before scanning.
+_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?!\w|\.\d)")
+
+
+class Violation(BaseModel):
+    code: str
+    detail: str
+
+
+def _numbers(obj: Any) -> Iterable[float]:
+    if isinstance(obj, bool):
+        return
+    if isinstance(obj, (int, float)):
+        yield float(obj)
+    elif isinstance(obj, Mapping):
+        for v in obj.values():
+            yield from _numbers(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _numbers(v)
+
+
+def is_rounding_of(stated: float, source: float) -> bool:
+    return (
+        any(abs(stated - round(source, d)) < 1e-9 for d in range(5)) or abs(stated - source) < 1e-9
+    )
+
+
+def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> list[Violation]:
+    v: list[Violation] = []
+    ok_outputs = [r.output for r in results.values() if r.ok and r.output is not None]
+
+    seen_cases = {o.get("case_id") for o in ok_outputs}
+    if ok_outputs and report.case_id not in seen_cases:
+        v.append(
+            Violation(
+                code="WRONG_CASE",
+                detail=f"report case {report.case_id!r} not in "
+                f"tool outputs {sorted(map(str, seen_cases))}",
+            )
+        )
+
+    for i, f in enumerate(report.findings):
+        cited: list[dict] = []
+        for cid in f.evidence:
+            r = results.get(cid)
+            if r is None:
+                v.append(Violation(code="UNKNOWN_EVIDENCE", detail=f"finding {i}: {cid}"))
+            elif not r.ok or r.output is None:
+                v.append(Violation(code="FAILED_EVIDENCE", detail=f"finding {i}: {cid}"))
+            else:
+                cited.append(r.output)
+        pool = list(_numbers(cited))
+        for field in ("probability", "angulation_deg"):
+            val = getattr(f, field)
+            if val is not None and not any(is_rounding_of(val, s) for s in pool):
+                v.append(
+                    Violation(
+                        code="UNGROUNDED_FIELD",
+                        detail=f"finding {i}: {field}={val} not in cited outputs",
+                    )
+                )
+        for out in cited:
+            if "fracture_present" in out and out["fracture_present"] != f.fracture_present:
+                v.append(
+                    Violation(
+                        code="CONTRADICTS_TOOL",
+                        detail=f"finding {i}: fracture_present={f.fracture_present} "
+                        f"but tool said {out['fracture_present']}",
+                    )
+                )
+
+    all_numbers = list(_numbers(ok_outputs))
+    allowed_counts = {float(len(report.findings))}
+    text = report.impression
+    for cid in sorted({report.case_id, *map(str, seen_cases)}, key=len, reverse=True):
+        text = text.replace(cid, " ")
+    for m in _NUMBER.finditer(text):
+        val = float(m.group())
+        if val in allowed_counts:
+            continue
+        if not any(is_rounding_of(val, s) for s in all_numbers):
+            v.append(
+                Violation(
+                    code="UNGROUNDED_NUMBER",
+                    detail=f"impression states {m.group()} which no tool returned",
+                )
+            )
+    return v

@@ -1,0 +1,81 @@
+# Module A: Fracture X-ray agent
+
+## Job
+Given a radiograph, the agent answers: is there a fracture, where is it, and how far are the
+fragments out of line (angulation, later displacement)? Every number comes from our models
+plus deterministic geometry, and the grounding gate checks the report.
+
+## Pipeline
+
+```
+image ──► detect_fracture ──────────────► {fracture_present, probability, box}
+      └─► measure_angulation ──► fragment masks ──► PCA axes ──► angle between lines
+                                 (oracle now; our model T-026)
+agent: detect → (if fracture) measure → report{findings[evidence], impression} → grounding gate
+```
+
+## Data
+
+| Dataset | What | Labels | Use |
+|---|---|---|---|
+| **Synthetic** (`data/synthetic.py`) | bar-shaped "bone" on noisy tissue, 0 or 1 fracture | exact: label, crack box, fragment masks/axes, angulation | plumbing, geometry, agent and eval development; pretraining for fragment segmentation |
+| **FracAtlas** | 4,083 radiographs (hand, leg, hip, shoulder); 717 with fractures, 922 fracture instances | image label, per-fracture box + polygon mask (COCO/YOLO/VOC formats) | main real-data benchmark (T-020/21/23/24) |
+| **GRAZPEDWRI-DX** | 20,327 paediatric wrist radiographs (AP + lateral), 6,091 patients | boxes for fracture and other findings | detector pretraining (T-022) |
+
+Sources: FracAtlas (Scientific Data 2023, figshare 10.6084/m9.figshare.22363012).
+GRAZPEDWRI-DX (Scientific Data 2022, figshare 14825193). Verify the real folder layout before
+writing adapters. Never trust memory for layouts.
+
+### Split discipline
+- A fixed split file per dataset goes in `configs/splits/<dataset>.json` and is never
+  regenerated.
+- Split by **patient** when patient ids exist (GRAZPEDWRI-DX has them). Images of the same
+  patient in train and test inflate results.
+- Keep a small "never touch" test split for final numbers only.
+
+## Models (in order)
+
+1. **Classifier** (T-021): resnet18 → convnext_tiny, ImageNet-pretrained, 384–512 px
+   grayscale. Metric: AUROC, plus sensitivity at a fixed specificity. Per-region error analysis.
+2. **Detector** (T-023): our CenterNet-style head. Backbone features → heatmap of fracture
+   centres + box size regression. It is small, clear, and the same heatmap idea transfers to
+   landmark detection later. Baseline: an off-the-shelf YOLO on the same split. Metric:
+   mAP@0.5.
+3. **Fracture-region segmentation** (T-024): U-Net decoder on the same backbone, Dice + BCE.
+4. **Fragment segmentation for angulation** (T-026): see open problem A-1.
+
+### Training settings that matter on T4
+- fp16 + GradScaler; batch 32–64 at 384 px for resnet18 (measure in T-013).
+- Pre-resize images once into the Kaggle Dataset. Decoding full-size X-rays every epoch starves
+  the GPU.
+- Augmentations: small rotation and scale, horizontal flip only when anatomy allows it,
+  brightness/contrast. No vertical flips. Augmentation RNG must go through the checkpointed
+  RNG streams.
+
+## Tools (agent-facing)
+
+| Tool | Output | Backed by |
+|---|---|---|
+| `detect_fracture(case_id)` | fracture_present, probability, box_xyxy, source | oracle → `ModelFracturePredictor` (classifier) → detector |
+| `measure_angulation(case_id)` | status, angulation_deg, proximal/distal axis, source | oracle masks → our fragment segmenter |
+| planned `measure_displacement` | distance_px, distance_mm or `UNCALIBRATED` | geometry.displacement + calibration input |
+| planned `locate_region` | body region / bone name | region classifier (FracAtlas has region tags) |
+
+## Eval
+`orthoagent eval-agent` reports grounded_rate, detection_accuracy, angulation_mae_deg,
+angulation_coverage, mean_turns and violation_counts. The grid in ARCHITECTURE.md §4 decides
+what to work on next. On real data, add per-region detection AUROC and angulation MAE on the
+labelled subset (A-1).
+
+## Open problems
+- **A-1: Real-image angulation labels.** FracAtlas masks outline the fracture, not each
+  fragment, so there is no public ground truth for fragment axes. Options, possibly combined:
+  (a) train fragment segmentation on richer synthetic data (textured bones, realistic
+  shapes, X-ray-like noise) and test the transfer; (b) hand-label bone-axis lines on about 200
+  FracAtlas long-bone fractures with a tiny labelling tool, two points per fragment; (c) a
+  landmark model (heatmaps, re-using the detector code) predicting 4 axis points directly.
+  Probably (b) gives the eval set and (c) the model.
+- **A-2: Multi-view reasoning.** Real studies have 2+ views. A fracture visible in one view
+  only is still a fracture. Later the agent should aggregate across views of one study.
+- **A-3: Calibration.** mm needs a marker or a known implant size. Until then, report pixels
+  or % of shaft width.

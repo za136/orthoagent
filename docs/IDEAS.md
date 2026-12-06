@@ -1,0 +1,53 @@
+# Ideas and improvement backlog
+
+Unscheduled ideas. When one becomes real work, give it a T-id in SPEC.md and link back here.
+Add anything you discover while working, with one line on why it matters.
+
+## Platform
+- **P-1 Experiment tracker view:** a tiny script that turns `metrics.jsonl` from several runs
+  into one comparison plot/table (pandas + matplotlib), or Trackio on HF Spaces.
+- **P-2 EMA weights:** exponential moving average of weights, often +accuracy for free. Must
+  go into the checkpoint.
+- **P-3 Config inheritance:** `base:` key in YAML so GPU configs extend smoke configs.
+- **P-4 Async checkpoint upload:** push to the HF Hub in a background thread so big 3D
+  checkpoints don't pause training.
+- **P-5 Viewer:** export cases + masks + axes to the MedOS `viz_bundle` format and view them in
+  `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces.
+- **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays (needed for
+  A-1) and store JSON labels.
+
+## Module A extensions
+- **A-x1 Uncertainty:** test-time augmentation or MC dropout → the tool returns a confidence
+  interval, and the agent says "uncertain" when it is wide.
+- **A-x2 Explainability tool:** Grad-CAM heatmap as a tool output (an image id plus a
+  centroid). The agent can say "the model looked at the distal radius".
+- **A-x3 AO/OTA suggestion:** region + fracture pattern → candidate AO/OTA codes from a
+  lookup table, deterministic and cited.
+- **A-x4 Distillation:** a tiny student detector for fast CPU inference on the laptop.
+- **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
+  fine-tuning. Teaches pretraining at small scale.
+
+## Agent
+- **G-1 Planner/critic:** a second pass where the LLM reviews its own report against the
+  gate's violations and repairs it (a bounded retry loop). Measure the gain.
+- **G-2 Multi-module router:** one agent picks between the X-ray and knee tool sets.
+- **G-3 Preference tuning (DPO)** on pairs of grounded vs ungrounded reports, after SFT.
+- **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
+  matters.
+
+## New modules
+- **C-1 Knee contact mechanics (physics):** module B meshes → FEBio contact model (cartilage
+  as a biphasic or neo-Hookean material) → contact pressure maps. Then a GNN or neural-operator
+  surrogate trained on many FEBio runs (generate them on free Kaggle CPU sessions, in
+  parallel). Validate against FEBio, then against published contact pressures.
+- **C-2 Femur shaft + intramedullary nail:** simple loading, checkable against beam theory.
+  The cleanest first physics benchmark.
+- **R-1 Ribs (CT):** RibFrac (MICCAI 2020) rib fracture detection in 3D. TotalSegmentator rib
+  labels for anatomy.
+- **F-1 Facial bones (CBCT):** mandible + inferior alveolar nerve canal segmentation
+  (ToothFairy challenges). Planning tools: canal distance from a planned screw.
+- **S-1 Spine:** vertebrae segmentation (VerSe, CTSpine1K), Cobb angle as a geometry tool.
+- **D-1 Bone density screening from routine CT:** L1 vertebra trabecular HU (TotalSegmentator
+  vertebra labels + ROI). A deterministic tool with known literature thresholds.
+- **P-x Pelvic fracture reduction (PENGWIN):** 3D point-cloud reduction (rigid transform per
+  fragment), if data access is easy. It is the original TraumaTwin idea as one module.

@@ -1,0 +1,68 @@
+# SPEC: phases, tasks, acceptance criteria
+
+Status: ✅ done · 🔄 in progress · ⬜ todo · 🅿️ parked. Task ids are stable, so reference them in
+commits (`feat(T-022): ...`). No calendar dates: we order by dependency and value.
+
+## Phase 0: Walking skeleton (CPU, synthetic data) ✅
+
+Goal: every layer exists and is tested end to end before any real data or GPU.
+
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-001 | Repo, uv, ruff, pytest, verify.sh | `scripts/verify.sh` green | ✅ |
+| T-002 | Typed config + config-hash run ids | typo in YAML fails; same config → same id | ✅ |
+| T-003 | Synthetic fracture X-ray generator with exact ground truth | deterministic per (seed, split, i); rate ≈ requested | ✅ |
+| T-004 | Generic trainer: AMP, grad accum, DDP, cosine LR, clipping | 2-rank DDP passes on CPU (gloo) | ✅ |
+| T-005 | Preemption-proof checkpoints + resumable sampler + RNG capture | interrupted run == uninterrupted run, bit-exact (CPU) | ✅ |
+| T-006 | Geometry tools (line angle, PCA axis, angulation, displacement) | angulation error < 1° mean on synthetic masks | ✅ |
+| T-007 | Tool registry + agent loop + backends (rule, scripted, OpenAI-compatible) | rule agent grounded on all synthetic cases | ✅ |
+| T-008 | Grounding gate + report contract | invented numbers, contradictions, ghost evidence caught | ✅ |
+| T-009 | Agent eval harness | rule+oracle: grounded 1.0, detection 1.0, coverage 1.0 | ✅ |
+| T-00A | HF Hub run store + Kaggle launcher (code) | written; exercised in T-012 | ✅ code / ⬜ live |
+
+## Phase 1: Module A, fracture X-ray agent
+
+### 1a. Cloud seam, live
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-010 | Move dev to the 16 GB laptop | `git clone` + `uv sync --extra torch` + `scripts/verify.sh` green there | ⬜ |
+| T-011 | Accounts: Kaggle API token, HF write token, private HF repo `orthoagent-runs`, GitHub token; secrets in Kaggle + Colab | `kaggle kernels list` works; `HF_TOKEN` resolves in both notebooks | ⬜ |
+| T-012 | First cloud run: `cls_synth_gpu.yaml` on Kaggle T4x2; stop it mid-run; resume on Colab (L4) from the HF Hub | `meta.json` has ≥2 segments from different hosts; final val_auroc logged; fix whatever breaks in `HubStore`/launcher | ⬜ |
+| T-013 | Throughput lab: images/s for fp32 vs fp16 vs bf16, 1 vs 2 GPUs, num_workers, `channels_last`, `torch.compile` | table in `docs/experiments/T-013.md` with the winning settings applied to GPU configs | ⬜ |
+
+### 1b. Real data and our own perception models
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-020 | FracAtlas: download → Kaggle Dataset + HF dataset mirror; adapter `data/fracatlas.py` (verify the real folder layout first); fixed train/val/test split file | adapter test on a fake layout; split committed in `configs/splits/` | ⬜ |
+| T-021 | Fracture classifier on FracAtlas (resnet18 → convnext_tiny), ImageNet-pretrained | val AUROC reported; error analysis by body region in `docs/experiments/` | ⬜ |
+| T-022 | GRAZPEDWRI-DX adapter; pretrain on wrist (20k) → fine-tune on FracAtlas | measured gain (or not) vs T-021 | ⬜ |
+| T-023 | Own detector: CenterNet-style heatmap head on a pretrained backbone (written by us), mAP@0.5 eval | mAP reported; compared against an off-the-shelf YOLO baseline trained on the same split | ⬜ |
+| T-024 | Fracture-region segmentation (U-Net head) on FracAtlas masks | Dice reported | ⬜ |
+| T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | ⬜ |
+| T-026 | Real-image angulation (open problem A-1, see module doc): synthetic→real fragment segmentation and/or hand-labelled axis set | angulation MAE on a labelled real subset | ⬜ |
+
+### 1c. The LLM agent
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-030 | Local LLM backend: MedGemma 2 E4B (4-bit GGUF) via Ollama or llama.cpp on the 16 GB laptop | `orthoagent agent --backend openai` returns a parsed report | ⬜ |
+| T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | ⬜ |
+| T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ⬜ |
+| T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ⬜ |
+| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | ⬜ |
+| T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | ⬜ |
+
+## Phase 2: Module B, knee bone + cartilage
+
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-040 | OAI-ZIB (OAIZIB-CM on HF): adapter for 3D NIfTI, spacing-aware, patch sampler | adapter test on a tiny fake volume | ⬜ |
+| T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | ⬜ |
+| T-042 | 3D GPU lessons: AMP, gradient checkpointing, batch/patch trade-offs, memory profiling | `docs/experiments/T-042.md` with peak-memory table | ⬜ |
+| T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ⬜ |
+| T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ⬜ |
+| T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | ⬜ |
+| T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | ⬜ |
+
+## Phase 3: backlog (see IDEAS.md) 🅿️
+C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),
+spine, bone-density screening from CT HU.

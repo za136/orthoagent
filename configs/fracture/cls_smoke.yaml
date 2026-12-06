@@ -1,0 +1,22 @@
+# CPU smoke config: proves training, checkpointing, preemption and resume work end to end.
+# Runs in well under a minute on a laptop CPU. Used by `orthoagent smoke` and scripts/smoke.sh.
+name: cls-smoke
+task: classification
+seed: 0
+data:
+  name: synthetic
+  image_size: 64
+  train_size: 512
+  val_size: 128
+model:
+  name: tiny_cnn
+  dropout: 0.1        # non-zero on purpose: exercises RNG restore on resume
+train:
+  max_steps: 60
+  batch_size: 32
+  grad_accum_steps: 2
+  lr: 0.003
+  warmup_steps: 5
+  eval_every_steps: 30
+  ckpt_every_steps: 10
+  log_every_steps: 10

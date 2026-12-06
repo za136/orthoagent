@@ -1,0 +1,201 @@
+"""orthoagent command line. Run `orthoagent -h` or `orthoagent <command> -h`.
+
+train        train a model from a YAML config (resumes automatically)
+smoke        CPU end-to-end check: train, simulated preemption, resume, eval
+run-id       print the run id a config maps to
+synth        write a PNG grid of synthetic X-rays for eyeballing
+tools        print the agent tool schemas (what the LLM sees)
+agent        run the agent on one case and print the report + grounding result
+eval-agent   score an agent over N synthetic cases
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+
+
+def _registry(args: argparse.Namespace):
+    from orthoagent.tools.xray_tools import (
+        OracleFracturePredictor,
+        OracleFragmentSegmenter,
+        SyntheticCaseStore,
+        build_xray_registry,
+    )
+
+    store = SyntheticCaseStore(size=args.size, seed=args.seed)
+    predictor = OracleFracturePredictor()
+    if getattr(args, "checkpoint", None):
+        from orthoagent.tools.predictors import ModelFracturePredictor
+
+        predictor = ModelFracturePredictor(args.checkpoint)
+        store = SyntheticCaseStore(size=predictor.cfg.data.image_size, seed=args.seed)
+    return store, build_xray_registry(store, predictor, OracleFragmentSegmenter())
+
+
+def _backend(args: argparse.Namespace):
+    from orthoagent.agent.backends import OpenAICompatBackend, RuleBackend
+
+    if args.backend == "rule":
+        return RuleBackend()
+    return OpenAICompatBackend(args.base_url, args.model)
+
+
+def cmd_train(args: argparse.Namespace) -> int:
+    from orthoagent.core.config import load_config
+    from orthoagent.train.trainer import Trainer
+
+    cfg = load_config(args.config)
+    res = Trainer(
+        cfg, output_root=args.output_root, resume=args.resume, stop_after_steps=args.stop_after
+    ).fit()
+    print(
+        json.dumps(
+            {
+                "run_id": res.run_id,
+                "run_dir": str(res.run_dir),
+                "step": res.step,
+                "stop_reason": res.stop_reason,
+                "resumed_from": res.resumed_from,
+                "last_eval": res.last_eval,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    from orthoagent.core.config import load_config
+    from orthoagent.core.metrics import read_metrics
+    from orthoagent.train.trainer import Trainer
+
+    cfg = load_config(args.config)
+    half = cfg.train.max_steps // 2
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Trainer(cfg, output_root=tmp, stop_after_steps=half, echo=False).fit()
+        assert first.stop_reason == "stop_after" and first.step == half, first
+        second = Trainer(cfg, output_root=tmp, echo=False).fit()
+        assert second.resumed_from == half and second.finished, second
+        losses = [r["loss"] for r in read_metrics(second.run_dir / "metrics.jsonl") if "loss" in r]
+        assert losses[-1] < losses[0], f"loss did not decrease: {losses[0]} -> {losses[-1]}"
+        print(
+            f"SMOKE OK  run={second.run_id}  steps={second.step}  "
+            f"loss {losses[0]:.3f} -> {losses[-1]:.3f}  {second.last_eval}"
+        )
+    return 0
+
+
+def cmd_run_id(args: argparse.Namespace) -> int:
+    from orthoagent.core.config import load_config, run_id
+
+    print(run_id(load_config(args.config)))
+    return 0
+
+
+def cmd_synth(args: argparse.Namespace) -> int:
+    from orthoagent.data.synthetic import render_sample, write_png_grid
+
+    samples = [
+        render_sample(i, size=args.size, split=args.split, seed=args.seed) for i in range(args.n)
+    ]
+    write_png_grid(samples, args.out)
+    labels = [f"F{s.angulation_deg:.0f}" if s.fracture_present else "-" for s in samples]
+    print(f"wrote {args.out}: {' '.join(labels)}  (F<deg> = fractured, '-' = intact)")
+    return 0
+
+
+def cmd_tools(args: argparse.Namespace) -> int:
+    _, reg = _registry(args)
+    print(json.dumps(reg.schemas(), indent=2))
+    return 0
+
+
+def cmd_agent(args: argparse.Namespace) -> int:
+    from orthoagent.agent.loop import run_agent
+
+    _, reg = _registry(args)
+    run = run_agent(_backend(args), reg, f"Assess case {args.case}.")
+    for r in run.results.values():
+        print(f"tool {r.call_id} {r.tool}({r.args}) -> {json.dumps(r.for_llm())}")
+    print(run.final_text)
+    print(
+        "GROUNDED" if run.grounded else f"NOT GROUNDED: {[v.model_dump() for v in run.violations]}"
+    )
+    return 0 if run.grounded else 1
+
+
+def cmd_eval_agent(args: argparse.Namespace) -> int:
+    from orthoagent.evals.agent_eval import evaluate_agent
+
+    store, reg = _registry(args)
+    res = evaluate_agent(_backend(args), reg, store, n=args.n, split=args.split, out_jsonl=args.out)
+    print(json.dumps(res, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        prog="orthoagent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    t = sub.add_parser("train", help="train from a YAML config")
+    t.add_argument("--config", required=True)
+    t.add_argument("--output-root", default=None)
+    t.add_argument("--resume", choices=["auto", "never"], default="auto")
+    t.add_argument("--stop-after", type=int, default=None, help="simulate preemption at step N")
+    t.set_defaults(fn=cmd_train)
+
+    s = sub.add_parser("smoke", help="CPU train + preempt + resume check")
+    s.add_argument("--config", default="configs/fracture/cls_smoke.yaml")
+    s.set_defaults(fn=cmd_smoke)
+
+    r = sub.add_parser("run-id", help="print the run id of a config")
+    r.add_argument("--config", required=True)
+    r.set_defaults(fn=cmd_run_id)
+
+    y = sub.add_parser("synth", help="write a PNG grid of synthetic X-rays")
+    y.add_argument("--out", default="synth.png")
+    y.add_argument("--n", type=int, default=16)
+    y.add_argument("--size", type=int, default=128)
+    y.add_argument("--split", default="train")
+    y.add_argument("--seed", type=int, default=0)
+    y.set_defaults(fn=cmd_synth)
+
+    def agent_args(q: argparse.ArgumentParser) -> None:
+        q.add_argument("--backend", choices=["rule", "openai"], default="rule")
+        q.add_argument("--base-url", default="http://localhost:11434/v1")
+        q.add_argument("--model", default="medgemma2-e4b")
+        q.add_argument(
+            "--checkpoint",
+            default=None,
+            help="run dir or .pt of a trained classifier (replaces the oracle)",
+        )
+        q.add_argument("--size", type=int, default=128)
+        q.add_argument("--seed", type=int, default=0)
+
+    tl = sub.add_parser("tools", help="print tool schemas")
+    agent_args(tl)
+    tl.set_defaults(fn=cmd_tools)
+
+    a = sub.add_parser("agent", help="run the agent on one case")
+    a.add_argument("--case", default="synth-test-0001")
+    agent_args(a)
+    a.set_defaults(fn=cmd_agent)
+
+    e = sub.add_parser("eval-agent", help="score an agent over N cases")
+    e.add_argument("--n", type=int, default=50)
+    e.add_argument("--split", default="test")
+    e.add_argument("--out", default=None, help="per-case JSONL output")
+    agent_args(e)
+    e.set_defaults(fn=cmd_eval_agent)
+
+    args = p.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

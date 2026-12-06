@@ -1,0 +1,99 @@
+"""The agent loop: model proposes tool calls, registry executes, gate checks the final report.
+
+    user request -> [backend.chat -> tool calls -> registry.call -> tool messages]* -> report
+                 -> parse_report -> check_report (grounding gate) -> AgentRun
+
+The loop is backend-agnostic: the same code runs the rule baseline, a local quantized MedGemma
+via Ollama/llama.cpp, or a fine-tuned checkpoint served by vLLM on Colab.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+from orthoagent.agent.backends import LLMBackend
+from orthoagent.agent.grounding import Violation, check_report
+from orthoagent.agent.report import FractureReport, parse_report
+from orthoagent.tools.registry import ToolRegistry, ToolResult
+
+SYSTEM_PROMPT = """You are a musculoskeletal radiology assistant agent.
+You cannot see images. You learn about a case ONLY by calling tools.
+Rules:
+1. Call detect_fracture first. If a fracture is present, call measure_angulation.
+2. Every number you state must be copied exactly from a tool result. Never estimate.
+3. Finish with ONLY a JSON object (no other text) with keys:
+   case_id, findings (list of {region, fracture_present, probability, angulation_deg, evidence}),
+   impression. evidence = the tool call ids you used.
+"""
+
+
+@dataclass
+class AgentRun:
+    messages: list[dict[str, Any]]
+    results: dict[str, ToolResult] = field(default_factory=dict)
+    final_text: str | None = None
+    report: FractureReport | None = None
+    violations: list[Violation] = field(default_factory=list)
+    turns: int = 0
+    stop: str = "final"  # final | max_turns
+
+    @property
+    def grounded(self) -> bool:
+        return self.report is not None and not self.violations
+
+
+def run_agent(
+    backend: LLMBackend,
+    registry: ToolRegistry,
+    user_prompt: str,
+    *,
+    system_prompt: str = SYSTEM_PROMPT,
+    max_turns: int = 8,
+) -> AgentRun:
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+    run = AgentRun(messages=messages)
+    tools = registry.schemas()
+    for _ in range(max_turns):
+        run.turns += 1
+        turn = backend.chat(messages, tools)
+        if not turn.tool_calls:
+            run.final_text = turn.content
+            run.report = parse_report(turn.content)
+            messages.append({"role": "assistant", "content": turn.content})
+            if run.report is None:
+                run.violations = [
+                    Violation(
+                        code="REPORT_UNPARSEABLE", detail="final answer is not a valid report JSON"
+                    )
+                ]
+            else:
+                run.violations = check_report(run.report, run.results)
+            return run
+        messages.append(
+            {
+                "role": "assistant",
+                "content": turn.content,
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)},
+                    }
+                    for tc in turn.tool_calls
+                ],
+            }
+        )
+        for tc in turn.tool_calls:
+            res = registry.call(tc.name, tc.arguments, call_id=tc.id)
+            run.results[res.call_id] = res
+            messages.append(
+                {"role": "tool", "tool_call_id": res.call_id, "content": json.dumps(res.for_llm())}
+            )
+    run.stop = "max_turns"
+    run.violations = [Violation(code="NO_FINAL_ANSWER", detail=f"stopped after {max_turns} turns")]
+    return run

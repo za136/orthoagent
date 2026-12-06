@@ -1,0 +1,88 @@
+# Runbook: Kaggle, Colab and the Hugging Face checkpoint store
+
+Golden rule: **the cloud runs a pushed commit plus a config file, never a notebook full of
+code.** Notebooks are 10-line launchers. If a session dies, relaunching the same config
+anywhere continues the same run (D-006, D-007).
+
+## One-time setup (T-011)
+
+1. **Hugging Face**
+   - Create a write token: huggingface.co → Settings → Access Tokens → "Write".
+   - Create the private model repo `orthoagent-runs`. `HubStore` also creates it on first use.
+   - Laptop: `uv tool install "huggingface_hub[cli]"` then `hf auth login`.
+2. **Kaggle**
+   - kaggle.com → Settings → API → "Create New Token" → save it as `~/.kaggle/kaggle.json`
+     (`chmod 600`).
+   - `uv tool install kaggle`, then check with `kaggle kernels list --mine`.
+   - Phone verification is required on the Kaggle account for GPU + internet.
+   - Add-ons → Secrets: add `HF_TOKEN` and `GH_TOKEN`. GH_TOKEN is a GitHub fine-grained
+     token with read-only "Contents" access to the orthoagent repo.
+3. **Colab**
+   - Left sidebar → 🔑 Secrets: add `HF_TOKEN` and `GH_TOKEN`, and enable notebook access.
+
+## Launch on Kaggle (T4x2)
+
+```bash
+git push                                            # Kaggle can only run pushed commits
+scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml
+kaggle kernels status <kaggle-user>/oa-<run-id>     # running / complete / error
+kaggle kernels output <kaggle-user>/oa-<run-id> -p /tmp/out   # logs after it ends
+```
+
+- The launcher (`scripts/kaggle/run.py`) clones the exact SHA, installs the package, and uses
+  `torchrun --nproc_per_node=2` when it sees 2 GPUs.
+- **Accelerator:** verify on the first push which GPU Kaggle assigns (the log prints
+  `GPUs: N x <name>`). If it is not T4x2, set Notebook → Settings → Accelerator → "GPU T4 x2"
+  in the Kaggle UI once, then re-push. Record what worked in HANDOFF.md.
+- Kaggle sessions stop after about 12 h, and the weekly GPU quota is about 30 h. Checkpoints
+  every 10 min mean you lose at most 10 min.
+
+## Launch on Colab (T4 / L4 / A100)
+
+New notebook → Runtime → Change runtime type → GPU. One cell:
+
+```python
+import os, subprocess, sys
+from google.colab import userdata
+os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
+gh = userdata.get("GH_TOKEN")
+REPO, SHA, CONFIG = "za136/orthoagent", "main", "configs/fracture/cls_synth_gpu.yaml"
+if not os.path.exists("/content/orthoagent"):
+    subprocess.run(["git", "clone", "-q", f"https://x-access-token:{gh}@github.com/{REPO}.git",
+                    "/content/orthoagent"], check=True)
+subprocess.run(["git", "-C", "/content/orthoagent", "checkout", "-q", SHA], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", "/content/orthoagent[hub]"], check=True)
+!cd /content/orthoagent && python -m orthoagent.cli train --config {CONFIG} --output-root /content/runs
+```
+
+- **L4 / A100: use bf16.** Copy the config with `precision: bf16`. The copy gets a different
+  run id, which is correct, because it is a different experiment.
+- To **resume a Kaggle run on Colab**, use the **same config file unchanged**. The trainer
+  pulls `<run_id>/` from the HF Hub and continues.
+- Colab disconnects when the browser is idle. Training keeps checkpointing; re-run the cell
+  after reconnecting.
+
+## Pull a run to the laptop
+
+```bash
+hf download <hf-user>/orthoagent-runs --include "<run_id>/*" --local-dir runs/
+uv run orthoagent eval-agent --checkpoint runs/<run_id> --n 200
+```
+
+## Datasets in the cloud
+
+- Small, public datasets (FracAtlas, a few GB): upload once as a **Kaggle Dataset** (attach it to
+  the kernel through `dataset_sources` in kernel-metadata) and/or as an **HF dataset**
+  (Colab: `hf download` into `/content/data`).
+- Set `data.root` in the config to the mounted path (`/kaggle/input/<name>` on Kaggle).
+  Adapters must not hard-code paths.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `config hash ... expected ...` on resume | the config changed. Resume needs the identical config; a change means a new run |
+| Resumed at step 0 in the cloud | HF_TOKEN missing, or `hub.repo_id` not set in the config |
+| `CUDA out of memory` | lower `batch_size`, raise `grad_accum_steps` (same effective batch), use fp16/bf16 |
+| DDP hangs at start | one rank crashed: read the full log; often a dataset path that exists on one rank only |
+| Slow epochs, GPU util low | data loading is the bottleneck: raise `num_workers` (4 on Kaggle), pre-resize images once |

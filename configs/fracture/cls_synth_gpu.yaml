@@ -1,0 +1,31 @@
+# First cloud run (T-012): same synthetic task, real backbone, fp16, checkpoints to the HF Hub.
+# Purpose: prove the laptop -> GitHub -> Kaggle/Colab -> HF Hub -> resume seam, not accuracy.
+# Kaggle T4x2:  torchrun --nproc_per_node=2 -m orthoagent.cli train --config <this>
+# Colab L4:     set precision: bf16 in a copy (a different precision is a different run id).
+name: cls-synth-gpu
+task: classification
+seed: 0
+data:
+  name: synthetic
+  image_size: 224
+  train_size: 20000
+  val_size: 2000
+model:
+  name: resnet18
+  pretrained: true
+  dropout: 0.1
+train:
+  max_steps: 3000
+  batch_size: 64
+  grad_accum_steps: 1
+  lr: 0.0005
+  warmup_steps: 100
+  precision: fp16
+  eval_every_steps: 250
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 4
+  deterministic: false
+  log_every_steps: 25
+hub:
+  repo_id: za136/orthoagent-runs

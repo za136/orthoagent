@@ -1,0 +1,155 @@
+"""Trainer, checkpoint and resume tests. These guard the cloud seam: if they pass on CPU, a
+Kaggle/Colab disconnect costs at most the steps since the last checkpoint."""
+
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+import torch
+
+from orthoagent.core.checkpoint import CheckpointManager
+from orthoagent.core.metrics import read_metrics
+from orthoagent.core.rng import capture_rng, restore_rng
+from orthoagent.core.store import read_meta
+from orthoagent.train.sampler import ResumableSampler
+from orthoagent.train.tasks import binary_auroc
+from orthoagent.train.trainer import Trainer
+from tests.conftest import ROOT, tiny_cfg
+
+pytestmark = pytest.mark.torch
+
+
+def _weights(run_dir):
+    state = CheckpointManager.load(CheckpointManager(run_dir / "checkpoints").latest())
+    return state["model"], state["step"]
+
+
+def test_resume_is_bit_exact(tmp_path):
+    cfg = tiny_cfg()
+    straight = Trainer(cfg, output_root=tmp_path / "a", echo=False).fit()
+    first = Trainer(cfg, output_root=tmp_path / "b", stop_after_steps=5, echo=False).fit()
+    assert first.stop_reason == "stop_after" and first.step == 5
+    second = Trainer(cfg, output_root=tmp_path / "b", echo=False).fit()
+    assert second.resumed_from == 5 and second.finished
+    wa, sa = _weights(straight.run_dir)
+    wb, sb = _weights(second.run_dir)
+    assert sa == sb == cfg.train.max_steps
+    for k in wa:
+        assert torch.equal(wa[k], wb[k]), f"{k} differs after resume"
+    meta = read_meta(second.run_dir)
+    assert [s["start_step"] for s in meta["segments"]] == [0, 5]
+
+
+def test_resume_never_refuses_existing_run(tmp_path):
+    cfg = tiny_cfg()
+    Trainer(cfg, output_root=tmp_path, stop_after_steps=4, echo=False).fit()
+    with pytest.raises(RuntimeError, match="already has checkpoints"):
+        Trainer(cfg, output_root=tmp_path, resume="never", echo=False).fit()
+
+
+def test_checkpoint_pruning_and_pointer(tmp_path):
+    m = CheckpointManager(tmp_path, keep_last=2)
+    for step in (1, 2, 3):
+        m.save({"step": step}, step)
+    assert m.list_steps() == [2, 3]
+    assert m.latest().name == "step_00000003.pt"
+    (tmp_path / "latest.json").unlink()
+    assert m.latest().name == "step_00000003.pt"  # fallback to highest step on disk
+
+
+def test_preemption_signal_saves_and_stops(tmp_path):
+    cfg = tiny_cfg(max_steps=1000, ckpt_every_steps=1000)
+    tr = Trainer(cfg, output_root=tmp_path, echo=False)
+    tr._preempted = True  # what SIGTERM's handler sets
+    res = tr.fit()
+    assert res.stop_reason == "preempted" and res.step == 1
+    assert CheckpointManager(res.run_dir / "checkpoints").list_steps() == [1]
+
+
+def test_metrics_written_and_loss_falls(tmp_path):
+    cfg = tiny_cfg(max_steps=30, eval_every_steps=30)
+    res = Trainer(cfg, output_root=tmp_path, echo=False).fit()
+    rows = read_metrics(res.run_dir / "metrics.jsonl")
+    losses = [r["loss"] for r in rows if "loss" in r]
+    assert losses[-1] < losses[0]
+    assert {"val_loss", "val_acc", "val_auroc"} <= set(res.last_eval)
+
+
+def test_rng_roundtrip():
+    s = capture_rng()
+    a = (np.random.rand(), torch.rand(1).item())
+    restore_rng(s)
+    assert (np.random.rand(), torch.rand(1).item()) == a
+
+
+def test_sampler_resume_and_ranks():
+    full = list(ResumableSampler(10, seed=1))
+    s = ResumableSampler(10, seed=1)
+    s.set_epoch(0, start=4)
+    assert list(s) == full[4:]
+    r0, r1 = (
+        ResumableSampler(10, seed=1, rank=0, world_size=2),
+        ResumableSampler(10, seed=1, rank=1, world_size=2),
+    )
+    assert sorted(list(r0) + list(r1)) == list(range(10))
+    s.set_epoch(1)
+    assert list(s) != full  # new epoch, new order
+
+
+def test_auroc():
+    assert binary_auroc(np.array([0.1, 0.4, 0.35, 0.8]), np.array([0, 0, 1, 1])) == 0.75
+    assert binary_auroc(np.array([0.5, 0.5]), np.array([0, 1])) == 0.5
+
+
+def test_ddp_two_processes_on_cpu(tmp_path):
+    """The exact code path Kaggle T4x2 uses (torchrun, 2 ranks), on CPU with the gloo backend."""
+    cfg_path = tmp_path / "ddp.yaml"
+    cfg_path.write_text(
+        "name: t-ddp\ndata: {image_size: 32, train_size: 64, val_size: 16}\n"
+        "model: {name: tiny_cnn}\n"
+        "train: {max_steps: 6, batch_size: 8, ckpt_every_steps: 3, eval_every_steps: 6}\n"
+    )
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "1"}
+    cmd = [
+        sys.executable,
+        "-m",
+        "torch.distributed.run",
+        "--nproc_per_node=2",
+        "--master_port=29531",
+        "-m",
+        "orthoagent.cli",
+        "train",
+        "--config",
+        str(cfg_path),
+        "--output-root",
+        str(tmp_path / "runs"),
+    ]
+    out = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stderr[-3000:]
+    run_dir = next((tmp_path / "runs").iterdir())
+    assert CheckpointManager(run_dir / "checkpoints").latest().name == "step_00000006.pt"
+    assert read_meta(run_dir)["segments"][0]["world_size"] == 2
+
+
+def test_trained_checkpoint_becomes_an_agent_tool(tmp_path):
+    """T-025 path: a checkpoint we trained replaces the oracle behind detect_fracture."""
+    from orthoagent.agent.backends import RuleBackend
+    from orthoagent.agent.loop import run_agent
+    from orthoagent.tools.predictors import ModelFracturePredictor
+    from orthoagent.tools.xray_tools import (
+        OracleFragmentSegmenter,
+        SyntheticCaseStore,
+        build_xray_registry,
+    )
+
+    res = Trainer(tiny_cfg(), output_root=tmp_path, echo=False).fit()
+    predictor = ModelFracturePredictor(res.run_dir)
+    assert predictor.name.startswith(f"model:{res.run_id}@step")
+    store = SyntheticCaseStore(size=32)
+    reg = build_xray_registry(store, predictor, OracleFragmentSegmenter())
+    run = run_agent(RuleBackend(), reg, "Assess case synth-test-0000.")
+    assert run.grounded, run.violations
+    det = next(r for r in run.results.values() if r.tool == "detect_fracture")
+    assert det.output["source"] == predictor.name and 0.0 <= det.output["probability"] <= 1.0

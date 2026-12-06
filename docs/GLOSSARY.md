@@ -1,0 +1,59 @@
+# Glossary (plain language)
+
+## Bones and imaging
+- **Radiograph / X-ray**: 2D projection image. Bone is bright, soft tissue grey, air dark.
+  Standard practice is two views (e.g. AP = front-to-back, lateral = side).
+- **CT**: 3D X-ray volume. Voxel values are in **Hounsfield Units (HU)**: air −1000,
+  water 0, cortical bone roughly +1000 or more.
+- **MRI**: 3D imaging without radiation. Shows cartilage and soft tissue well. **DESS** is the
+  knee MRI sequence used by the Osteoarthritis Initiative (OAI).
+- **CBCT**: cone-beam CT, common in dental and facial imaging.
+- **Cortex / cortical bone**: dense outer shell of a bone. **Medullary canal**: hollow inner
+  part of a long bone shaft. **Trabecular bone**: spongy inner bone near joints.
+- **Long bones**: femur (thigh), tibia and fibula (lower leg), humerus (upper arm), radius and
+  ulna (forearm).
+- **Proximal / distal**: closer to / further from the body's centre. In a fracture, the
+  proximal fragment is the piece nearer the trunk.
+- **Fracture fragment**: a piece of bone separated by the fracture line.
+- **Angulation**: angle between the axes of the fragments; 0° means perfectly aligned.
+- **Displacement / translation**: shift between fragments, in mm (needs calibration) or as a
+  % of shaft width.
+- **AO/OTA classification**: standard alphanumeric code for fracture type by bone and segment.
+- **Reduction**: putting fragments back into alignment. **Fixation**: holding them there
+  (plate, screws, intramedullary nail).
+- **Cartilage**: smooth tissue covering joint surfaces. Thinning cartilage is the hallmark of
+  osteoarthritis.
+- **Osteoarthritis (OA)**: degenerative joint disease. **Kellgren–Lawrence (KL) grade 0–4**:
+  X-ray severity score for OA.
+- **FC / TC / FB / TB**: femoral cartilage, tibial cartilage, femoral bone, tibial bone (the
+  OAI-ZIB labels).
+
+## ML
+- **Classification**: one label per image (fracture yes/no). **Detection**: boxes around
+  things. **Segmentation**: a label per pixel or voxel. **Landmarks**: specific points.
+- **Backbone**: a pretrained feature extractor (ResNet, ConvNeXt). **Head**: the small
+  task-specific layer on top.
+- **AUROC**: probability that a random positive scores higher than a random negative. 0.5 is
+  chance, 1.0 is perfect. Not fooled by class imbalance.
+- **mAP@0.5**: detection quality. A box counts as correct if it overlaps the truth by ≥50%
+  (IoU).
+- **Dice**: overlap score for segmentation, 0–1.
+- **Quadratic-weighted kappa**: agreement score for ordered grades (KL 0–4). Penalises big
+  mistakes more.
+- **Mixed precision (fp16/bf16)**: compute in 16-bit for speed and memory. **GradScaler**
+  prevents fp16 gradients from underflowing to zero.
+- **Gradient accumulation**: add up gradients over several small batches before one optimizer
+  step, to simulate a big batch.
+- **DDP (DistributedDataParallel)**: one process per GPU. Each sees different data, and
+  gradients are averaged (all-reduce) every step.
+- **Checkpoint**: everything needed to continue training exactly where it stopped.
+- **Preemption**: the cloud stops your session. **SIGTERM** is the polite warning signal.
+- **SFT**: supervised fine-tuning on example conversations. **LoRA / QLoRA**: fine-tune small
+  added matrices instead of all weights (QLoRA: the base model is loaded in 4-bit).
+- **GGUF**: file format for quantized LLMs used by llama.cpp and Ollama.
+- **Tool calling**: the LLM emits a structured request ("call detect_fracture with case_id=X"),
+  and the program runs it and returns the result.
+- **Grounding**: every factual claim (here: every number) is traceable to a source (here: a
+  tool output).
+- **Oracle**: a stand-in that returns the ground-truth answer. Used to test everything around
+  a model before the model exists.

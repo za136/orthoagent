@@ -1,0 +1,177 @@
+# Architecture
+
+This document explains how orthoagent is put together and how to extend it. For why a choice was
+made, see `DECISIONS.md` (D-xxx).
+
+## 1. Layers and import rules
+
+```
+            ┌────────────────────────── cli.py ──────────────────────────┐
+            │                                                             │
+         evals ──────────► agent ──────────► tools ──────────► models    │
+            │                                  │  └──────────► data      │
+            └──────────────────────────────────┴──────────────► core ◄───┘
+                                     train ──► models, data, core
+```
+
+| Package | May import | Purpose |
+|---|---|---|
+| `core` | nothing internal | config, run identity, atomic files, checkpoints, RNG, metrics, run stores |
+| `data` | core | dataset generators/adapters; the per-task **batch contract** |
+| `models` | core | network definitions only (no training logic) |
+| `train` | core, data, models | generic trainer, resumable sampler, tasks (what to train) |
+| `tools` | core, data, models | deterministic tools the agent can call; predictors wrapping our models |
+| `agent` | core, tools | loop, backends, report contract, grounding gate |
+| `evals` | core, data, tools, agent | score agents/models against ground truth |
+| `cli` | everything | wiring only |
+
+Enforced by `tests/test_architecture.py`, which also checks that `tools/`, `agent/`, `evals/`
+and the light `core/` modules never import torch at module level. So the agent can run on a
+machine with no ML stack: it talks to models through tools, and those tools import torch lazily.
+
+## 2. Flow 1: training (laptop → cloud → laptop)
+
+```
+laptop                         GitHub                 Kaggle T4x2 / Colab L4·A100           HF Hub (private)
+──────                         ──────                 ───────────────────────────           ────────────────
+edit code + config
+scripts/verify.sh (CPU) ──►  git push  ──► launcher clones exact SHA ──► orthoagent train ──► <run_id>/checkpoints/step_N.pt
+                                            (scripts/kaggle/run.py)      --resume auto        <run_id>/latest.json, meta.json,
+                                                                         │  ▲                  metrics.jsonl, config.yaml
+                                                                         │  └── pulls run if not local
+session dies ──────────────────────────────► relaunch anywhere ────────► resumes at last checkpoint
+laptop: uv run orthoagent eval-agent --checkpoint runs/<run_id>   (after pulling the run)
+```
+
+**Run identity (D-006).** `run_id = <config.name>-<sha256(config minus output paths)[:8]>`.
+The same YAML always maps to the same run on every machine. That is how Kaggle can resume a
+run that Colab started. Code version is not part of the id (a bug fix must be able to resume).
+Each training segment records its git SHA, host, device, world size, precision and torch
+version in `meta.json`.
+
+**Run directory:**
+```
+runs/<run_id>/
+  config.yaml                 the exact config (as validated)
+  meta.json                   run id, config hash, segments[] (one per launch/resume)
+  metrics.jsonl               one JSON line per log/eval step (pd.read_json(lines=True))
+  checkpoints/step_XXXXXXXX.pt
+  checkpoints/latest.json     {"file": ..., "step": ...}; written after the checkpoint, atomically
+```
+
+**What a checkpoint contains** (`train/trainer.py::_save`): model weights (unwrapped from
+DDP), optimizer state, LR scheduler state, GradScaler state (fp16), optimizer step, RNG states
+(python, numpy, torch, CUDA), run id, config hash, full config. On load, the config hash must
+match or training refuses to continue.
+
+**Why resume is bit-exact on CPU** (`tests/test_training.py::test_resume_is_bit_exact`):
+- Data order is a pure function of (seed, epoch) via `ResumableSampler`, which can start mid-epoch.
+- The DataLoader gets a private `torch.Generator`, so building a loader never consumes the
+  global RNG. Otherwise dropout would depend on how many times we resumed.
+- RNG state is restored last, after everything that might consume randomness during setup.
+- Resume always happens at an optimizer-step boundary (`micro = step * grad_accum`).
+On GPU, resume is exact up to non-deterministic CUDA kernels (`deterministic: false` in GPU
+configs for speed).
+
+**Checkpoint triggers:** every `ckpt_every_steps`, every `ckpt_every_minutes` (wall clock),
+at `max_steps`, on SIGTERM (Kaggle/Colab shutdown), and at `--stop-after N` (tests). Under DDP,
+ranks agree on every stop/save decision via all-reduce.
+
+**Precision:** `fp16` on T4/P100 (with GradScaler), `bf16` on L4/A100 (no scaler). Requesting
+`bf16` on a pre-Ampere GPU falls back to fp16. CPU always runs fp32.
+
+**Multi-GPU:** launch with `torchrun --nproc_per_node=N` (the Kaggle launcher does this
+automatically when it sees 2 GPUs). The trainer reads `WORLD_SIZE/RANK/LOCAL_RANK`, wraps the
+model in DDP, splits data by rank, skips gradient sync on non-final accumulation micro-batches
+(`no_sync`), and evaluates/saves only on rank 0. The same path runs on CPU with the gloo
+backend in `test_ddp_two_processes_on_cpu`.
+
+## 3. Flow 2: the agent
+
+```
+user: "Assess case X"
+   │
+   ▼
+backend.chat(messages, tool_schemas) ──► tool_calls ──► ToolRegistry.call ──► ToolResult{call_id, output}
+   ▲                                                                              │
+   └──────────────────── tool messages (JSON outputs) ◄───────────────────────────┘
+   │
+   ▼  (no more tool calls)
+final text ──► parse_report ──► FractureReport ──► check_report (grounding gate) ──► AgentRun
+```
+
+- **Backends** (`agent/backends.py`) all implement `chat(messages, tools) -> AssistantTurn`:
+  - `RuleBackend`: deterministic baseline with no LLM. The floor any LLM agent must beat.
+  - `ScriptedBackend`: replays turns, for tests.
+  - `OpenAICompatBackend`: any `/v1/chat/completions` server (Ollama, llama.cpp server, vLLM,
+    LM Studio). Local MedGemma/Gemma and our fine-tuned model run through this.
+- **Tools** (`tools/registry.py`): a name, a description, a pydantic params model and a
+  function that returns a JSON dict. `schemas()` emits the OpenAI function format. `call()`
+  validates arguments, never raises (errors come back as `ok=false` results) and assigns call
+  ids.
+- **Report contract** (`agent/report.py`): `FractureReport{case_id, findings[], impression}`.
+  Each finding cites `evidence` = the call_ids it used.
+- **Grounding gate** (`agent/grounding.py`): every numeric field must be a rounding of a number
+  in the cited tool outputs, and every number in the impression text must be a rounding of
+  some tool number. `fracture_present` must not contradict the detector. Cited calls must exist
+  and must have succeeded. Violation codes are listed in the module docstring.
+- **Swappable components behind tools** (`tools/xray_tools.py`): `CaseStore` (where images
+  come from), `FracturePredictor`, `FragmentSegmenter`. Oracles (ground truth) exist so the
+  whole agent stack can be built and evaluated before the models exist (D-004).
+  `tools/predictors.py::ModelFracturePredictor` replaces the oracle with a checkpoint we
+  trained.
+
+## 4. Flow 3: evaluation
+
+`evals/agent_eval.py` runs an agent over N synthetic cases and reports grounded_rate,
+detection_accuracy, angulation_mae_deg, angulation_coverage, mean_turns and violation_counts.
+The comparison grid that drives decisions:
+
+| Backend \ tools | oracle tools | our models as tools |
+|---|---|---|
+| rule baseline | 1.0 / 1.0 / ~0.1° (sanity) | cost of our models alone |
+| base LLM (MedGemma 2 E4B) | cost of the LLM's reasoning | full system |
+| fine-tuned LLM | gain from fine-tuning | full system, target |
+
+Fine-tuning is justified only when the "base LLM + oracle tools" cell is clearly below the rule
+baseline (D-005).
+
+## 5. Extension recipes
+
+### Adding a dataset (e.g. FracAtlas)
+1. `src/orthoagent/data/<name>.py`: an adapter that yields samples honouring the batch contract
+   in `data/datasets.py` (classification: `image` float32 [1,H,W] in [0,1], `label` int64).
+   Do resizing and normalization to [0,1] here.
+2. Add the name to `DataConfig.name` (Literal) and route it in `build_*_datasets`.
+3. Tests: a tiny fake folder in `tmp_path` that mimics the real layout. Never download in tests.
+4. Document the layout, splits and caveats in the module doc.
+
+### Adding a task (detection, segmentation, landmarks, 3D)
+1. Implement the `Task` protocol in `train/tasks.py` (build_datasets, build_model, loss,
+   evaluate), or in `train/tasks_<name>.py` if large. Register it in `build_task` and in
+   `RunConfig.task`.
+2. Model code goes in `models/`. The trainer does not change.
+3. Add a `configs/<module>/<task>_smoke.yaml` and a resume test for the new task (copy
+   `test_resume_is_bit_exact`).
+
+### Adding a tool
+1. Pure computation goes in `tools/geometry.py` (or a new pure module) with unit tests against
+   hand-computed values.
+2. The agent-facing wrapper goes in `tools/<module>_tools.py`: pydantic params, JSON output
+   with rounded numbers, an explicit `status` for every non-OK case.
+3. If the tool emits a new number, add it to the report contract and make sure grounding
+   covers it. Add an eval metric for it.
+
+### Adding a bone module
+dataset adapter(s) + task(s) + tools + report contract + eval + `docs/modules/<X>.md`.
+Everything else (trainer, cloud seam, registry, loop, gate, backends) is reused.
+
+## 6. Known limits (honest list)
+
+- Synthetic X-rays are bars on noise. They test plumbing and geometry, not clinical realism.
+- Real-image angulation needs fragment masks or bone-axis landmarks. FracAtlas masks outline
+  the fracture, not the fragments (see the module A doc, open problem A-1).
+- Pixel distances are not millimetres on X-rays without a calibration marker. Tools return
+  `UNCALIBRATED` instead of mm.
+- `HubStore` and the Kaggle launcher are written but not yet exercised against the real
+  services (HANDOFF lists this as T-012).
