@@ -26,8 +26,18 @@ def sh(*cmd: str, cwd: str | None = None) -> None:
 from kaggle_secrets import UserSecretsClient  # noqa: E402  (only exists on Kaggle)
 
 secrets = UserSecretsClient()
-gh_token = secrets.get_secret("GH_TOKEN")
-os.environ["HF_TOKEN"] = secrets.get_secret("HF_TOKEN")
+
+
+def secret(name: str) -> str:
+    # Kaggle secret labels are case-sensitive; accept GH_TOKEN or gh_token.
+    try:
+        return secrets.get_secret(name)
+    except Exception:
+        return secrets.get_secret(name.lower())
+
+
+gh_token = secret("GH_TOKEN")
+os.environ["HF_TOKEN"] = secret("HF_TOKEN")
 os.environ["ORTHOAGENT_GIT_SHA"] = SHA[:7]
 
 if not os.path.exists(SRC):
