@@ -4,8 +4,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 # training outputs and datasets never go in git (they live in runs/, data/, or the HF Hub)
-runs/
-data/
+/runs/
+/data/
 *.pt
 *.ckpt
 *.safetensors
