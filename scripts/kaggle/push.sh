@@ -42,6 +42,8 @@ cat > "$BUILD/kernel-metadata.json" <<EOF
   "kernel_sources": []
 }
 EOF
-kaggle kernels push -p "$BUILD"
+OUT=$(kaggle kernels push -p "$BUILD" 2>&1) || true
+echo "$OUT"
+grep -q "successfully pushed" <<<"$OUT" || { echo "push FAILED (see above)" >&2; exit 1; }
 echo "pushed $SLUG at ${SHA:0:7}. Status: kaggle kernels status $KUSER/$SLUG"
 echo "Re-running the same command later resumes the same run from the HF Hub checkpoint."
