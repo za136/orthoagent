@@ -62,7 +62,7 @@ class TrainConfig(_Strict):
 
 class HubConfig(_Strict):
     # Hugging Face model repo used as the shared checkpoint store between Kaggle, Colab and
-    # laptops, e.g. "za136/orthoagent-runs". None = local only.
+    # laptops, e.g. "Zainul123/orthoagent-runs". None = local only.
     repo_id: str | None = None
     private: bool = True
 

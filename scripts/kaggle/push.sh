@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Launch a training config on Kaggle from the laptop.
 #   scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml
-# Needs: `uv tool install kaggle` + ~/.kaggle/kaggle.json (Kaggle -> Settings -> API -> Create token),
+# Needs: `uv tool install kaggle --with six` + a Kaggle API token: either ~/.kaggle/access_token
+#        (new KGAT_ tokens) or the legacy ~/.kaggle/kaggle.json (Kaggle -> Settings -> API),
 #        GH_TOKEN and HF_TOKEN added as Kaggle secrets (docs/RUNBOOK_CLOUD.md).
 # Kaggle runs a COMMITTED + PUSHED commit, never your working tree: that is what makes runs
 # reproducible and resumable from any machine.
@@ -10,14 +11,16 @@ cd "$(dirname "$0")/../.."
 [[ $# -ge 1 ]] || { echo "usage: $0 CONFIG.yaml" >&2; exit 2; }
 CONFIG=$1
 command -v kaggle >/dev/null || { echo "kaggle CLI missing: uv tool install kaggle" >&2; exit 1; }
-[[ -f ~/.kaggle/kaggle.json ]] || { echo "missing ~/.kaggle/kaggle.json" >&2; exit 1; }
+[[ -f ~/.kaggle/access_token || -f ~/.kaggle/kaggle.json || -n "${KAGGLE_API_TOKEN:-}" ]] ||
+  { echo "missing Kaggle token: ~/.kaggle/access_token or ~/.kaggle/kaggle.json" >&2; exit 1; }
 git diff --quiet HEAD -- || { echo "uncommitted changes: commit and push first" >&2; exit 2; }
 SHA=$(git rev-parse HEAD)
 git fetch --quiet origin
 [[ -n "$(git branch -r --contains "$SHA")" ]] || { echo "commit $SHA not pushed" >&2; exit 2; }
 
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-KUSER=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.kaggle/kaggle.json')))['username'])")
+KUSER=${KAGGLE_USERNAME:-$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p')}
+[[ -n "$KUSER" ]] || { echo "cannot find Kaggle username (set KAGGLE_USERNAME)" >&2; exit 1; }
 RUN=$(uv run orthoagent run-id --config "$CONFIG")
 SLUG=$(echo "oa-$RUN" | tr 'A-Z_.' 'a-z--')
 BUILD="scripts/kaggle/build/$SLUG"

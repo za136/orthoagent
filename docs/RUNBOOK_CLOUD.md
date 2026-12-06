@@ -11,9 +11,9 @@ anywhere continues the same run (D-006, D-007).
    - Create the private model repo `orthoagent-runs`. `HubStore` also creates it on first use.
    - Laptop: `uv tool install "huggingface_hub[cli]"` then `hf auth login`.
 2. **Kaggle**
-   - kaggle.com → Settings → API → "Create New Token" → save it as `~/.kaggle/kaggle.json`
+   - kaggle.com → Settings → API → "Create New Token" → save the token as `~/.kaggle/access_token`
      (`chmod 600`).
-   - `uv tool install kaggle`, then check with `kaggle kernels list --mine`.
+   - `uv tool install kaggle --with six`, then check with `kaggle kernels list --mine`.
    - Phone verification is required on the Kaggle account for GPU + internet.
    - Add-ons → Secrets: add `HF_TOKEN` and `GH_TOKEN`. GH_TOKEN is a GitHub fine-grained
      token with read-only "Contents" access to the orthoagent repo.
