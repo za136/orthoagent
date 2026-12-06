@@ -93,9 +93,13 @@ def render_sample(
     if not fractured:
         bone, mask = _bone(_bar_distance(xx, yy, start, end), half_w)
         sample_fields: dict = dict(
-            fracture_present=False, angulation_deg=0.0, crack_box_xyxy=None,
-            proximal_axis=_seg(start, end), distal_axis=None,
-            proximal_mask=mask, distal_mask=None,
+            fracture_present=False,
+            angulation_deg=0.0,
+            crack_box_xyxy=None,
+            proximal_axis=_seg(start, end),
+            distal_axis=None,
+            proximal_mask=mask,
+            distal_mask=None,
         )
     else:
         u = rng.uniform(0.35, 0.65)
@@ -103,8 +107,9 @@ def render_sample(
         gap = rng.uniform(0.04, 0.08) * size
         ang = float(rng.uniform(5.0, 35.0)) * (1.0 if rng.random() < 0.5 else -1.0)
         a = math.radians(ang)
-        d2 = np.array([d[0] * math.cos(a) - d[1] * math.sin(a),
-                       d[0] * math.sin(a) + d[1] * math.cos(a)])
+        d2 = np.array(
+            [d[0] * math.cos(a) - d[1] * math.sin(a), d[0] * math.sin(a) + d[1] * math.cos(a)]
+        )
         prox_end = brk - d * gap / 2
         dist_start = brk + d2 * gap / 2
         dist_end = dist_start + d2 * length * (1.0 - u)
@@ -112,13 +117,20 @@ def render_sample(
         bone_d, mask_d = _bone(_bar_distance(xx, yy, dist_start, dist_end), half_w)
         bone = np.maximum(bone_p, bone_d)
         r = 1.5 * half_w + gap
-        box = (max(0.0, brk[0] - r), max(0.0, brk[1] - r),
-               min(float(size), brk[0] + r), min(float(size), brk[1] + r))
+        box = (
+            max(0.0, brk[0] - r),
+            max(0.0, brk[1] - r),
+            min(float(size), brk[0] + r),
+            min(float(size), brk[1] + r),
+        )
         sample_fields = dict(
-            fracture_present=True, angulation_deg=abs(ang),
+            fracture_present=True,
+            angulation_deg=abs(ang),
             crack_box_xyxy=tuple(float(v) for v in box),
-            proximal_axis=_seg(start, prox_end), distal_axis=_seg(dist_start, dist_end),
-            proximal_mask=mask_p, distal_mask=mask_d & ~mask_p,
+            proximal_axis=_seg(start, prox_end),
+            distal_axis=_seg(dist_start, dist_end),
+            proximal_mask=mask_p,
+            distal_mask=mask_d & ~mask_p,
         )
 
     noise = rng.normal(0.0, 0.03, (size, size))
@@ -136,18 +148,24 @@ def write_png_grid(samples: list[SynthSample], path: str, cols: int = 4) -> None
     grid = np.zeros((rows * (h + 2), cols * (w + 2)), dtype=np.uint8)
     for i, s in enumerate(samples):
         r, c = divmod(i, cols)
-        grid[r * (h + 2): r * (h + 2) + h, c * (w + 2): c * (w + 2) + w] = (
-            s.image * 255
-        ).astype(np.uint8)
+        grid[r * (h + 2) : r * (h + 2) + h, c * (w + 2) : c * (w + 2) + w] = (s.image * 255).astype(
+            np.uint8
+        )
     raw = b"".join(b"\x00" + grid[y].tobytes() for y in range(grid.shape[0]))
 
     def chunk(tag: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(
-            ">I", zlib.crc32(tag + data) & 0xFFFFFFFF
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
         )
 
-    png = b"\x89PNG\r\n\x1a\n" + chunk(
-        b"IHDR", struct.pack(">IIBBBBB", grid.shape[1], grid.shape[0], 8, 0, 0, 0, 0)
-    ) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", grid.shape[1], grid.shape[0], 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
     with open(path, "wb") as f:
         f.write(png)

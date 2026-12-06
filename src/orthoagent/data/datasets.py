@@ -22,8 +22,9 @@ class SyntheticFractureDataset(Dataset):
         return self.n
 
     def __getitem__(self, i: int) -> dict[str, torch.Tensor]:
-        s = render_sample(i, size=self.size, split=self.split, seed=self.seed,
-                          fracture_rate=self.rate)
+        s = render_sample(
+            i, size=self.size, split=self.split, seed=self.seed, fracture_rate=self.rate
+        )
         return {
             "image": torch.from_numpy(s.image)[None],
             "label": torch.tensor(int(s.fracture_present), dtype=torch.long),
