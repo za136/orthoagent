@@ -10,13 +10,13 @@ thickness error |mean_pred - mean_true| per plate is what an agent's report woul
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from orthoagent.data.oaizib import CARTILAGE, LABELS, OAIZIBCache, ensure_cache
-from orthoagent.tools.cartilage import STRUCTURES, cartilage_thickness
 from orthoagent.train.evaluate import load_run
 from orthoagent.train.tasks import build_task
 from orthoagent.train.tasks_3d import N_CLASSES, dice_per_class
@@ -29,7 +29,11 @@ def eval_knee(
     limit: int | None = None,
     device: str | None = None,
     data_root: str | None = None,
+    thickness: Callable[[np.ndarray, tuple, str], dict] | None = None,
+    structures: tuple[str, ...] = (),
 ) -> tuple[dict, list[dict]]:
+    """thickness(labels, spacing, structure) -> {"mean_mm": ...}: injected by the caller
+    (tools/cartilage.py) because train/ may not import tools/ (ARCHITECTURE.md layers)."""
     dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     cfg, model, info = load_run(run, str(dev))
     task = build_task(cfg)
@@ -44,22 +48,22 @@ def eval_knee(
         row = {"id": cache.items[n]["id"]}
         for c, d in dice_per_class(pred, gt, N_CLASSES).items():
             row[f"dice_{LABELS[c]}"] = d
-        for s in STRUCTURES:
-            t_true = cartilage_thickness(gt, sp, s)
-            t_pred = cartilage_thickness(pred, sp, s)
+        for s in structures if thickness else ():
+            t_true = thickness(gt, sp, s)
+            t_pred = thickness(pred, sp, s)
             row[f"thick_true_{s}"] = t_true.get("mean_mm")
             row[f"thick_pred_{s}"] = t_pred.get("mean_mm")
         rows.append(row)
     return {**info, "split": split, "n": len(rows)}, rows
 
 
-def summarize_knee(rows: list[dict]) -> dict:
+def summarize_knee(rows: list[dict], structures: tuple[str, ...] = ()) -> dict:
     out: dict = {}
     for c in range(1, N_CLASSES):
         v = [r[f"dice_{LABELS[c]}"] for r in rows]
         out[f"dice_{LABELS[c]}"] = float(np.nanmean(v))
     out["dice_cartilage_mean"] = float(np.mean([out[f"dice_{LABELS[c]}"] for c in CARTILAGE]))
-    for s in STRUCTURES:
+    for s in structures:
         pairs = [
             (r[f"thick_pred_{s}"], r[f"thick_true_{s}"])
             for r in rows

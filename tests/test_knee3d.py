@@ -169,10 +169,15 @@ def test_eval_knee_reports_dice_and_thickness_error(cache_root, tmp_path):
         }
     )
     res = Trainer(cfg, output_root=tmp_path, echo=False).fit()
-    info, rows = eval_knee(res.run_dir, "test", device="cpu")
+    from orthoagent.tools.cartilage import STRUCTURES, cartilage_thickness
+
+    st = tuple(STRUCTURES)
+    info, rows = eval_knee(
+        res.run_dir, "test", device="cpu", thickness=cartilage_thickness, structures=st
+    )
     assert info["n"] == 2 and "dice_femoral_cartilage" in rows[0]
     assert rows[0]["thick_true_medial_tibial_cartilage"] == pytest.approx(0.73, abs=0.05)
-    s = summarize_knee(rows)
+    s = summarize_knee(rows, st)
     assert "dice_cartilage_mean" in s and "thickness_coverage_femoral_cartilage" in s
 
 

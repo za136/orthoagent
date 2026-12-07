@@ -194,12 +194,21 @@ def cmd_eval_model(args: argparse.Namespace) -> int:
 
 
 def cmd_eval_knee(args: argparse.Namespace) -> int:
+    from orthoagent.tools.cartilage import STRUCTURES, cartilage_thickness
     from orthoagent.train.evaluate_knee import eval_knee, summarize_knee, write
 
-    info, rows = eval_knee(args.run, args.split, limit=args.limit or None, data_root=args.data_root)
+    structures = tuple(STRUCTURES)
+    info, rows = eval_knee(
+        args.run,
+        args.split,
+        limit=args.limit or None,
+        data_root=args.data_root,
+        thickness=cartilage_thickness,
+        structures=structures,
+    )
     if args.out:
         write(rows, args.out)
-    summary = {**info, **summarize_knee(rows)}
+    summary = {**info, **summarize_knee(rows, structures)}
     text = json.dumps(summary, indent=2)
     if args.summary:
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
