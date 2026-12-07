@@ -8,6 +8,7 @@ tools        print the agent tool schemas (what the LLM sees)
 agent        run the agent on one case and print the report + grounding result
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
+prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 """
 
 from __future__ import annotations
@@ -105,6 +106,30 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0 if all(r["status"] == "ok" for r in rows) else 1
 
 
+def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from orthoagent.data.fracatlas import make_split, prepare, read_official_split, read_source
+
+    split_file = Path(args.split_file)
+    if split_file.exists():  # committed split: never regenerated (module A doc)
+        split = json.loads(split_file.read_text())["splits"]
+    else:
+        split = make_split(read_source(args.src), read_official_split(args.src), seed=0)
+        split_file.parent.mkdir(parents=True, exist_ok=True)
+        doc = {
+            "dataset": "fracatlas",
+            "rule": "official split for fractured images; non-fractured: seed-0 random split "
+            "stratified by region with the official proportions (D-013)",
+            "counts": {k: len(v) for k, v in split.items()},
+            "splits": split,
+        }
+        split_file.write_text(json.dumps(doc, indent=1) + "\n")
+        print(f"wrote new split file {split_file}: commit it")
+    print(json.dumps(prepare(args.src, args.out, size=args.size, split=split), indent=2))
+    return 0
+
+
 def cmd_run_id(args: argparse.Namespace) -> int:
     from orthoagent.core.config import load_config, run_id
 
@@ -183,6 +208,13 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--warmup", type=int, default=10, help="untimed steps first")
     b.add_argument("--out", default=None, help="append one JSON row per variant here")
     b.set_defaults(fn=cmd_bench)
+
+    pf = sub.add_parser("prep-fracatlas", help="build the FracAtlas uint8 cache")
+    pf.add_argument("--src", required=True, help="unzipped FracAtlas/ folder")
+    pf.add_argument("--out", default="data/fracatlas-448")
+    pf.add_argument("--size", type=int, default=448)
+    pf.add_argument("--split-file", default="configs/splits/fracatlas.json")
+    pf.set_defaults(fn=cmd_prep_fracatlas)
 
     r = sub.add_parser("run-id", help="print the run id of a config")
     r.add_argument("--config", required=True)

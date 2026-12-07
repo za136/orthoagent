@@ -247,8 +247,13 @@ class Trainer:
         micro_per_epoch = sampler.per_rank // t.batch_size
         if micro_per_epoch == 0:
             raise ValueError(f"batch_size {t.batch_size} > {sampler.per_rank} samples per rank")
+        collate = getattr(task, "collate", None)  # tasks with variable-size targets
         val_loader = DataLoader(
-            val_ds, batch_size=t.batch_size, shuffle=False, num_workers=t.num_workers
+            val_ds,
+            batch_size=t.batch_size,
+            shuffle=False,
+            num_workers=t.num_workers,
+            collate_fn=collate,
         )
         accum = t.grad_accum_steps
         micro = step * accum
@@ -270,12 +275,15 @@ class Trainer:
             while step < t.max_steps:
                 epoch, offset = divmod(micro, micro_per_epoch)
                 sampler.set_epoch(epoch, start=offset * t.batch_size)
+                if hasattr(train_ds, "set_epoch"):  # augmentation = f(seed, epoch, index)
+                    train_ds.set_epoch(epoch)
                 loader = DataLoader(
                     train_ds,
                     batch_size=t.batch_size,
                     sampler=sampler,
                     drop_last=True,
                     num_workers=t.num_workers,
+                    collate_fn=collate,
                     pin_memory=self.device.type == "cuda",
                     # private generator: DataLoader must not consume the global RNG
                     generator=torch.Generator().manual_seed(cfg.seed),

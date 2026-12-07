@@ -18,6 +18,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from orthoagent.core.config import RunConfig
 from orthoagent.data.datasets import build_classification_datasets
+from orthoagent.data.fracatlas import REGIONS
 from orthoagent.models.classifier import build_classifier
 
 
@@ -55,6 +56,32 @@ def binary_auroc(scores: np.ndarray, labels: np.ndarray) -> float:
     return float((ranks[labels == 1].sum() - pos * (pos + 1) / 2) / (pos * neg))
 
 
+def sensitivity_at_specificity(scores: np.ndarray, labels: np.ndarray, spec: float) -> float:
+    """Share of positives above the threshold that keeps >= `spec` of negatives below it."""
+    neg, pos = np.sort(scores[labels == 0]), scores[labels == 1]
+    if len(neg) == 0 or len(pos) == 0:
+        return float("nan")
+    k = min(len(neg) - 1, int(np.ceil(spec * len(neg))) - 1)
+    return float((pos > neg[k]).mean())
+
+
+def classification_metrics(
+    scores: np.ndarray, labels: np.ndarray, groups: np.ndarray | None, names: tuple[str, ...]
+) -> dict[str, float]:
+    """AUROC, accuracy@0.5, sensitivity at 90% specificity; AUROC per group (body region)."""
+    out = {
+        "val_acc": float(((scores >= 0.5).astype(int) == labels).mean()),
+        "val_auroc": binary_auroc(scores, labels),
+        "val_sens_at_spec90": sensitivity_at_specificity(scores, labels, 0.9),
+    }
+    if groups is not None:
+        for g, name in enumerate(names):
+            sel = groups == g
+            if sel.any():
+                out[f"val_auroc_{name}"] = binary_auroc(scores[sel], labels[sel])
+    return out
+
+
 class ClassificationTask:
     def __init__(self, cfg: RunConfig) -> None:
         self.cfg = cfg
@@ -78,7 +105,7 @@ class ClassificationTask:
     ) -> dict[str, float]:
         was_training = model.training
         model.eval()
-        losses, scores, labels = [], [], []
+        losses, scores, labels, groups = [], [], [], []
         for batch in loader:
             x, y = batch["image"].to(device), batch["label"].to(device)
             with autocast:
@@ -87,12 +114,14 @@ class ClassificationTask:
             losses.append(F.cross_entropy(logits, y, reduction="sum").item())
             scores.append(logits.softmax(-1)[:, 1].cpu().numpy())
             labels.append(y.cpu().numpy())
+            if "region" in batch:
+                groups.append(batch["region"].numpy())
         model.train(was_training)
         s, lab = np.concatenate(scores), np.concatenate(labels)
+        g = np.concatenate(groups) if groups else None
         return {
             "val_loss": sum(losses) / len(lab),
-            "val_acc": float(((s >= 0.5).astype(int) == lab).mean()),
-            "val_auroc": binary_auroc(s, lab),
+            **classification_metrics(s, lab, g, REGIONS),
         }
 
 

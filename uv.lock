@@ -704,6 +704,10 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+data = [
+    { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
 hub = [
     { name = "huggingface-hub" },
 ]
@@ -726,12 +730,13 @@ dev = [
 requires-dist = [
     { name = "huggingface-hub", marker = "extra == 'hub'", specifier = ">=0.24" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "pillow", marker = "extra == 'data'", specifier = ">=10" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.2", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torchvision", marker = "extra == 'torch'", specifier = ">=0.17", index = "https://download.pytorch.org/whl/cpu" },
 ]
-provides-extras = ["torch", "hub"]
+provides-extras = ["torch", "hub", "data"]
 
 [package.metadata.requires-dev]
 dev = [

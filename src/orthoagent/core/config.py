@@ -25,12 +25,17 @@ class _Strict(BaseModel):
 
 
 class DataConfig(_Strict):
-    name: Literal["synthetic"] = "synthetic"
+    name: Literal["synthetic", "fracatlas"] = "synthetic"
     root: str | None = None  # dataset folder for real datasets (unused by synthetic)
     image_size: int = Field(64, ge=16, le=2048)
-    train_size: int = Field(256, ge=1)
-    val_size: int = Field(64, ge=1)
-    fracture_rate: float = Field(0.5, ge=0.0, le=1.0)
+    train_size: int = Field(256, ge=1)  # synthetic only
+    val_size: int = Field(64, ge=1)  # synthetic only
+    fracture_rate: float = Field(0.5, ge=0.0, le=1.0)  # synthetic only
+    # Real datasets: "<hf-user>/<dataset-repo>/<subfolder>" to download the prepared cache into
+    # `root` when it is missing (Colab/Kaggle). None = the cache must already exist.
+    hub_dataset: str | None = None
+    augment: bool = False  # random flips/affine/intensity on the train split (data/augment.py)
+    eval_split: Literal["val", "test"] = "val"  # test only for final numbers (module A doc)
 
 
 class ModelConfig(_Strict):
@@ -80,11 +85,15 @@ class RunConfig(_Strict):
     hub: HubConfig = Field(default_factory=HubConfig)
 
 
-# Fields that say where outputs go, not what the experiment is.
+# Fields that say where outputs/inputs live, not what the experiment is.
 _NOT_HASHED = {"output_root", "hub"}
+_NOT_HASHED_NESTED = {"data": {"hub_dataset"}}
 # Fields added after runs existed: hashed only when not at their default, so older configs keep
 # their run id (D-012). Every new field with a default goes here.
-_HASH_IF_SET = {"train": {"channels_last": False, "compile": False}}
+_HASH_IF_SET = {
+    "train": {"channels_last": False, "compile": False},
+    "data": {"augment": False, "eval_split": "val"},
+}
 
 
 def load_config(path: str | Path, **overrides: object) -> RunConfig:
@@ -95,6 +104,9 @@ def load_config(path: str | Path, **overrides: object) -> RunConfig:
 
 def config_hash(cfg: RunConfig) -> str:
     payload = cfg.model_dump(mode="json", exclude=_NOT_HASHED)
+    for section, keys in _NOT_HASHED_NESTED.items():
+        for key in keys:
+            payload[section].pop(key, None)
     for section, defaults in _HASH_IF_SET.items():
         for key, default in defaults.items():
             if payload[section].get(key) == default:
