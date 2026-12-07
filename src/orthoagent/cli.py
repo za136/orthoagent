@@ -9,6 +9,7 @@ agent        run the agent on one case and print the report + grounding result
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
+eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import argparse
 import json
 import sys
 import tempfile
+from pathlib import Path
 
 
 def _registry(args: argparse.Namespace):
@@ -107,8 +109,6 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
-    from pathlib import Path
-
     from orthoagent.data.fracatlas import make_split, prepare, read_official_split, read_source
 
     split_file = Path(args.split_file)
@@ -127,6 +127,29 @@ def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
         split_file.write_text(json.dumps(doc, indent=1) + "\n")
         print(f"wrote new split file {split_file}: commit it")
     print(json.dumps(prepare(args.src, args.out, size=args.size, split=split), indent=2))
+    return 0
+
+
+def cmd_eval_model(args: argparse.Namespace) -> int:
+    import numpy as np
+
+    from orthoagent.train.evaluate import predict_split, summarize, write_jsonl, youden_threshold
+
+    threshold = None
+    if args.split != "val":  # operating point chosen on val, applied unchanged to test
+        _, val_rows = predict_split(args.run, "val", data_root=args.data_root)
+        threshold = youden_threshold(
+            np.array([r["score"] for r in val_rows]), np.array([r["label"] for r in val_rows])
+        )
+    info, rows = predict_split(args.run, args.split, data_root=args.data_root)
+    if args.out:
+        write_jsonl(rows, args.out)
+    summary = {**info, **summarize(rows, info["task"], threshold)}
+    text = json.dumps(summary, indent=2)
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(text + "\n")
+    print(text)
     return 0
 
 
@@ -215,6 +238,14 @@ def main(argv: list[str] | None = None) -> int:
     pf.add_argument("--size", type=int, default=448)
     pf.add_argument("--split-file", default="configs/splits/fracatlas.json")
     pf.set_defaults(fn=cmd_prep_fracatlas)
+
+    em = sub.add_parser("eval-model", help="score a trained FracAtlas run on a split")
+    em.add_argument("--run", required=True, help="run dir (runs/<id>) or checkpoint .pt")
+    em.add_argument("--split", default="val", choices=["train", "val", "test"])
+    em.add_argument("--data-root", default=None, help="override the cache location")
+    em.add_argument("--out", default=None, help="per-image JSONL")
+    em.add_argument("--summary", default=None, help="summary JSON")
+    em.set_defaults(fn=cmd_eval_model)
 
     r = sub.add_parser("run-id", help="print the run id of a config")
     r.add_argument("--config", required=True)

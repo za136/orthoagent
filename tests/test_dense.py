@@ -119,3 +119,38 @@ def test_dense_tasks_train_eval_and_resume_exactly(tmp_path, task, model):
     wb = CheckpointManager.load(CheckpointManager(b.run_dir / "checkpoints").latest())["model"]
     for k in wa:
         assert torch.equal(wa[k], wb[k]), k
+
+
+def test_eval_model_per_image_rows_and_summary(tmp_path):
+    from orthoagent.core.config import RunConfig
+    from orthoagent.data.fracatlas import prepare
+    from orthoagent.train.evaluate import predict_split, summarize, youden_threshold
+    from orthoagent.train.trainer import Trainer
+
+    prepare(make_fake_fracatlas(tmp_path), tmp_path / "cache", size=64)
+    for task, model in [("classification", "tiny_cnn"), ("detection", "centernet_resnet18")]:
+        cfg = RunConfig.model_validate(
+            {
+                "name": f"t-ev-{task}",
+                "task": task,
+                "data": {"name": "fracatlas", "root": str(tmp_path / "cache"), "image_size": 64},
+                "model": {"name": model},
+                "train": {"max_steps": 2, "batch_size": 4, "eval_every_steps": 2},
+            }
+        )
+        res = Trainer(cfg, output_root=tmp_path / "runs", echo=False).fit()
+        info, rows = predict_split(res.run_dir, "test")
+        assert info["step"] == 2 and len(rows) == info["n"] > 0
+        assert {"id", "label", "score", "region", "views", "hardware"} <= set(rows[0])
+        s = np.array([r["score"] for r in rows])
+        y = np.array([r["label"] for r in rows])
+        summary = summarize(rows, task, youden_threshold(s, y))
+        assert 0.0 <= summary["sensitivity"] <= 1.0 and "by_region" in summary
+        if task == "detection":
+            assert "ap50_fractured_only" in summary
+
+
+def test_youden_threshold_separates_perfect_scores():
+    from orthoagent.train.evaluate import youden_threshold
+
+    assert youden_threshold(np.array([0.1, 0.2, 0.8, 0.9]), np.array([0, 0, 1, 1])) == 0.8
