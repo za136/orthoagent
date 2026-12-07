@@ -27,3 +27,16 @@ def test_typo_in_config_is_an_error():
 def test_git_sha_env_override(monkeypatch):
     monkeypatch.setenv("ORTHOAGENT_GIT_SHA", "abc1234")
     assert git_sha() == "abc1234"
+
+
+def test_new_perf_fields_keep_existing_run_ids():
+    """Adding a train field must not orphan runs that already exist (D-012): fields in
+    _HASH_IF_SET only enter the hash when they differ from their default."""
+    assert run_id(load_config(ROOT / "configs/fracture/cls_synth_gpu.yaml")) == (
+        "cls-synth-gpu-0744136a"
+    )
+    assert run_id(load_config(ROOT / "configs/fracture/cls_smoke.yaml")) == "cls-smoke-12785fcc"
+    base = RunConfig(name="x")
+    for field in ("channels_last", "compile"):
+        on = RunConfig.model_validate({"name": "x", "train": {field: True}})
+        assert config_hash(on) != config_hash(base), field

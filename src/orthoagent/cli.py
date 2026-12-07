@@ -7,6 +7,7 @@ synth        write a PNG grid of synthetic X-rays for eyeballing
 tools        print the agent tool schemas (what the LLM sees)
 agent        run the agent on one case and print the report + grounding result
 eval-agent   score an agent over N synthetic cases
+bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 """
 
 from __future__ import annotations
@@ -88,6 +89,22 @@ def cmd_smoke(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bench(args: argparse.Namespace) -> int:
+    from orthoagent.core.config import load_config
+    from orthoagent.train.bench import format_table, parse_grid, run_bench
+
+    rows = run_bench(
+        load_config(args.config),
+        parse_grid(args.grid),
+        steps=args.steps,
+        warmup=args.warmup,
+        out_jsonl=args.out,
+        echo=lambda line: print(line, flush=True),
+    )
+    print(format_table(rows))
+    return 0 if all(r["status"] == "ok" for r in rows) else 1
+
+
 def cmd_run_id(args: argparse.Namespace) -> int:
     from orthoagent.core.config import load_config, run_id
 
@@ -152,6 +169,20 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("smoke", help="CPU train + preempt + resume check")
     s.add_argument("--config", default="configs/fracture/cls_smoke.yaml")
     s.set_defaults(fn=cmd_smoke)
+
+    b = sub.add_parser("bench", help="throughput of a config under a settings grid")
+    b.add_argument("--config", required=True)
+    b.add_argument(
+        "--grid",
+        action="append",
+        default=[],
+        help="axis=v1,v2 (repeatable; cartesian product). Axes: precision, num_workers, "
+        "batch_size, channels_last, compile",
+    )
+    b.add_argument("--steps", type=int, default=50, help="timed steps per measurement")
+    b.add_argument("--warmup", type=int, default=10, help="untimed steps first")
+    b.add_argument("--out", default=None, help="append one JSON row per variant here")
+    b.set_defaults(fn=cmd_bench)
 
     r = sub.add_parser("run-id", help="print the run id of a config")
     r.add_argument("--config", required=True)

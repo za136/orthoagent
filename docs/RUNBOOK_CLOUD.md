@@ -56,6 +56,10 @@ scripts/colab/ctl.sh kill oa-<run-id>     # SIGKILL training (preemption test); 
 scripts/colab/ctl.sh stop oa-<run-id>     # ALWAYS: idle VMs burn compute units
 ```
 
+Throughput grid instead of training (T-013): `--cmd bench --session oa-bench-t4 --train-args
+"--grid precision=fp32,fp16 --grid num_workers=0,2 --out /content/bench.jsonl"`, then
+`colab download -s oa-bench-t4 /content/bench.jsonl docs/experiments/X.jsonl`.
+
 `launch.sh` refuses uncommitted/unpushed work, creates (or reuses) session `oa-<run-id>`, uploads
 the HF token as a file, runs `scripts/colab/remote.py` (setup at the pushed SHA, then detached
 training that appends `OA_EXIT <rc>` to `/content/train.log`). Gotcha: on 2026-12-07 `colab exec`

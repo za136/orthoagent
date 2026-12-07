@@ -67,3 +67,13 @@ def test_launch_command_uses_torchrun_for_multi_gpu(remote):
 def test_launch_command_passes_extra_train_args(remote):
     cmd = remote.launch_cmd("/s", "c.yaml", n_gpu=1, log="/l", extra="--stop-after 800")
     assert "--stop-after 800" in " ".join(cmd)
+
+
+def test_launch_command_runs_bench_single_process(remote):
+    cmd = remote.launch_cmd(
+        "/s", "c.yaml", n_gpu=2, log="/l", extra="--grid precision=fp16,fp32", subcmd="bench"
+    )
+    joined = " ".join(cmd)
+    assert "orthoagent.cli bench --config /s/c.yaml" in joined
+    assert "--grid precision=fp16,fp32" in joined
+    assert "torch.distributed.run" not in joined and "--output-root" not in joined

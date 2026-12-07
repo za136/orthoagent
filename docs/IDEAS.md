@@ -21,6 +21,10 @@ Add anything you discover while working, with one line on why it matters.
 - **P-9 Harder synthetic task:** resnet18 reaches loss ~1e-5 / AUROC 1.0 by step 500 on
   `cls_synth_gpu`; fine for the cloud seam, useless for comparing models or settings (T-013 measures
   throughput, so OK there). Add noise/subtle fractures before using it to compare models.
+- **P-10 Fast input pipeline (from T-013):** on a Colab T4 training runs at ~300 img/s, limited
+  by CPU rendering (2 vCPUs), while the GPU can do ~950 img/s in fp16. Pre-render the synthetic set
+  into a uint8 memmap (cached on the HF Hub / Kaggle Dataset), and store real datasets as
+  pre-resized uint8 arrays; do augmentation on the GPU. Measure with `orthoagent bench`.
 
 ## Module A extensions
 - **A-x1 Uncertainty:** test-time augmentation or MC dropout → the tool returns a confidence

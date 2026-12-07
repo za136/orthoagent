@@ -1,0 +1,33 @@
+# cls_synth_gpu with the T-013 winning settings for a Colab T4 (docs/experiments/T-013.md):
+# fp16 + channels_last (GPU ceiling 712 -> ~940 img/s) and num_workers 2 (a Colab T4 VM has
+# 2 vCPUs; 4 workers was no faster). compile off: +3% compute for ~40 s warmup, and the run is
+# data-bound (~300 img/s from the synthetic renderer) anyway. New file, new run id (rule 6).
+name: cls-synth-gpu-t4
+task: classification
+seed: 0
+data:
+  name: synthetic
+  image_size: 224
+  train_size: 20000
+  val_size: 2000
+model:
+  name: resnet18
+  pretrained: true
+  dropout: 0.1
+train:
+  max_steps: 3000
+  batch_size: 64
+  grad_accum_steps: 1
+  lr: 0.0005
+  warmup_steps: 100
+  precision: fp16
+  eval_every_steps: 250
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  compile: false
+  deterministic: false
+  log_every_steps: 25
+hub:
+  repo_id: Zainul123/orthoagent-runs

@@ -28,7 +28,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-010 | Move dev to the 16 GB laptop | `git clone` + `uv sync --extra torch` + `scripts/verify.sh` green there | ✅ 2026-12-07 |
 | T-011 | Accounts: Kaggle API token, HF write token, private HF repo `orthoagent-runs`, GitHub token; secrets in Kaggle + Colab | `kaggle kernels list` works; `HF_TOKEN` resolves in both notebooks | ✅ Colab / ⬜ Kaggle secret not yet seen live (GPU queue) |
 | T-012 | First cloud run: `cls_synth_gpu.yaml` on Kaggle T4x2; stop it mid-run; resume on Colab (L4) from the HF Hub | `meta.json` has ≥2 segments from different hosts; final val_auroc logged; fix whatever breaks in `HubStore`/launcher | ✅ 2026-12-07 on Colab T4 → fresh Colab T4 (Kaggle queued >1 h; see HANDOFF) |
-| T-013 | Throughput lab: images/s for fp32 vs fp16 vs bf16, 1 vs 2 GPUs, num_workers, `channels_last`, `torch.compile` | table in `docs/experiments/T-013.md` with the winning settings applied to GPU configs | ⬜ |
+| T-013 | Throughput lab: images/s for fp32 vs fp16 vs bf16, 1 vs 2 GPUs, num_workers, `channels_last`, `torch.compile` | table in `docs/experiments/T-013.md` with the winning settings applied to GPU configs | ✅ T4 (bf16 + 2-GPU rows pending capacity) |
 
 ### 1b. Real data and our own perception models
 | ID | Task | Acceptance | Status |

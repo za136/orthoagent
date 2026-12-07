@@ -5,7 +5,8 @@ action and its inputs arrive as `colab exec --env` variables:
     OA_ACTION  setup | launch | peek | kill
     OA_REPO, OA_SHA        (setup)   clone the public repo, check out the exact pushed commit
     OA_SHA, OA_CONFIG      (launch)  start training DETACHED, output to /content/train.log
-    OA_TRAIN_ARGS          (launch)  optional extra `orthoagent train` args, e.g. --stop-after 800
+    OA_TRAIN_ARGS          (launch)  optional extra args, e.g. --stop-after 800
+    OA_CMD                 (launch)  orthoagent subcommand: train (default) | bench (T-013)
     OA_TAIL                (peek)    log lines to show (default 15)
 The HF token arrives as the file /content/.hf_token (`colab upload`) and only ever reaches the
 training process's env: never argv, never printed.
@@ -46,11 +47,17 @@ def child_env(token_file: str | Path, sha: str, base: dict) -> dict:
     return {**base, "HF_TOKEN": token, "ORTHOAGENT_GIT_SHA": sha[:7]}
 
 
-def launch_cmd(src: str, config: str, n_gpu: int, log: str, extra: str = "") -> list[str]:
-    """A shell wrapper that runs training and appends `OA_EXIT <rc>` to the log when it ends."""
-    train = ["-m", "orthoagent.cli", "train", "--config", f"{src}/{config}"]
-    train += ["--output-root", "/content/runs", *shlex.split(extra)]
-    if n_gpu > 1:
+def launch_cmd(
+    src: str, config: str, n_gpu: int, log: str, extra: str = "", subcmd: str = "train"
+) -> list[str]:
+    """A shell wrapper that runs `orthoagent <subcmd>` and appends `OA_EXIT <rc>` to the log."""
+    if subcmd not in ("train", "bench"):
+        raise SystemExit(f"OA_CMD must be train|bench, got {subcmd!r}")
+    train = ["-m", "orthoagent.cli", subcmd, "--config", f"{src}/{config}"]
+    if subcmd == "train":
+        train += ["--output-root", "/content/runs"]
+    train += shlex.split(extra)
+    if n_gpu > 1 and subcmd == "train":
         train = ["-m", "torch.distributed.run", f"--nproc_per_node={n_gpu}", *train]
     run = shlex.join([sys.executable, *train])
     q = shlex.quote(log)
@@ -74,7 +81,7 @@ def setup(repo: str, sha: str) -> None:
     print(f"SETUP OK at {sha[:7]}", flush=True)
 
 
-def launch(sha: str, config: str, extra: str) -> None:
+def launch(sha: str, config: str, extra: str, subcmd: str = "train") -> None:
     if os.path.exists(LOG) and status(Path(LOG).read_text())[0] == "RUNNING":
         raise SystemExit(f"a run is already going (see {LOG}); peek or kill it first.")
     env = child_env(TOKEN_FILE, sha, dict(os.environ))
@@ -82,7 +89,7 @@ def launch(sha: str, config: str, extra: str) -> None:
 
     n_gpu = torch.cuda.device_count()
     print(f"GPUs: {n_gpu} x {torch.cuda.get_device_name(0) if n_gpu else 'none'}", flush=True)
-    cmd = launch_cmd(SRC, config, n_gpu, LOG, extra)
+    cmd = launch_cmd(SRC, config, n_gpu, LOG, extra, subcmd)
     print("+", cmd[-1], flush=True)
     proc = subprocess.Popen(cmd, env=env, start_new_session=True)  # survives this exec call
     Path(PID).write_text(str(proc.pid))
@@ -108,7 +115,12 @@ def main() -> None:
     if action == "setup":
         setup(os.environ["OA_REPO"], os.environ["OA_SHA"])
     elif action == "launch":
-        launch(os.environ["OA_SHA"], os.environ["OA_CONFIG"], os.environ.get("OA_TRAIN_ARGS", ""))
+        launch(
+            os.environ["OA_SHA"],
+            os.environ["OA_CONFIG"],
+            os.environ.get("OA_TRAIN_ARGS", ""),
+            os.environ.get("OA_CMD", "train"),
+        )
     elif action == "peek":
         peek(int(os.environ.get("OA_TAIL", "15")))
     elif action == "kill":

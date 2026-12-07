@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Launch a training config on a Colab GPU from the laptop (P-8, D-011).
 #   scripts/colab/launch.sh CONFIG.yaml [--gpu T4|L4|A100] [--session NAME] [--train-args "..."]
+#                           [--cmd train|bench]   (bench: T-013 throughput grid, args via --train-args)
 # Then:  scripts/colab/ctl.sh peek|kill|stop SESSION
 # Needs: `uv tool install google-colab-cli` (authed: first use opens a browser) and a
 #        Hugging Face token in ~/.cache/huggingface/token (`hf auth login`).
@@ -10,12 +11,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $# -ge 1 ]] || { echo "usage: $0 CONFIG.yaml [--gpu T4] [--session NAME] [--train-args ARGS]" >&2; exit 2; }
 CONFIG=$1; shift
-GPU=T4; SESSION=""; TRAIN_ARGS=""
+GPU=T4; SESSION=""; TRAIN_ARGS=""; CMD=train
 while [[ $# -gt 0 ]]; do
   case $1 in
     --gpu) GPU=$2; shift 2 ;;
     --session) SESSION=$2; shift 2 ;;
     --train-args) TRAIN_ARGS=$2; shift 2 ;;
+    --cmd) CMD=$2; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -46,9 +48,9 @@ timeout 1200 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 900 \
   --env OA_ACTION=setup --env "OA_REPO=$REPO" --env "OA_SHA=$SHA"
 timeout 600 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 300 \
   --env OA_ACTION=launch --env "OA_SHA=$SHA" --env "OA_CONFIG=$CONFIG" \
-  --env "OA_TRAIN_ARGS=$TRAIN_ARGS"
+  --env "OA_TRAIN_ARGS=$TRAIN_ARGS" --env "OA_CMD=$CMD"
 echo
-echo "run $RUN at ${SHA:0:7} launched in session $SESSION ($GPU)."
+echo "$CMD of $RUN at ${SHA:0:7} launched in session $SESSION ($GPU)."
 echo "  scripts/colab/ctl.sh peek $SESSION     # tail log; STATUS RUNNING|FINISHED|FAILED"
 echo "  scripts/colab/ctl.sh stop $SESSION     # ALWAYS when done: idle VMs burn units"
 echo "Re-running this command on a new VM resumes the run from the HF Hub checkpoint."

@@ -98,3 +98,14 @@ from the laptop (new → upload → exec → stop), so an agent can run and baby
 **Decision.** Launch GPU runs on Colab through the CLI (RUNBOOK_CLOUD.md). Use Kaggle for free
 T4x2 (DDP) runs and when Colab units run low. Both resume the same run from the HF Hub (D-007).
 **Revisit if** Colab units run out or Kaggle's queue becomes reliable.
+
+## D-012: New config fields are hashed only when set; throughput is measured by `bench`
+**Context.** T-013 adds `train.channels_last` and `train.compile`. Hashing every field (D-006)
+would change the run id of every existing config, orphaning runs on the Hub (e.g.
+`cls-synth-gpu-0744136a`). Throughput needs many settings compared on one VM, which separate
+training configs (one run id each) would make slow and wasteful of Colab units.
+**Decision.** Fields added after runs exist go in `config._HASH_IF_SET` with their default: they
+enter the hash only when they differ from it, so old configs keep their run id (tested). Execution
+settings are compared with `orthoagent bench` (one process, many variants, no checkpoints); only
+the winning settings go into a new training config.
+**Revisit if** `_HASH_IF_SET` grows long; then version the hash scheme instead.
