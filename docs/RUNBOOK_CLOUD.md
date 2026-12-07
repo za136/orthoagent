@@ -47,7 +47,23 @@ kaggle kernels output <kaggle-user>/oa-<run-id> -p /tmp/out   # logs after it en
 ## Launch on Colab from the laptop (`colab` CLI): the default GPU path (D-011)
 
 `uv tool install google-colab-cli`; first use opens a browser for OAuth. `colab skill` prints
-the full manual. Verified 2026-12-07 (T-012):
+the full manual. One command per run (P-8, verified live 2026-12-07):
+
+```bash
+scripts/colab/launch.sh configs/fracture/X.yaml [--gpu T4|L4|A100] [--train-args "--stop-after 800"]
+scripts/colab/ctl.sh peek oa-<run-id>     # log tail + STATUS RUNNING | FINISHED exit=0 | FAILED exit=N
+scripts/colab/ctl.sh kill oa-<run-id>     # SIGKILL training (preemption test); VM stays up
+scripts/colab/ctl.sh stop oa-<run-id>     # ALWAYS: idle VMs burn compute units
+```
+
+`launch.sh` refuses uncommitted/unpushed work, creates (or reuses) session `oa-<run-id>`, uploads
+the HF token as a file, runs `scripts/colab/remote.py` (setup at the pushed SHA, then detached
+training that appends `OA_EXIT <rc>` to `/content/train.log`). Gotcha: on 2026-12-07 `colab exec`
+over the legacy tunnel hung on 4 of 5 calls (no error, forever); `colab --public-api exec` was
+reliable, but the public API answers 403 to `new`/`sessions` for this account. So the scripts
+use the public API for `exec` only and wrap each exec in a hard `timeout`.
+
+What the scripts do by hand (the T-012 recipe):
 
 ```bash
 colab new -s oa-run --gpu T4          # L4/A100 may answer HTTP 503 = no capacity: retry or use T4
