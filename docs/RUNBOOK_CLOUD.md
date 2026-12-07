@@ -15,16 +15,23 @@ anywhere continues the same run (D-006, D-007).
      (`chmod 600`).
    - `uv tool install kaggle --with six`, then check with `kaggle kernels list --mine`.
    - Phone verification is required on the Kaggle account for GPU + internet.
-   - Add-ons → Secrets: add `HF_TOKEN` and `GH_TOKEN`. GH_TOKEN is a GitHub fine-grained
-     token with read-only "Contents" access to the orthoagent repo.
+   - Add-ons → Secrets: add `HF_TOKEN` (starts with `hf_`). The repo is public, so `GH_TOKEN`
+     is not needed. If the repo goes private again, `GH_TOKEN` must be a GitHub personal access
+     token (`github_pat_...`/`ghp_...`, read-only "Contents"), **not** an SSH key or its
+     `SHA256:...` fingerprint.
+   - **Secrets only reach versions started from the Kaggle editor.** Versions pushed by the
+     CLI get HTTP 400 for every secret (seen 2026-12-07, versions 5–6). See "Launch on Kaggle".
 3. **Colab**
-   - Left sidebar → 🔑 Secrets: add `HF_TOKEN` and `GH_TOKEN`, and enable notebook access.
+   - Left sidebar → 🔑 Secrets: add `HF_TOKEN` and enable notebook access.
 
 ## Launch on Kaggle (T4x2)
 
 ```bash
 git push                                            # Kaggle can only run pushed commits
-scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml
+scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml   # uploads the code for that SHA
+# The CLI-started version fails fast with "HF_TOKEN missing" (no secrets for CLI runs). Then:
+# kaggle.com -> open the notebook -> Edit -> Add-ons -> Secrets: HF_TOKEN ticked
+#            -> Save Version -> "Save & Run All (Commit)"   (NOT "Quick Save", which never runs)
 kaggle kernels status <kaggle-user>/oa-<run-id>     # running / complete / error
 kaggle kernels output <kaggle-user>/oa-<run-id> -p /tmp/out   # logs after it ends
 ```
@@ -45,10 +52,9 @@ New notebook → Runtime → Change runtime type → GPU. One cell:
 import os, subprocess, sys
 from google.colab import userdata
 os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
-gh = userdata.get("GH_TOKEN")
 REPO, SHA, CONFIG = "za136/orthoagent", "main", "configs/fracture/cls_synth_gpu.yaml"
 if not os.path.exists("/content/orthoagent"):
-    subprocess.run(["git", "clone", "-q", f"https://x-access-token:{gh}@github.com/{REPO}.git",
+    subprocess.run(["git", "clone", "-q", f"https://github.com/{REPO}.git",
                     "/content/orthoagent"], check=True)
 subprocess.run(["git", "-C", "/content/orthoagent", "checkout", "-q", SHA], check=True)
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", "/content/orthoagent[hub]"], check=True)
