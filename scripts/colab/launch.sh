@@ -8,8 +8,6 @@
 # detached on the VM; the VM keeps burning compute units until `ctl.sh stop`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-# The legacy tunnel API hung on ~4 of 5 `colab exec` calls on 2026-12-07; the public API did not.
-export COLAB_CLI_PUBLIC_API=${COLAB_CLI_PUBLIC_API:-1}
 [[ $# -ge 1 ]] || { echo "usage: $0 CONFIG.yaml [--gpu T4] [--session NAME] [--train-args ARGS]" >&2; exit 2; }
 CONFIG=$1; shift
 GPU=T4; SESSION=""; TRAIN_ARGS=""
@@ -34,6 +32,8 @@ REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 RUN=$(uv run orthoagent run-id --config "$CONFIG")
 SESSION=${SESSION:-$(echo "oa-$RUN" | tr 'A-Z_.' 'a-z--')}
 REMOTE=scripts/colab/remote.py
+# exec goes through the public API: the legacy tunnel hung on 4 of 5 execs (2026-12-07). The
+# public API answers 403 to new/sessions for this account, so only exec uses it.
 
 if colab sessions 2>&1 | grep -qw -- "$SESSION"; then
   echo "reusing running session $SESSION"
@@ -42,9 +42,9 @@ else
     { echo "colab new failed (HTTP 503 = no $GPU capacity: retry or use --gpu T4)" >&2; exit 1; }
 fi
 colab upload -s "$SESSION" "$TOKEN" /content/.hf_token
-timeout 1200 colab exec -s "$SESSION" -f "$REMOTE" --timeout 900 \
+timeout 1200 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 900 \
   --env OA_ACTION=setup --env "OA_REPO=$REPO" --env "OA_SHA=$SHA"
-timeout 600 colab exec -s "$SESSION" -f "$REMOTE" --timeout 300 \
+timeout 600 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 300 \
   --env OA_ACTION=launch --env "OA_SHA=$SHA" --env "OA_CONFIG=$CONFIG" \
   --env "OA_TRAIN_ARGS=$TRAIN_ARGS"
 echo
