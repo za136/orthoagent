@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-07 (session 2)._ Keep this short: current state, next task,
+_Last updated: 2026-12-07 (session 3)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
@@ -16,10 +16,15 @@ what is unverified. History goes in git and DECISIONS.md.
     cudnn); val at step 750 identical. Final val_auroc 1.0 (task is too easy: IDEAS P-9).
   - `meta.json` has segments from 2 hosts; Hub prune keeps the last 2 checkpoints. `HubStore`
     is now verified live.
-- GPU runs now go through the **`colab` CLI** from the laptop (D-011, RUNBOOK "Launch on Colab
-  from the laptop"). The ad-hoc setup/launch/peek scripts were not committed: IDEAS P-8.
-- Branch `fix/kaggle-optional-gh-token` holds the Kaggle launcher fixes + the RNG fix + these
-  docs. Not merged to `main` yet.
+- GPU runs go through the **`colab` CLI** from the laptop (D-011), now one command:
+  `scripts/colab/launch.sh CONFIG` + `scripts/colab/ctl.sh peek|kill|stop SESSION` (P-8, done).
+  Verified live on a T4: setup at the pushed SHA, Hub pull of step 3000, `STATUS FINISHED exit=0`.
+  Gotcha found: legacy-tunnel `colab exec` hangs forever on most calls; the scripts use
+  `--public-api` for exec only (RUNBOOK). Colab T4 = 2 vCPUs: torch warns that `num_workers: 4`
+  is too many (input for T-013).
+- **PR #1** (`fix/kaggle-optional-gh-token` → `main`): Kaggle launcher fixes + RNG fix + T-012
+  docs. Open, waiting for the human's review/merge. Branch `feat/p8-colab-launcher` (P-8) is
+  stacked on it: open its PR after #1 merges (or retarget).
 
 ## Unverified (written, never run against the real service)
 - **Kaggle launcher live:** kernel `muhammadzainulabedin/oa-cls-synth-gpu-0744136a` was still
@@ -29,11 +34,12 @@ what is unverified. History goes in git and DECISIONS.md.
 - `OpenAICompatBackend` against a real Ollama/llama.cpp server.
 
 ## Next task
-1. Merge the branch to `main` (PR), after review.
-2. T-013 throughput lab on Colab (fp32/fp16/bf16, num_workers, channels_last, compile). Colab
-   T4 VMs have only 2 vCPUs, so data loading will likely dominate: measure it. L4 was
-   unavailable (HTTP 503) on 2026-12-07; retry it for bf16.
-3. Optionally P-8 (`scripts/colab/launch.sh`) first, so T-013 runs are one command each.
+1. Human: review + merge PR #1; then PR for `feat/p8-colab-launcher`.
+2. T-013 throughput lab on Colab (fp32/fp16/bf16, num_workers, channels_last, compile) using
+   `scripts/colab/launch.sh`. Colab T4 VMs have only 2 vCPUs, so data loading will likely
+   dominate: measure it. L4 was unavailable (HTTP 503) on 2026-12-07; retry it for bf16.
+   Needs a design choice first: a `bench` CLI command (N steps, report images/s) vs. many
+   short configs. A bench command is cheaper (one VM, many settings).
 
 ## Open questions for the human
 - Before T-030: which local LLM runtime on the 16 GB laptop (Ollama simplest; llama.cpp more control).

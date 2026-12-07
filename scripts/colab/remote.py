@@ -1,0 +1,121 @@
+"""Runs ON a Colab VM, sent by scripts/colab/launch.sh via `colab exec -f` (P-8, D-011).
+
+Deliberately thin like scripts/kaggle/run.py: all training logic lives in the package. The
+action and its inputs arrive as `colab exec --env` variables:
+    OA_ACTION  setup | launch | peek | kill
+    OA_REPO, OA_SHA        (setup)   clone the public repo, check out the exact pushed commit
+    OA_SHA, OA_CONFIG      (launch)  start training DETACHED, output to /content/train.log
+    OA_TRAIN_ARGS          (launch)  optional extra `orthoagent train` args, e.g. --stop-after 800
+    OA_TAIL                (peek)    log lines to show (default 15)
+The HF token arrives as the file /content/.hf_token (`colab upload`) and only ever reaches the
+training process's env: never argv, never printed.
+Tested by tests/test_colab_launcher.py (importing this file must stay side-effect free).
+"""
+
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+SRC = "/content/orthoagent"
+LOG = "/content/train.log"
+PID = "/content/train.pid"
+TOKEN_FILE = "/content/.hf_token"
+EXIT_RE = re.compile(r"^OA_EXIT (\d+)$", re.M)
+
+
+def status(log_text: str) -> tuple[str, int | None]:
+    """RUNNING until the launch wrapper's exit line appears; then FINISHED (0) or FAILED."""
+    m = EXIT_RE.findall(log_text)
+    if not m:
+        return "RUNNING", None
+    rc = int(m[-1])
+    return ("FINISHED" if rc == 0 else "FAILED"), rc
+
+
+def child_env(token_file: str | Path, sha: str, base: dict) -> dict:
+    path = Path(token_file)
+    token = path.read_text().strip() if path.exists() else ""
+    if not token:
+        raise SystemExit(f"HF_TOKEN missing: upload it first to {path} (colab upload).")
+    if not token.startswith("hf_"):
+        raise SystemExit(f"HF_TOKEN in {path} does not look like a Hugging Face token (hf_...).")
+    return {**base, "HF_TOKEN": token, "ORTHOAGENT_GIT_SHA": sha[:7]}
+
+
+def launch_cmd(src: str, config: str, n_gpu: int, log: str, extra: str = "") -> list[str]:
+    """A shell wrapper that runs training and appends `OA_EXIT <rc>` to the log when it ends."""
+    train = ["-m", "orthoagent.cli", "train", "--config", f"{src}/{config}"]
+    train += ["--output-root", "/content/runs", *shlex.split(extra)]
+    if n_gpu > 1:
+        train = ["-m", "torch.distributed.run", f"--nproc_per_node={n_gpu}", *train]
+    run = shlex.join([sys.executable, *train])
+    q = shlex.quote(log)
+    return ["/bin/bash", "-c", f"cd {shlex.quote(src)} && {run} > {q} 2>&1; echo OA_EXIT $? >> {q}"]
+
+
+def sh(*cmd: str) -> None:
+    print("+", " ".join(cmd), flush=True)
+    rc = subprocess.run(cmd, check=False).returncode
+    if rc:
+        raise SystemExit(f"command failed (exit {rc}): {' '.join(cmd)}")
+
+
+def setup(repo: str, sha: str) -> None:
+    if not os.path.exists(SRC):
+        sh("git", "clone", "--quiet", f"https://github.com/{repo}.git", SRC)
+    sh("git", "-C", SRC, "fetch", "--quiet", "origin", sha)
+    sh("git", "-C", SRC, "checkout", "--quiet", sha)
+    # Colab ships CUDA torch/torchvision; only light deps + the hub client install.
+    sh(sys.executable, "-m", "pip", "install", "--quiet", "-e", f"{SRC}[hub]")
+    print(f"SETUP OK at {sha[:7]}", flush=True)
+
+
+def launch(sha: str, config: str, extra: str) -> None:
+    if os.path.exists(LOG) and status(Path(LOG).read_text())[0] == "RUNNING":
+        raise SystemExit(f"a run is already going (see {LOG}); peek or kill it first.")
+    env = child_env(TOKEN_FILE, sha, dict(os.environ))
+    import torch
+
+    n_gpu = torch.cuda.device_count()
+    print(f"GPUs: {n_gpu} x {torch.cuda.get_device_name(0) if n_gpu else 'none'}", flush=True)
+    cmd = launch_cmd(SRC, config, n_gpu, LOG, extra)
+    print("+", cmd[-1], flush=True)
+    proc = subprocess.Popen(cmd, env=env, start_new_session=True)  # survives this exec call
+    Path(PID).write_text(str(proc.pid))
+    print(f"LAUNCHED pid={proc.pid} log={LOG}", flush=True)
+
+
+def peek(tail: int) -> None:
+    text = Path(LOG).read_text() if os.path.exists(LOG) else ""
+    print("\n".join(text.splitlines()[-tail:]))
+    state, rc = status(text)
+    print(f"STATUS {state}" + ("" if rc is None else f" exit={rc}"), flush=True)
+
+
+def kill() -> None:
+    """SIGKILL the whole training process group: the preemption test of T-012."""
+    pid = int(Path(PID).read_text())
+    os.killpg(pid, signal.SIGKILL)
+    print(f"KILLED process group {pid}", flush=True)
+
+
+def main() -> None:
+    action = os.environ.get("OA_ACTION", "")
+    if action == "setup":
+        setup(os.environ["OA_REPO"], os.environ["OA_SHA"])
+    elif action == "launch":
+        launch(os.environ["OA_SHA"], os.environ["OA_CONFIG"], os.environ.get("OA_TRAIN_ARGS", ""))
+    elif action == "peek":
+        peek(int(os.environ.get("OA_TAIL", "15")))
+    elif action == "kill":
+        kill()
+    else:
+        raise SystemExit(f"OA_ACTION must be setup|launch|peek|kill, got {action!r}")
+
+
+if __name__ == "__main__":  # `colab exec -f` runs the file in the kernel as __main__
+    main()
