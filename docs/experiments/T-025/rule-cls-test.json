@@ -1,0 +1,12 @@
+{
+  "backend": "rule",
+  "n": 359,
+  "grounded_rate": 1.0,
+  "detection_accuracy": 0.9108635097493036,
+  "sensitivity": 0.7301587301587301,
+  "specificity": 0.9493243243243243,
+  "angulation_mae_deg": NaN,
+  "angulation_coverage": NaN,
+  "mean_turns": 2.16991643454039,
+  "violation_counts": {}
+}

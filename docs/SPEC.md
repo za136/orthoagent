@@ -38,7 +38,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-022 | GRAZPEDWRI-DX adapter; pretrain on wrist (20k) → fine-tune on FracAtlas | measured gain (or not) vs T-021 | ⬜ |
 | T-023 | Own detector: CenterNet-style heatmap head on a pretrained backbone (written by us), mAP@0.5 eval | mAP reported; compared against an off-the-shelf YOLO baseline trained on the same split | 🔄 CenterNet val AP50 0.386; YOLO script ready |
 | T-024 | Fracture-region segmentation (U-Net head) on FracAtlas masks | Dice reported | 🔄 training |
-| T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | 🔄 code done, grid pending |
+| T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | ✅ grounded 1.0; sens 0.79 / spec 0.89 (fused) |
 | T-026 | Real-image angulation (open problem A-1, see module doc): synthetic→real fragment segmentation and/or hand-labelled axis set | angulation MAE on a labelled real subset | ⬜ |
 
 ### 1c. The LLM agent
