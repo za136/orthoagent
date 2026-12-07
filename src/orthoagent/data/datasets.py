@@ -100,9 +100,12 @@ class FracAtlasDataset(Dataset):
         if identity:
             out["image"] = img
         else:
-            valid = warp(torch.ones_like(img), m, self.size, mode="nearest")
-            warped = warp(img, m, self.size)
-            out["image"] = intensity(warped, p, valid) if p else warped
+            # intensity first (on the unpadded pixels), then ONE warp: zeros padding keeps the
+            # border black. Half the CPU cost of warping a validity mask too (T-021: the 2-vCPU
+            # Colab VM fed the T4 at ~14% utilisation).
+            if p is not None:
+                img = intensity(img, p, (img > 0).float())
+            out["image"] = warp(img, m, self.size)
         if self.with_mask:
             mask = torch.from_numpy(self.cache.mask(n).astype(np.float32))[None]
             out["mask"] = mask if identity else warp(mask, m, self.size, mode="nearest")

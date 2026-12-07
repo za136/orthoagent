@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Runs ON a Colab GPU VM (T-031): llama.cpp CUDA server + `orthoagent eval-scenarios` for one GGUF.
+#   bash scripts/colab/llm_eval.sh MODEL_REPO MODEL_FILE TAG [EVAL_ARGS...]
+# Launched by: scripts/colab/launch.sh CONFIG --cmd shell --session oa-llm \
+#     --train-args "scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf base"
+# Results: /content/llm_eval/<TAG>-<dataset>.{jsonl,json}; fetch with `colab download`.
+# MODEL_REPO may be a local directory (a GGUF we exported in T-035) instead of an HF repo.
+set -euo pipefail
+REPO=$1; FILE=$2; TAG=$3; shift 3
+B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
+OUT=/content/llm_eval; mkdir -p "$OUT"
+cd /content
+if [[ ! -x /content/llama/llama-server ]]; then
+  for f in "llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz" "cudart-llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz"; do
+    wget -q "https://github.com/ggml-org/llama.cpp/releases/download/$B/$f"
+    mkdir -p /content/llama-x && tar xzf "$f" -C /content/llama-x
+  done
+  mkdir -p /content/llama && find /content/llama-x -type f -exec cp {} /content/llama/ \;
+fi
+if [[ -d "$REPO" ]]; then MODEL="$REPO/$FILE"; else
+  python -c "from huggingface_hub import hf_hub_download as d; print(d('$REPO','$FILE',local_dir='/content/models'))"
+  MODEL=/content/models/$FILE
+fi
+pkill -f llama-server || true
+LD_LIBRARY_PATH=/content/llama nohup /content/llama/llama-server -m "$MODEL" --jinja -c 16384 \
+  -ngl 99 --port 8080 --host 127.0.0.1 -a oa-model --parallel 1 > "$OUT/server-$TAG.log" 2>&1 &
+for _ in $(seq 120); do curl -sf localhost:8080/health >/dev/null && break; sleep 2; done
+curl -sf localhost:8080/health >/dev/null || { tail -30 "$OUT/server-$TAG.log"; exit 1; }
+cd /content/orthoagent
+for DS in synthetic fracatlas; do
+  python -m orthoagent.cli eval-scenarios --backend openai --base-url http://127.0.0.1:8080/v1 \
+    --model oa-model --dataset "$DS" --data-root data/fracatlas-448 -v \
+    --out "$OUT/$TAG-$DS.jsonl" --summary "$OUT/$TAG-$DS.json" "$@"
+done
+python -m orthoagent.cli eval-scenarios --backend rule --dataset fracatlas --data-root data/fracatlas-448 \
+  --summary "$OUT/rule-fracatlas.json" "$@" > /dev/null
+echo "LLM_EVAL_DONE $TAG"

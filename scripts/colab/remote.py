@@ -9,7 +9,9 @@ action and its inputs arrive as `colab exec --env` variables:
                                      run one after another on this VM (a queue: Colab gives one
                                      GPU session at a time)
     OA_TRAIN_ARGS          (launch)  optional extra args, e.g. --stop-after 800
-    OA_CMD                 (launch)  orthoagent subcommand: train (default) | bench (T-013)
+    OA_CMD                 (launch)  orthoagent subcommand: train (default) | bench (T-013),
+                                     or `shell`: run OA_TRAIN_ARGS as `bash <repo script> ...`
+                                     (e.g. scripts/colab/llm_eval.sh, T-031); OA_CONFIG unused
     OA_TAIL                (peek)    log lines to show (default 15)
 The HF token arrives as the file /content/.hf_token (`colab upload`) and only ever reaches the
 training process's env: never argv, never printed.
@@ -62,9 +64,16 @@ def launch_cmd(
     """A shell wrapper that runs `orthoagent <subcmd>` once per config (comma-separated list,
     in order, continuing after a failure) and appends `OA_EXIT <rc>` to the log: rc is 0 only
     if every config succeeded."""
-    if subcmd not in ("train", "bench"):
-        raise SystemExit(f"OA_CMD must be train|bench, got {subcmd!r}")
+    if subcmd not in ("train", "bench", "shell"):
+        raise SystemExit(f"OA_CMD must be train|bench|shell, got {subcmd!r}")
     q = shlex.quote(log)
+    if subcmd == "shell":
+        script = shlex.join(["bash", *shlex.split(extra)])
+        return [
+            "/bin/bash",
+            "-c",
+            f"cd {shlex.quote(src)}; : > {q}; {{ {script} >> {q} 2>&1; }}; echo OA_EXIT $? >> {q}",
+        ]
     parts = [f"cd {shlex.quote(src)}", "rc=0", f": > {q}"]
     for cfg in [c.strip() for c in config.split(",") if c.strip()]:
         train = ["-m", "orthoagent.cli", subcmd, "--config", f"{src}/{cfg}"]

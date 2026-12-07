@@ -98,3 +98,11 @@ def test_launch_command_queues_several_configs(remote, tmp_path):
     text = log.read_text()
     assert "=== OA_CONFIG a.yaml" in text and "boom" in text and "ok" in text
     assert remote.status(text) == ("FAILED", 3)
+
+
+def test_launch_command_shell_runs_a_repo_script(remote):
+    cmd = remote.launch_cmd(
+        "/s", "c.yaml", n_gpu=1, log="/l", extra="scripts/x.sh a b", subcmd="shell"
+    )
+    assert "bash scripts/x.sh a b" in cmd[-1] and "OA_EXIT" in cmd[-1]
+    assert "orthoagent.cli" not in cmd[-1]
