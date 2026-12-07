@@ -152,9 +152,11 @@ class OpenAICompatBackend:
         api_key: str = "none",
         timeout_s: float = 300.0,
         temperature: float = 0.0,
+        max_tokens: int = 2048,  # caps runaway generations (reasoning models can ramble)
     ) -> None:
         self.base_url, self.model = base_url.rstrip("/"), model
         self.api_key, self.timeout_s, self.temperature = api_key, timeout_s, temperature
+        self.max_tokens = max_tokens
         self.name = f"openai-compat:{model}"
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
@@ -164,6 +166,7 @@ class OpenAICompatBackend:
                 "messages": messages,
                 "tools": tools,
                 "temperature": self.temperature,
+                "max_tokens": self.max_tokens,
             }
         ).encode()
         req = urllib.request.Request(
