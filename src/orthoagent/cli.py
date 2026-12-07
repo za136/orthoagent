@@ -23,19 +23,33 @@ from pathlib import Path
 
 def _registry(args: argparse.Namespace):
     from orthoagent.tools.xray_tools import (
+        FracAtlasCaseStore,
         OracleFracturePredictor,
         OracleFragmentSegmenter,
         SyntheticCaseStore,
+        UnavailableFragmentSegmenter,
         build_xray_registry,
     )
 
-    store = SyntheticCaseStore(size=args.size, seed=args.seed)
     predictor = OracleFracturePredictor()
+    classifier = detector = None
     if getattr(args, "checkpoint", None):
         from orthoagent.tools.predictors import ModelFracturePredictor
 
-        predictor = ModelFracturePredictor(args.checkpoint)
-        store = SyntheticCaseStore(size=predictor.cfg.data.image_size, seed=args.seed)
+        classifier = ModelFracturePredictor(args.checkpoint, threshold=args.threshold)
+        predictor = classifier
+    if getattr(args, "detector", None):
+        from orthoagent.tools.predictors import DetectorFracturePredictor, EnsemblePredictor
+
+        detector = DetectorFracturePredictor(args.detector, threshold=args.det_threshold)
+        predictor = EnsemblePredictor(classifier, detector) if classifier else detector
+    if args.dataset == "fracatlas":
+        from orthoagent.data.fracatlas import ensure_cache
+
+        store = FracAtlasCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
+        return store, build_xray_registry(store, predictor, UnavailableFragmentSegmenter())
+    size = (classifier or detector).cfg.data.image_size if (classifier or detector) else args.size
+    store = SyntheticCaseStore(size=size, seed=args.seed)
     return store, build_xray_registry(store, predictor, OracleFragmentSegmenter())
 
 
@@ -196,7 +210,9 @@ def cmd_eval_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.agent_eval import evaluate_agent
 
     store, reg = _registry(args)
-    res = evaluate_agent(_backend(args), reg, store, n=args.n, split=args.split, out_jsonl=args.out)
+    res = evaluate_agent(
+        _backend(args), reg, store, n=args.n or None, split=args.split, out_jsonl=args.out
+    )
     print(json.dumps(res, indent=2))
     return 0
 
@@ -268,6 +284,12 @@ def main(argv: list[str] | None = None) -> int:
             default=None,
             help="run dir or .pt of a trained classifier (replaces the oracle)",
         )
+        q.add_argument("--threshold", type=float, default=0.5, help="classifier threshold")
+        q.add_argument("--detector", default=None, help="run dir of a trained CenterNet")
+        q.add_argument("--det-threshold", type=float, default=0.3, help="detector threshold")
+        q.add_argument("--dataset", choices=["synthetic", "fracatlas"], default="synthetic")
+        q.add_argument("--data-root", default="data/fracatlas-448")
+        q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/fracatlas-448")
         q.add_argument("--size", type=int, default=128)
         q.add_argument("--seed", type=int, default=0)
 
@@ -281,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     a.set_defaults(fn=cmd_agent)
 
     e = sub.add_parser("eval-agent", help="score an agent over N cases")
-    e.add_argument("--n", type=int, default=50)
+    e.add_argument("--n", type=int, default=50, help="cases (0 = the whole split)")
     e.add_argument("--split", default="test")
     e.add_argument("--out", default=None, help="per-case JSONL output")
     agent_args(e)

@@ -47,7 +47,13 @@ def child_env(token_file: str | Path, sha: str, base: dict) -> dict:
         raise SystemExit(f"HF_TOKEN missing: upload it first to {path} (colab upload).")
     if not token.startswith("hf_"):
         raise SystemExit(f"HF_TOKEN in {path} does not look like a Hugging Face token (hf_...).")
-    return {**base, "HF_TOKEN": token, "ORTHOAGENT_GIT_SHA": sha[:7]}
+    # no tqdm bars from checkpoint uploads: they flood train.log (seen in T-021)
+    return {
+        **base,
+        "HF_TOKEN": token,
+        "ORTHOAGENT_GIT_SHA": sha[:7],
+        "HF_HUB_DISABLE_PROGRESS_BARS": "1",
+    }
 
 
 def launch_cmd(
