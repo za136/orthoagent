@@ -43,9 +43,11 @@ def capture_rng() -> dict[str, Any]:
 def restore_rng(state: dict[str, Any]) -> None:
     random.setstate(state["python"])
     np.random.set_state(state["numpy"])
-    torch.set_rng_state(state["torch"])
+    # RNG states must be CPU ByteTensors, but the trainer loads checkpoints with
+    # map_location=<its device>, which moves them to the GPU (seen on Colab T4, T-012).
+    torch.set_rng_state(state["torch"].cpu())
     if "cuda" in state and torch.cuda.is_available():
-        cuda_states = state["cuda"]
+        cuda_states = [s.cpu() for s in state["cuda"]]
         # A run may resume on a machine with a different GPU count (T4x2 -> L4x1).
         n = min(len(cuda_states), torch.cuda.device_count())
         for i in range(n):

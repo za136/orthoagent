@@ -15,16 +15,23 @@ anywhere continues the same run (D-006, D-007).
      (`chmod 600`).
    - `uv tool install kaggle --with six`, then check with `kaggle kernels list --mine`.
    - Phone verification is required on the Kaggle account for GPU + internet.
-   - Add-ons → Secrets: add `HF_TOKEN` and `GH_TOKEN`. GH_TOKEN is a GitHub fine-grained
-     token with read-only "Contents" access to the orthoagent repo.
+   - Add-ons → Secrets: add `HF_TOKEN` (starts with `hf_`). The repo is public, so `GH_TOKEN`
+     is not needed. If the repo goes private again, `GH_TOKEN` must be a GitHub personal access
+     token (`github_pat_...`/`ghp_...`, read-only "Contents"), **not** an SSH key or its
+     `SHA256:...` fingerprint.
+   - **Secrets only reach versions started from the Kaggle editor.** Versions pushed by the
+     CLI get HTTP 400 for every secret (seen 2026-12-07, versions 5–6). See "Launch on Kaggle".
 3. **Colab**
-   - Left sidebar → 🔑 Secrets: add `HF_TOKEN` and `GH_TOKEN`, and enable notebook access.
+   - Left sidebar → 🔑 Secrets: add `HF_TOKEN` and enable notebook access.
 
 ## Launch on Kaggle (T4x2)
 
 ```bash
 git push                                            # Kaggle can only run pushed commits
-scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml
+scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml   # uploads the code for that SHA
+# The CLI-started version fails fast with "HF_TOKEN missing" (no secrets for CLI runs). Then:
+# kaggle.com -> open the notebook -> Edit -> Add-ons -> Secrets: HF_TOKEN ticked
+#            -> Save Version -> "Save & Run All (Commit)"   (NOT "Quick Save", which never runs)
 kaggle kernels status <kaggle-user>/oa-<run-id>     # running / complete / error
 kaggle kernels output <kaggle-user>/oa-<run-id> -p /tmp/out   # logs after it ends
 ```
@@ -37,7 +44,29 @@ kaggle kernels output <kaggle-user>/oa-<run-id> -p /tmp/out   # logs after it en
 - Kaggle sessions stop after about 12 h, and the weekly GPU quota is about 30 h. Checkpoints
   every 10 min mean you lose at most 10 min.
 
-## Launch on Colab (T4 / L4 / A100)
+## Launch on Colab from the laptop (`colab` CLI): the default GPU path (D-011)
+
+`uv tool install google-colab-cli`; first use opens a browser for OAuth. `colab skill` prints
+the full manual. Verified 2026-12-07 (T-012):
+
+```bash
+colab new -s oa-run --gpu T4          # L4/A100 may answer HTTP 503 = no capacity: retry or use T4
+colab upload -s oa-run ~/.cache/huggingface/token /content/.hf_token   # token never in code/argv
+colab exec -s oa-run -f setup.py      # clone REPO, fetch, checkout SHA, pip install -e .[hub]
+colab exec -s oa-run -f launch.py     # Popen(train ..., start_new_session=True) > /content/train.log
+colab exec -s oa-run -f peek.py       # tail the log; repeat
+colab stop -s oa-run                  # ALWAYS: idle VMs burn compute units
+```
+
+- `launch.py` reads `/content/.hf_token` into `HF_TOKEN` in the child env only, and sets
+  `ORTHOAGENT_GIT_SHA`. Never block `colab exec` on training: run it detached and poll the log.
+- "Is it done?": check the log for the final JSON (`"stop_reason"`), not `/proc/<pid>`: the
+  finished trainer stays a zombie of the kernel and `/proc/<pid>` still exists.
+- Preemption test used for T-012: `os.killpg(pid, SIGKILL)`, `colab stop`, then a **new**
+  session with the same config → `resumed_from` = last Hub checkpoint.
+- Colab Secrets (`userdata.get`) need the browser UI; with the CLI use the upload above.
+
+## Launch on Colab in the browser (T4 / L4 / A100)
 
 New notebook → Runtime → Change runtime type → GPU. One cell:
 
@@ -45,10 +74,9 @@ New notebook → Runtime → Change runtime type → GPU. One cell:
 import os, subprocess, sys
 from google.colab import userdata
 os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
-gh = userdata.get("GH_TOKEN")
 REPO, SHA, CONFIG = "za136/orthoagent", "main", "configs/fracture/cls_synth_gpu.yaml"
 if not os.path.exists("/content/orthoagent"):
-    subprocess.run(["git", "clone", "-q", f"https://x-access-token:{gh}@github.com/{REPO}.git",
+    subprocess.run(["git", "clone", "-q", f"https://github.com/{REPO}.git",
                     "/content/orthoagent"], check=True)
 subprocess.run(["git", "-C", "/content/orthoagent", "checkout", "-q", SHA], check=True)
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", "/content/orthoagent[hub]"], check=True)

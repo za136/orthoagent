@@ -15,6 +15,14 @@ Add anything you discover while working, with one line on why it matters.
   `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces.
 - **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays (needed for
   A-1) and store JSON labels.
+- **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
+  starts while Colab trains) from writing the same run id on the HF Hub. A lease file in the
+  run dir (host + heartbeat time, refuse to start if fresh) would make that an explicit error.
+- **P-8 `scripts/colab/launch.sh CONFIG`:** wrap the RUNBOOK Colab CLI recipe (new, upload token,
+  setup at the pushed SHA, detached train, poll, stop) like `scripts/kaggle/push.sh`.
+- **P-9 Harder synthetic task:** resnet18 reaches loss ~1e-5 / AUROC 1.0 by step 500 on
+  `cls_synth_gpu`; fine for the cloud seam, useless for comparing models or settings (T-013 measures
+  throughput, so OK there). Add noise/subtle fractures before using it to compare models.
 
 ## Module A extensions
 - **A-x1 Uncertainty:** test-time augmentation or MC dropout → the tool returns a confidence

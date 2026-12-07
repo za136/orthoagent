@@ -3,7 +3,8 @@
 #   scripts/kaggle/push.sh configs/fracture/cls_synth_gpu.yaml
 # Needs: `uv tool install kaggle --with six` + a Kaggle API token: either ~/.kaggle/access_token
 #        (new KGAT_ tokens) or the legacy ~/.kaggle/kaggle.json (Kaggle -> Settings -> API),
-#        GH_TOKEN and HF_TOKEN added as Kaggle secrets (docs/RUNBOOK_CLOUD.md).
+#        HF_TOKEN as a Kaggle secret. Secrets only reach versions run from the Kaggle editor
+#        ("Save & Run All"), not CLI-pushed ones: see docs/RUNBOOK_CLOUD.md.
 # Kaggle runs a COMMITTED + PUSHED commit, never your working tree: that is what makes runs
 # reproducible and resumable from any machine.
 set -euo pipefail

@@ -89,3 +89,12 @@ Kaggle/Colab.
 **Decision.** No C++ now. Add it only for a measured hot loop (likely candidates: 3D distance
 transforms for cartilage thickness, mesh processing in module C), with a pure-Python reference
 implementation kept for tests.
+
+## D-011: Colab Pro via the `colab` CLI is the default GPU runner; Kaggle is secondary
+**Context.** T-012 (2026-12-07): the Kaggle GPU kernel sat `QUEUED` for over an hour, the Kaggle
+CLI cannot cancel it, and CLI-pushed Kaggle versions get no secrets (needs a click in the editor).
+The user has Colab Pro (~200 compute units) and `google-colab-cli` drives a GPU VM end to end
+from the laptop (new → upload → exec → stop), so an agent can run and babysit training itself.
+**Decision.** Launch GPU runs on Colab through the CLI (RUNBOOK_CLOUD.md). Use Kaggle for free
+T4x2 (DDP) runs and when Colab units run low. Both resume the same run from the HF Hub (D-007).
+**Revisit if** Colab units run out or Kaggle's queue becomes reliable.
