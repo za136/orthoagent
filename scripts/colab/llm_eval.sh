@@ -25,6 +25,9 @@ if [[ -d "$REPO" ]]; then MODEL="$REPO/$FILE"; else
   python -c "from huggingface_hub import hf_hub_download as d; print(d('$REPO','$FILE',local_dir='/content/models'))"
   MODEL=/content/models/$FILE
 fi
+# A CPU fallback is silent and ~15x slower (the server log doesn't name devices): insist on CUDA.
+export LD_LIBRARY_PATH="/content/llama:${LD_LIBRARY_PATH:-/usr/lib64-nvidia}"
+/content/llama/llama-server --list-devices 2>&1 | grep -q CUDA0 || { echo "llama.cpp sees no GPU"; exit 1; }
 cd /content/orthoagent
 python -m orthoagent.cli eval-scenarios --backend rule --dataset fracatlas --data-root data/fracatlas-448 \
   --summary "$OUT/rule-fracatlas.json" "$@" > /dev/null
@@ -33,13 +36,11 @@ for V in "think|" "nothink|--reasoning-budget 0"; do
   NAME=${V%%|*}; EXTRA=${V#*|}
   pkill -x llama-server || true; sleep 2
   # shellcheck disable=SC2086
-  LD_LIBRARY_PATH="/content/llama:${LD_LIBRARY_PATH:-/usr/lib64-nvidia}" nohup /content/llama/llama-server -m "$MODEL" --jinja -c 16384 \
+  nohup /content/llama/llama-server -m "$MODEL" --jinja -c 16384 \
     -ngl 99 --port "$PORT" --host 127.0.0.1 -a oa-model --parallel 1 $EXTRA \
     > "$OUT/server-$TAG-$NAME.log" 2>&1 &
   for _ in $(seq 120); do curl -sf localhost:$PORT/health >/dev/null && break; sleep 2; done
   curl -sf localhost:$PORT/health >/dev/null || { tail -30 "$OUT/server-$TAG-$NAME.log"; exit 1; }
-  # A CPU fallback is silent and ~15x slower: insist the CUDA backend loaded.
-  grep -q "CUDA0" "$OUT/server-$TAG-$NAME.log" || { echo "llama-server is not on the GPU"; exit 1; }
   for DS in synthetic fracatlas; do
     python -m orthoagent.cli eval-scenarios --backend openai --base-url http://127.0.0.1:$PORT/v1 \
       --model oa-model --dataset "$DS" --data-root data/fracatlas-448 -v \
