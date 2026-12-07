@@ -22,6 +22,8 @@ ALLOWED = {
 TORCH_FREE = {
     "data/synthetic.py",
     "data/fracatlas.py",
+    "data/oaizib.py",
+    "tools/cartilage.py",
     "tools/geometry.py",
     "tools/registry.py",
     "tools/xray_tools.py",

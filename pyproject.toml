@@ -16,6 +16,10 @@ dependencies = [
 torch = ["torch>=2.2", "torchvision>=0.17"]
 hub = ["huggingface_hub>=0.24"]
 data = ["pillow>=10"]  # dataset preprocessing (prep-fracatlas); torchvision also brings it
+knee = [
+    "nibabel>=5.4.2",
+    "scipy>=1.15.3",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.6"]

@@ -48,7 +48,8 @@ class ModelFracturePredictor:
         torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
         if self.cfg.task != "classification":
             raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not classification")
-        self.model = build_classifier(self.cfg.model).to(device).eval()
+        arch = self.cfg.model.model_copy(update={"pretrained": False})  # weights from ckpt
+        self.model = build_classifier(arch).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.threshold, self.device, self._torch = threshold, device, torch
 

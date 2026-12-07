@@ -34,7 +34,9 @@ def load_run(run: str | Path, device: str = "cpu") -> tuple[RunConfig, torch.nn.
         raise FileNotFoundError(f"no checkpoint under {p}")
     state = CheckpointManager.load(ckpt, map_location=device)
     cfg = RunConfig.model_validate(state["config"])
-    model = build_task(cfg).build_model()
+    # weights come from the checkpoint: never download ImageNet weights just to overwrite them
+    no_dl = cfg.model_copy(update={"model": cfg.model.model_copy(update={"pretrained": False})})
+    model = build_task(no_dl).build_model()
     model.load_state_dict(state["model"])
     return cfg, model.to(device).eval(), {"run_id": state["run_id"], "step": state["step"]}
 

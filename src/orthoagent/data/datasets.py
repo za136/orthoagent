@@ -148,3 +148,107 @@ def build_detection_datasets(data: DataConfig, seed: int) -> tuple[Dataset, Data
     if data.name == "fracatlas":
         return _fracatlas(data, seed, with_boxes=True)
     raise ValueError(f"detection needs a dataset with boxes, not {data.name!r}")
+
+
+class OAIZIBPatchDataset(Dataset):
+    """Random 3D patches from the OAIZIB uint8 cache (T-040/T-041).
+
+    Item i of epoch e is a pure function of (seed, e, i): a random training case, a patch centre
+    that is a cartilage voxel with probability fg_prob (cartilage is ~1-2% of voxels; uniform
+    patches would mostly teach "background"), else uniform. Augmentation: left-right flip
+    (a mirrored right knee is a valid left knee; medial stays medial), intensity scale/shift/gamma.
+    -> {"image": float32 [1, D, H, W] in [0, 1], "label": int64 [D, H, W]}
+    """
+
+    def __init__(
+        self, cache, split: str, *, patch, n: int, seed: int, fg_prob: float, augment: bool
+    ):
+        self.cache, self.rows = cache, cache.indices(split)
+        self.patch, self.n, self.seed = tuple(patch), n, seed
+        self.fg_prob, self.augment = fg_prob, augment
+        self.epoch = 0
+        self._fg: dict[int, np.ndarray] = {}
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __len__(self) -> int:
+        return self.n
+
+    def _fg_points(self, row: int) -> np.ndarray:
+        if row not in self._fg:
+            from orthoagent.data.oaizib import foreground_index
+
+            self._fg[row] = foreground_index(np.asarray(self.cache.label(row)), seed=row).astype(
+                np.int16
+            )
+        return self._fg[row]
+
+    def __getitem__(self, i: int) -> dict:
+        rng = np.random.default_rng([self.seed, self.epoch, i])
+        row = self.rows[int(rng.integers(len(self.rows)))]
+        img, lab = self.cache.image(row), self.cache.label(row)
+        shape = img.shape
+        fg = self._fg_points(row) if rng.random() < self.fg_prob else None
+        if fg is not None and len(fg):
+            c = fg[int(rng.integers(len(fg)))].astype(int)
+        else:
+            c = np.array([int(rng.integers(s)) for s in shape])
+        starts = [
+            int(np.clip(ci - p // 2 + rng.integers(-p // 4, p // 4 + 1), 0, max(0, s - p)))
+            for ci, p, s in zip(c, self.patch, shape, strict=True)
+        ]
+        sl = tuple(slice(s, s + p) for s, p in zip(starts, self.patch, strict=True))
+        x = np.asarray(img[sl], dtype=np.float32) / 255.0
+        y = np.asarray(lab[sl], dtype=np.int64)
+        pad = [(0, p - s) for p, s in zip(self.patch, x.shape, strict=True)]
+        if any(b for _, b in pad):
+            x, y = np.pad(x, pad), np.pad(y, pad)
+        if self.augment:
+            if rng.random() < 0.5:
+                x, y = x[::-1], y[::-1]
+            x = np.clip(x * rng.uniform(0.9, 1.1) + rng.uniform(-0.05, 0.05), 0, 1)
+            x = x ** float(np.exp(rng.uniform(-0.15, 0.15)))
+        return {
+            "image": torch.from_numpy(np.ascontiguousarray(x, dtype=np.float32))[None],
+            "label": torch.from_numpy(np.ascontiguousarray(y)),
+        }
+
+
+class OAIZIBVolumeDataset(Dataset):
+    """Whole volumes of one split (first `limit` cases), for sliding-window evaluation."""
+
+    def __init__(self, cache, split: str, limit: int | None = None) -> None:
+        self.cache, self.rows = cache, cache.indices(split)[:limit]
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, i: int) -> dict:
+        n = self.rows[i]
+        return {
+            "image": torch.from_numpy(np.asarray(self.cache.image(n), np.float32) / 255.0)[None],
+            "label": torch.from_numpy(np.asarray(self.cache.label(n))),
+            "row": n,
+        }
+
+
+def build_seg3d_datasets(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
+    from orthoagent.data.oaizib import OAIZIBCache
+    from orthoagent.data.oaizib import ensure_cache as ensure_oaizib
+
+    if data.name != "oaizib":
+        raise ValueError(f"segmentation3d needs the oaizib dataset, not {data.name!r}")
+    if not data.root or not data.patch_size:
+        raise ValueError("oaizib needs data.root and data.patch_size")
+    cache = OAIZIBCache(ensure_oaizib(data.root, data.hub_dataset))
+    train = OAIZIBPatchDataset(
+        cache,
+        "train",
+        patch=data.patch_size,
+        n=data.train_size,
+        seed=seed,
+        fg_prob=data.fg_prob,
+        augment=data.augment,
+    )
+    return train, OAIZIBVolumeDataset(cache, data.eval_split, limit=data.val_size)

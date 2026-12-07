@@ -25,17 +25,19 @@ class _Strict(BaseModel):
 
 
 class DataConfig(_Strict):
-    name: Literal["synthetic", "fracatlas"] = "synthetic"
+    name: Literal["synthetic", "fracatlas", "oaizib"] = "synthetic"
     root: str | None = None  # dataset folder for real datasets (unused by synthetic)
     image_size: int = Field(64, ge=16, le=2048)
-    train_size: int = Field(256, ge=1)  # synthetic only
-    val_size: int = Field(64, ge=1)  # synthetic only
+    train_size: int = Field(256, ge=1)  # synthetic: images; oaizib: patches per epoch
+    val_size: int = Field(64, ge=1)  # synthetic: images; oaizib: val volumes scored in training
     fracture_rate: float = Field(0.5, ge=0.0, le=1.0)  # synthetic only
     # Real datasets: "<hf-user>/<dataset-repo>/<subfolder>" to download the prepared cache into
     # `root` when it is missing (Colab/Kaggle). None = the cache must already exist.
     hub_dataset: str | None = None
     augment: bool = False  # random flips/affine/intensity on the train split (data/augment.py)
     eval_split: Literal["val", "test"] = "val"  # test only for final numbers (module A doc)
+    patch_size: tuple[int, int, int] | None = None  # 3D patches (oaizib), voxels per axis
+    fg_prob: float = Field(0.67, ge=0.0, le=1.0)  # oaizib: share of cartilage-centred patches
 
 
 class ModelConfig(_Strict):
@@ -49,10 +51,13 @@ class ModelConfig(_Strict):
         "centernet_resnet34",
         "unet_resnet18",  # segmentation (T-024): models/dense.py
         "unet_resnet34",
+        "unet3d",  # knee MRI segmentation (T-041): models/unet3d.py
     ] = "tiny_cnn"
     pretrained: bool = False  # ImageNet weights (torchvision); needs internet on first use
     num_classes: int = Field(2, ge=2)
     dropout: float = Field(0.0, ge=0.0, lt=1.0)
+    base_channels: int = Field(16, ge=4)  # unet3d width at full resolution
+    checkpointing: bool = False  # unet3d gradient checkpointing (T-042)
 
 
 class TrainConfig(_Strict):
@@ -84,7 +89,9 @@ class HubConfig(_Strict):
 
 class RunConfig(_Strict):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")
-    task: Literal["classification", "detection", "segmentation"] = "classification"
+    task: Literal["classification", "detection", "segmentation", "segmentation3d"] = (
+        "classification"
+    )
     seed: int = 0
     output_root: str = "runs"
     data: DataConfig = Field(default_factory=DataConfig)
@@ -100,7 +107,8 @@ _NOT_HASHED_NESTED = {"data": {"hub_dataset"}}
 # their run id (D-012). Every new field with a default goes here.
 _HASH_IF_SET = {
     "train": {"channels_last": False, "compile": False},
-    "data": {"augment": False, "eval_split": "val"},
+    "data": {"augment": False, "eval_split": "val", "patch_size": None, "fg_prob": 0.67},
+    "model": {"base_channels": 16, "checkpointing": False},
 }
 
 

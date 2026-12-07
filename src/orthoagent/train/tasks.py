@@ -128,6 +128,12 @@ class ClassificationTask:
 def build_task(cfg: RunConfig) -> Task:
     if cfg.task == "classification":
         return ClassificationTask(cfg)
+    if cfg.task == "segmentation3d":
+        from orthoagent.train.tasks_3d import Seg3DTask
+
+        if cfg.model.name != "unet3d":
+            raise ValueError(f"task segmentation3d needs model unet3d, not {cfg.model.name}")
+        return Seg3DTask(cfg)
     if cfg.task in ("detection", "segmentation"):
         from orthoagent.train.tasks_dense import DetectionTask, SegmentationTask
 
