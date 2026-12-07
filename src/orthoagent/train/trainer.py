@@ -91,8 +91,34 @@ def _init_distributed() -> _Dist:
     return _Dist(dist.get_rank(), world, local_rank, owns)
 
 
-def _unwrap(model: nn.Module) -> nn.Module:
-    return model.module if isinstance(model, DDP) else model
+def build_train_model(
+    raw: nn.Module, *, channels_last: bool, compile_model: bool, ddp_device_ids: list | None = None
+) -> nn.Module:
+    """Wrap a model (already on its device) for training: NHWC layout, DDP, torch.compile.
+
+    The caller keeps `raw` for state_dict/load/eval: checkpoints never contain the
+    `module.` (DDP) or `_orig_mod.` (compile) prefixes.
+    """
+    if channels_last:
+        raw.to(memory_format=torch.channels_last)  # in place for modules
+    model = raw
+    if ddp_device_ids is not None:
+        model = DDP(model, device_ids=ddp_device_ids or None)
+    if compile_model:
+        model = torch.compile(model)  # type: ignore[assignment]
+    return model
+
+
+def batch_to(
+    batch: dict[str, torch.Tensor], device: torch.device, *, channels_last: bool
+) -> dict[str, torch.Tensor]:
+    out = {}
+    for k, v in batch.items():
+        v = v.to(device, non_blocking=True)
+        if channels_last and v.ndim == 4:
+            v = v.contiguous(memory_format=torch.channels_last)
+        out[k] = v
+    return out
 
 
 def _resolve_precision(requested: str, device: torch.device) -> str:
@@ -158,10 +184,18 @@ class Trainer:
 
         task = build_task(cfg)
         train_ds, val_ds = task.build_datasets()
-        model: nn.Module = task.build_model().to(self.device)
-        if self.dist.enabled:
-            ids = [self.dist.local_rank] if self.device.type == "cuda" else None
-            model = DDP(model, device_ids=ids)
+        raw: nn.Module = task.build_model().to(self.device)
+        self.raw = raw
+        model = build_train_model(
+            raw,
+            channels_last=t.channels_last,
+            compile_model=t.compile,
+            ddp_device_ids=(
+                ([self.dist.local_rank] if self.device.type == "cuda" else [])
+                if self.dist.enabled
+                else None
+            ),
+        )
 
         opt = torch.optim.AdamW(model.parameters(), lr=t.lr, weight_decay=t.weight_decay)
 
@@ -193,7 +227,7 @@ class Trainer:
                 raise RuntimeError(
                     f"checkpoint {latest} has config hash {state['config_hash']}, expected {chash}"
                 )
-            _unwrap(model).load_state_dict(state["model"])
+            raw.load_state_dict(state["model"])
             opt.load_state_dict(state["optimizer"])
             sched.load_state_dict(state["scheduler"])
             if scaler.is_enabled() and state.get("scaler"):
@@ -248,7 +282,7 @@ class Trainer:
                 )
                 stop = False
                 for batch in loader:
-                    batch = {k: v.to(self.device, non_blocking=True) for k, v in batch.items()}
+                    batch = batch_to(batch, self.device, channels_last=t.channels_last)
                     boundary = (micro + 1) % accum == 0
                     sync_ctx = (
                         model.no_sync() if self.dist.enabled and not boundary else nullcontext()
@@ -284,7 +318,7 @@ class Trainer:
                     if step % t.eval_every_steps == 0 or step == t.max_steps:
                         if self.dist.is_main:
                             last_eval = task.evaluate(
-                                _unwrap(model), val_loader, self.device, self._autocast()
+                                raw, val_loader, self.device, self._autocast()
                             )
                             metrics.log(step, **last_eval)
                         self._barrier()
@@ -335,7 +369,7 @@ class Trainer:
     ) -> None:
         if self.dist.is_main:
             state = {
-                "model": _unwrap(model).state_dict(),
+                "model": self.raw.state_dict(),
                 "optimizer": opt.state_dict(),
                 "scheduler": sched.state_dict(),  # type: ignore[attr-defined]
                 "scaler": scaler.state_dict() if scaler.is_enabled() else {},
@@ -366,6 +400,8 @@ class Trainer:
                 "device": gpu or "cpu",
                 "world_size": self.dist.world,
                 "precision": self.precision,
+                "channels_last": self.cfg.train.channels_last,
+                "compile": self.cfg.train.compile,
                 "torch": torch.__version__,
             }
         )

@@ -56,6 +56,8 @@ class TrainConfig(_Strict):
     ckpt_every_minutes: float = Field(10.0, gt=0)  # wall-clock safety net for preemption
     keep_last: int = Field(2, ge=1)
     num_workers: int = Field(0, ge=0)
+    channels_last: bool = False  # NHWC memory layout: faster convs on tensor cores (T-013)
+    compile: bool = False  # torch.compile the training forward/backward (T-013)
     deterministic: bool = True
     log_every_steps: int = Field(5, ge=1)
 
@@ -80,6 +82,9 @@ class RunConfig(_Strict):
 
 # Fields that say where outputs go, not what the experiment is.
 _NOT_HASHED = {"output_root", "hub"}
+# Fields added after runs existed: hashed only when not at their default, so older configs keep
+# their run id (D-012). Every new field with a default goes here.
+_HASH_IF_SET = {"train": {"channels_last": False, "compile": False}}
 
 
 def load_config(path: str | Path, **overrides: object) -> RunConfig:
@@ -90,6 +95,10 @@ def load_config(path: str | Path, **overrides: object) -> RunConfig:
 
 def config_hash(cfg: RunConfig) -> str:
     payload = cfg.model_dump(mode="json", exclude=_NOT_HASHED)
+    for section, defaults in _HASH_IF_SET.items():
+        for key, default in defaults.items():
+            if payload[section].get(key) == default:
+                del payload[section][key]
     canon = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canon.encode()).hexdigest()[:8]
 

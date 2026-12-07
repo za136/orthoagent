@@ -175,3 +175,58 @@ def test_trained_checkpoint_becomes_an_agent_tool(tmp_path):
     assert run.grounded, run.violations
     det = next(r for r in run.results.values() if r.tool == "detect_fracture")
     assert det.output["source"] == predictor.name and 0.0 <= det.output["probability"] <= 1.0
+
+
+def test_channels_last_trains_and_resumes(tmp_path):
+    cfg = tiny_cfg(channels_last=True)
+    straight = Trainer(cfg, output_root=tmp_path / "a", echo=False).fit()
+    Trainer(cfg, output_root=tmp_path / "b", stop_after_steps=5, echo=False).fit()
+    second = Trainer(cfg, output_root=tmp_path / "b", echo=False).fit()
+    wa, _ = _weights(straight.run_dir)
+    wb, _ = _weights(second.run_dir)
+    for k in wa:
+        assert torch.allclose(wa[k], wb[k]), f"{k} differs after resume"
+
+
+def test_compiled_model_checkpoints_plain_state_dict(tmp_path, monkeypatch):
+    """torch.compile wraps the module; checkpoints must still load into an uncompiled model.
+    aot_eager: same dynamo wrapping, no C++ codegen (the laptop has no Python.h for inductor)."""
+    import functools
+
+    monkeypatch.setattr(torch, "compile", functools.partial(torch.compile, backend="aot_eager"))
+    cfg = tiny_cfg(compile=True, max_steps=4, eval_every_steps=4)
+    res = Trainer(cfg, output_root=tmp_path, echo=False).fit()
+    assert res.finished
+    weights, _ = _weights(res.run_dir)
+    assert not any("_orig_mod" in k or k.startswith("module.") for k in weights)
+    from orthoagent.models.classifier import build_classifier
+
+    build_classifier(cfg.model).load_state_dict(weights)
+
+
+def test_bench_reports_throughput_per_variant(tmp_path):
+    from orthoagent.train.bench import parse_grid, run_bench
+
+    variants = parse_grid(["precision=fp32", "num_workers=0,1"])
+    assert variants == [
+        {"precision": "fp32", "num_workers": 0},
+        {"precision": "fp32", "num_workers": 1},
+    ]
+    rows = run_bench(tiny_cfg(), variants, steps=3, warmup=1, out_jsonl=tmp_path / "b.jsonl")
+    assert len(rows) == 2
+    for r in rows:
+        assert r["status"] == "ok"
+        for k in ("e2e_img_s", "compute_img_s", "loader_img_s"):
+            assert r[k] > 0, k
+        assert r["device"] == "cpu" and r["precision_effective"] == "fp32"
+    assert len((tmp_path / "b.jsonl").read_text().splitlines()) == 2
+
+
+def test_bench_parse_grid_types_and_errors():
+    from orthoagent.train.bench import parse_grid
+
+    assert parse_grid(["channels_last=0,1"]) == [{"channels_last": False}, {"channels_last": True}]
+    assert len(parse_grid(["precision=fp32,fp16", "compile=0,1"])) == 4
+    assert parse_grid([]) == [{}]
+    with pytest.raises(ValueError, match="unknown"):
+        parse_grid(["lrr=1"])
