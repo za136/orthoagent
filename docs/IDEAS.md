@@ -40,6 +40,9 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x7 Region/view tool:** composite multi-view and mixed-region images score near chance
   (T-021). A small region+view classifier (labels exist in FracAtlas) lets the agent say
   "image type not supported" instead of guessing.
+- **A-x8 Detect → segment cascade (from T-024):** the U-Net misses half the fractures entirely
+  but outlines the rest well (Dice 0.63). Segment crops around CenterNet boxes at higher resolution,
+  with a focal-Tversky loss.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
