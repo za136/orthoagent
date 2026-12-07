@@ -128,10 +128,20 @@ def peek(tail: int) -> None:
     print(f"STATUS {state}" + ("" if rc is None else f" exit={rc}"), flush=True)
 
 
-def kill() -> None:
-    """SIGKILL the whole training process group: the preemption test of T-012."""
-    pid = int(Path(PID).read_text())
-    os.killpg(pid, signal.SIGKILL)
+KILLED_RC = 137  # 128 + SIGKILL, like a shell reports it
+
+
+def kill(pid_file: str = PID, log: str = LOG) -> None:
+    """SIGKILL the whole training process group (the preemption test of T-012), then mark the
+    log finished: the wrapper died too, so nobody else writes OA_EXIT, and without it the next
+    launch would refuse ("a run is already going")."""
+    pid = int(Path(pid_file).read_text())
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    with open(log, "a") as f:
+        f.write(f"\nOA_EXIT {KILLED_RC}\n")
     print(f"KILLED process group {pid}", flush=True)
 
 

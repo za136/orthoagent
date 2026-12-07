@@ -106,3 +106,16 @@ def test_launch_command_shell_runs_a_repo_script(remote):
     )
     assert "bash scripts/x.sh a b" in cmd[-1] and "OA_EXIT" in cmd[-1]
     assert "orthoagent.cli" not in cmd[-1]
+
+
+def test_kill_marks_the_log_finished(remote, tmp_path):
+    import subprocess
+
+    proc = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    pid_file, log = tmp_path / "train.pid", tmp_path / "train.log"
+    pid_file.write_text(str(proc.pid))
+    log.write_text("step 1\n")
+    remote.kill(str(pid_file), str(log))
+    assert proc.wait(timeout=5) == -9
+    assert remote.status(log.read_text()) == ("FAILED", remote.KILLED_RC)
+    remote.kill(str(pid_file), str(log))  # already dead: still fine
