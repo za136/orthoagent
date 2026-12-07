@@ -1,0 +1,32 @@
+# T-023: our CenterNet-style fracture detector on FracAtlas (models/dense.py, train/tasks_dense.py).
+# ImageNet resnet18 encoder + U-Net decoder to stride 4. All train images (negatives teach the
+# heatmap to stay quiet). 3259 / 16 = ~204 steps per epoch -> 8000 steps ~ 39 epochs.
+name: fa-det-centernet-r18
+task: detection
+seed: 0
+data:
+  name: fracatlas
+  root: data/fracatlas-448
+  hub_dataset: Zainul123/orthoagent-data/fracatlas-448
+  image_size: 448
+  augment: true
+model:
+  name: centernet_resnet18
+  pretrained: true
+train:
+  max_steps: 8000
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 300
+  max_grad_norm: 5.0
+  precision: fp16
+  eval_every_steps: 400
+  ckpt_every_steps: 1000
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

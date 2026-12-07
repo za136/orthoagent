@@ -39,9 +39,17 @@ class DataConfig(_Strict):
 
 
 class ModelConfig(_Strict):
-    name: Literal["tiny_cnn", "resnet18", "resnet50", "convnext_tiny", "efficientnet_b0"] = (
-        "tiny_cnn"
-    )
+    name: Literal[
+        "tiny_cnn",
+        "resnet18",
+        "resnet50",
+        "convnext_tiny",
+        "efficientnet_b0",
+        "centernet_resnet18",  # detection (T-023): models/dense.py
+        "centernet_resnet34",
+        "unet_resnet18",  # segmentation (T-024): models/dense.py
+        "unet_resnet34",
+    ] = "tiny_cnn"
     pretrained: bool = False  # ImageNet weights (torchvision); needs internet on first use
     num_classes: int = Field(2, ge=2)
     dropout: float = Field(0.0, ge=0.0, lt=1.0)
@@ -76,7 +84,7 @@ class HubConfig(_Strict):
 
 class RunConfig(_Strict):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")
-    task: Literal["classification"] = "classification"
+    task: Literal["classification", "detection", "segmentation"] = "classification"
     seed: int = 0
     output_root: str = "runs"
     data: DataConfig = Field(default_factory=DataConfig)

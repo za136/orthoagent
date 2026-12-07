@@ -128,4 +128,11 @@ class ClassificationTask:
 def build_task(cfg: RunConfig) -> Task:
     if cfg.task == "classification":
         return ClassificationTask(cfg)
+    if cfg.task in ("detection", "segmentation"):
+        from orthoagent.train.tasks_dense import DetectionTask, SegmentationTask
+
+        prefix = "centernet_" if cfg.task == "detection" else "unet_"
+        if not cfg.model.name.startswith(prefix):
+            raise ValueError(f"task {cfg.task} needs a model named {prefix}*, not {cfg.model.name}")
+        return DetectionTask(cfg) if cfg.task == "detection" else SegmentationTask(cfg)
     raise ValueError(f"unknown task {cfg.task!r}")
