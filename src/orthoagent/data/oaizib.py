@@ -153,8 +153,9 @@ class OAIZIBCache:
 def ensure_cache(
     root: str | Path, hub_source: str | None = None, split: dict | None = None, progress=None
 ) -> Path:
-    """Return root if the cache exists; else download the source zips from the HF dataset
-    `hub_source` (e.g. "YongchengYAO/OAIZIB-CM") next to it and build the cache."""
+    """Return root if the cache exists. Otherwise, from the Hugging Face Hub:
+    "<user>/<repo>/<subfolder>"  download OUR prepared cache (Zainul123/orthoagent-data/oaizib-u8)
+    "<user>/<repo>"              download the source zips (YongchengYAO/OAIZIB-CM) and build it."""
     root = Path(root)
     if (root / "index.json").exists():
         return root
@@ -162,6 +163,19 @@ def ensure_cache(
         raise FileNotFoundError(f"no OAIZIB cache at {root}; set data.hub_dataset or prepare it")
     from huggingface_hub import snapshot_download
 
+    parts = hub_source.split("/", 2)
+    if len(parts) == 3:
+        tmp = root.parent / f".{root.name}.download"
+        snapshot_download(
+            f"{parts[0]}/{parts[1]}",
+            repo_type="dataset",
+            allow_patterns=[f"{parts[2]}/*", f"{parts[2]}/**"],
+            local_dir=tmp,
+            max_workers=16,
+        )
+        root.parent.mkdir(parents=True, exist_ok=True)
+        (tmp / parts[2]).replace(root)
+        return root
     raw = root.parent / f"{root.name}-src"
     snapshot_download(hub_source, repo_type="dataset", allow_patterns=["*.zip"], local_dir=raw)
     prepare(raw, root, split=split, progress=progress)

@@ -146,3 +146,42 @@ def test_seg3d_trains_evaluates_and_resumes_bit_exact(cache_root, tmp_path):
         assert torch.equal(wa[k], wb[k]), k
     assert json.loads((a.run_dir / "meta.json").read_text())["segments"]
     assert case_ids_from_zip  # imported API stays public
+
+
+def test_eval_knee_reports_dice_and_thickness_error(cache_root, tmp_path):
+    from orthoagent.core.config import RunConfig
+    from orthoagent.train.evaluate_knee import eval_knee, summarize_knee
+    from orthoagent.train.trainer import Trainer
+
+    cfg = RunConfig.model_validate(
+        {
+            "name": "t-knee-ev",
+            "task": "segmentation3d",
+            "data": {
+                "name": "oaizib",
+                "root": str(cache_root),
+                "patch_size": [16, 32, 32],
+                "train_size": 4,
+                "val_size": 1,
+            },
+            "model": {"name": "unet3d", "base_channels": 4},
+            "train": {"max_steps": 2, "batch_size": 2, "eval_every_steps": 2},
+        }
+    )
+    res = Trainer(cfg, output_root=tmp_path, echo=False).fit()
+    info, rows = eval_knee(res.run_dir, "test", device="cpu")
+    assert info["n"] == 2 and "dice_femoral_cartilage" in rows[0]
+    assert rows[0]["thick_true_medial_tibial_cartilage"] == pytest.approx(0.73, abs=0.05)
+    s = summarize_knee(rows)
+    assert "dice_cartilage_mean" in s and "thickness_coverage_femoral_cartilage" in s
+
+
+def test_bench_axes_for_3d():
+    from orthoagent.core.config import RunConfig
+    from orthoagent.train.bench import apply_variant, parse_grid
+
+    cfg = RunConfig.model_validate({"name": "x", "model": {"name": "unet3d"}})
+    vs = parse_grid(["patch=32x64x64,64x128x128", "checkpointing=0,1", "batch_size=2"])
+    assert len(vs) == 4
+    v = apply_variant(cfg, vs[-1])
+    assert v.data.patch_size == (64, 128, 128) and v.model.checkpointing and v.train.batch_size == 2

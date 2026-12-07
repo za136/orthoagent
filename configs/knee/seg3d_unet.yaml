@@ -1,0 +1,34 @@
+# T-041: our 3D U-Net (models/unet3d.py) for femur, tibia and 3 cartilage plates on OAIZIB-CM.
+# Patches 64x128x128 voxels (~45 x 47 x 47 mm), 2/3 cartilage-centred; base width 32 (nnU-Net
+# default). Val Dice on 10 whole val volumes (sliding window) every 2000 steps; full val/test
+# scoring afterwards with `orthoagent eval-knee`. Cache: our uint8 mirror on the HF Hub (D-014).
+name: knee-seg3d-unet
+task: segmentation3d
+seed: 0
+data:
+  name: oaizib
+  root: data/oaizib-u8
+  hub_dataset: Zainul123/orthoagent-data/oaizib-u8
+  patch_size: [64, 128, 128]
+  train_size: 2000
+  val_size: 10
+  augment: true
+model:
+  name: unet3d
+  base_channels: 32
+train:
+  max_steps: 16000
+  batch_size: 2
+  lr: 0.0003
+  weight_decay: 0.00001
+  warmup_steps: 500
+  max_grad_norm: 12.0
+  precision: fp16
+  eval_every_steps: 2000
+  ckpt_every_steps: 1000
+  ckpt_every_minutes: 10
+  num_workers: 2
+  deterministic: false
+  log_every_steps: 100
+hub:
+  repo_id: Zainul123/orthoagent-runs

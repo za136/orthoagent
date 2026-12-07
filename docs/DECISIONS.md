@@ -109,3 +109,39 @@ enter the hash only when they differ from it, so old configs keep their run id (
 settings are compared with `orthoagent bench` (one process, many variants, no checkpoints); only
 the winning settings go into a new training config.
 **Revisit if** `_HASH_IF_SET` grows long; then version the hash scheme instead.
+
+## D-013: FracAtlas split = official fracture split + region-stratified negatives; uint8 cache
+**Context.** FracAtlas ships an official train/valid/test split for its 719 fractured images
+only (it is a localisation split). Classification needs negatives too. There are no patient
+ids. Decoding JPEGs (some 2304x2880) on a 2-vCPU Colab VM starves the GPU (P-10).
+**Decision.** Keep the official split for fractured images, so detection numbers compare with
+the paper; split the 3,364 non-fractured images seeded (seed 0), stratified by body region, in
+the official proportions (3259/465/359 images). The split lives in `configs/splits/fracatlas.json`
+and is never regenerated. Images are decoded once into a letterboxed 448x448 uint8 cache (+ packed
+masks, + boxes/polygons in cache pixels) mirrored as the private HF dataset
+`Zainul123/orthoagent-data/fracatlas-448`. 59 truncated JPEGs (all non-fractured) get Pillow's
+gray tail blanked, since a gray band would be a label shortcut. Reported numbers use the LAST
+checkpoint (no best-on-val picking), threshold chosen on val (Youden), test scored once.
+**Revisit if** patient ids appear (split by patient) or 448 px proves too coarse for small fractures.
+
+## D-014: OAIZIB-CM split = dataset train/test + seeded 10% val; per-volume uint8 cache
+**Context.** OAIZIB-CM has 404 train / 103 test volumes; we need a val set for in-training
+Dice. Volumes are int16 with varying ranges.
+**Decision.** val = seed-0 random 10% of train (40 cases), in `configs/splits/oaizib.json`. Each
+volume is clipped at its 99.5th percentile and scaled to uint8 (per-volume normalisation), stored
+as one .npy per case. Patches are cartilage-centred with probability 0.67; left-right flips are
+allowed because a mirrored right knee is a valid left knee (medial stays medial).
+**Revisit if** intensity normalisation hurts cross-site generalisation (use z-scoring instead).
+
+## D-015: MedGemma 2 E4B (Q4 GGUF) on llama.cpp; LLM evals run on a Colab GPU
+**Context.** T-030. MedGemma 2 (Gemma 4 architecture, 2026-12-01) is the target model. Google's
+safetensors are gated (HAI-DEF terms, needs a click by the account owner); Unsloth's GGUF mirror
+is not. On the 16 GB laptop (4 cores) the model runs at ~20 tok/s prompt and ~3.5 tok/s
+generation, and it emits a reasoning trace before every tool call: 1-2 min per case, minutes
+under CPU contention. Colab allows one session per GPU type at the same time (a T4 and an L4 ran
+in parallel on 2026-12-07).
+**Decision.** Runtime = llama.cpp `llama-server --jinja` (prebuilt binaries, no sudo, OpenAI
+tool calls parsed from the GGUF's own template). The laptop proves the offline path; eval grids
+run on a Colab GPU via `scripts/colab/llm_eval.sh` (reasoning on and off). This answers the open
+question "which local runtime": llama.cpp.
+**Revisit if** Ollama gains something we need (model management) or tool parsing breaks.

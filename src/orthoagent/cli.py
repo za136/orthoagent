@@ -11,6 +11,7 @@ bench        images/s of a config under a grid of precision/workers/layout/compi
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
 sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
+eval-knee    score a knee 3D run: per-structure Dice + cartilage thickness error vs manual labels
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
 
@@ -192,6 +193,21 @@ def cmd_eval_model(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_knee(args: argparse.Namespace) -> int:
+    from orthoagent.train.evaluate_knee import eval_knee, summarize_knee, write
+
+    info, rows = eval_knee(args.run, args.split, limit=args.limit or None, data_root=args.data_root)
+    if args.out:
+        write(rows, args.out)
+    summary = {**info, **summarize_knee(rows)}
+    text = json.dumps(summary, indent=2)
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(text + "\n")
+    print(text)
+    return 0
+
+
 def cmd_run_id(args: argparse.Namespace) -> int:
     from orthoagent.core.config import load_config, run_id
 
@@ -333,6 +349,15 @@ def main(argv: list[str] | None = None) -> int:
     em.add_argument("--out", default=None, help="per-image JSONL")
     em.add_argument("--summary", default=None, help="summary JSON")
     em.set_defaults(fn=cmd_eval_model)
+
+    ek = sub.add_parser("eval-knee", help="score a knee 3D segmentation run")
+    ek.add_argument("--run", required=True)
+    ek.add_argument("--split", default="val", choices=["train", "val", "test"])
+    ek.add_argument("--limit", type=int, default=0, help="first N volumes (0 = all)")
+    ek.add_argument("--data-root", default=None)
+    ek.add_argument("--out", default=None)
+    ek.add_argument("--summary", default=None)
+    ek.set_defaults(fn=cmd_eval_knee)
 
     r = sub.add_parser("run-id", help="print the run id of a config")
     r.add_argument("--config", required=True)
