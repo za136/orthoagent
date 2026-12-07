@@ -34,10 +34,18 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x3 AO/OTA suggestion:** region + fracture pattern → candidate AO/OTA codes from a
   lookup table, deterministic and cited.
 - **A-x4 Distillation:** a tiny student detector for fast CPU inference on the laptop.
+- **A-x6 Hardware shortcut check (from T-021):** 97/99 FracAtlas images with surgical metal are
+  fractured. Measure the classifier on hardware vs no-hardware images; consider masking metal or
+  a separate "post-operative" tool so the agent doesn't call old fixation a new fracture.
+- **A-x7 Region/view tool:** composite multi-view and mixed-region images score near chance
+  (T-021). A small region+view classifier (labels exist in FracAtlas) lets the agent say
+  "image type not supported" instead of guessing.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
 ## Agent
+- **G-5 Reasoning budget:** MedGemma 2 reasons before every tool call (D-015). Compare reasoning
+  on/off for pass rate vs latency (T-031 does both); SFT on short traces may give both.
 - **G-1 Planner/critic:** a second pass where the LLM reviews its own report against the
   gate's violations and repairs it (a bounded retry loop). Measure the gain.
 - **G-2 Multi-module router:** one agent picks between the X-ray and knee tool sets.
