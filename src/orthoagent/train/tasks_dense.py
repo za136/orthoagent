@@ -218,8 +218,7 @@ class DetectionTask:
         top = np.array([p[0, 4] if len(p) else 0.0 for p in preds])
         frac = [i for i, g in enumerate(gts) if len(g)]
         hit3 = [
-            box_iou(preds[i][:3, :4], gts[i]).max() >= 0.5 if len(preds[i]) else False
-            for i in frac
+            box_iou(preds[i][:3, :4], gts[i]).max() >= 0.5 if len(preds[i]) else False for i in frac
         ]
         return {
             "val_loss": float(np.mean(losses)),
