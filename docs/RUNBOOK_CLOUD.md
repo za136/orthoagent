@@ -44,7 +44,29 @@ kaggle kernels output <kaggle-user>/oa-<run-id> -p /tmp/out   # logs after it en
 - Kaggle sessions stop after about 12 h, and the weekly GPU quota is about 30 h. Checkpoints
   every 10 min mean you lose at most 10 min.
 
-## Launch on Colab (T4 / L4 / A100)
+## Launch on Colab from the laptop (`colab` CLI): the default GPU path (D-011)
+
+`uv tool install google-colab-cli`; first use opens a browser for OAuth. `colab skill` prints
+the full manual. Verified 2026-12-07 (T-012):
+
+```bash
+colab new -s oa-run --gpu T4          # L4/A100 may answer HTTP 503 = no capacity: retry or use T4
+colab upload -s oa-run ~/.cache/huggingface/token /content/.hf_token   # token never in code/argv
+colab exec -s oa-run -f setup.py      # clone REPO, fetch, checkout SHA, pip install -e .[hub]
+colab exec -s oa-run -f launch.py     # Popen(train ..., start_new_session=True) > /content/train.log
+colab exec -s oa-run -f peek.py       # tail the log; repeat
+colab stop -s oa-run                  # ALWAYS: idle VMs burn compute units
+```
+
+- `launch.py` reads `/content/.hf_token` into `HF_TOKEN` in the child env only, and sets
+  `ORTHOAGENT_GIT_SHA`. Never block `colab exec` on training: run it detached and poll the log.
+- "Is it done?": check the log for the final JSON (`"stop_reason"`), not `/proc/<pid>`: the
+  finished trainer stays a zombie of the kernel and `/proc/<pid>` still exists.
+- Preemption test used for T-012: `os.killpg(pid, SIGKILL)`, `colab stop`, then a **new**
+  session with the same config → `resumed_from` = last Hub checkpoint.
+- Colab Secrets (`userdata.get`) need the browser UI; with the CLI use the upload above.
+
+## Launch on Colab in the browser (T4 / L4 / A100)
 
 New notebook → Runtime → Change runtime type → GPU. One cell:
 
