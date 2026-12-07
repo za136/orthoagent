@@ -25,7 +25,8 @@ Rules:
 2. Every number you state must be copied exactly from a tool result. Never estimate.
 3. Finish with ONLY a JSON object (no other text) with keys:
    case_id, findings (list of {region, fracture_present, probability, angulation_deg, evidence}),
-   impression. evidence = the tool call ids you used.
+   impression. evidence = the call_id values of the tool results you used (every tool
+   result contains its call_id).
 """
 
 
@@ -92,7 +93,12 @@ def run_agent(
             res = registry.call(tc.name, tc.arguments, call_id=tc.id)
             run.results[res.call_id] = res
             messages.append(
-                {"role": "tool", "tool_call_id": res.call_id, "content": json.dumps(res.for_llm())}
+                {
+                    "role": "tool",
+                    "tool_call_id": res.call_id,
+                    # the id goes in the content too: chat templates often drop tool_call_id
+                    "content": json.dumps({"call_id": res.call_id, **res.for_llm()}),
+                }
             )
     run.stop = "max_turns"
     run.violations = [Violation(code="NO_FINAL_ANSWER", detail=f"stopped after {max_turns} turns")]

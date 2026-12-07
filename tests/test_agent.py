@@ -51,6 +51,19 @@ def test_rule_agent_is_grounded_on_fracture_case():
     assert run.report.findings[0].angulation_deg is not None
 
 
+def test_tool_messages_carry_their_call_id():
+    """Chat templates (Gemma) drop tool_call_id, so the model can only cite evidence ids that
+    appear in the tool result content itself."""
+    store, reg = _setup()
+    cid = _first_fractured(store)
+    run = run_agent(RuleBackend(), reg, f"Assess case {cid}.")
+    tool_msgs = [m for m in run.messages if m["role"] == "tool"]
+    assert tool_msgs
+    for m in tool_msgs:
+        assert json.loads(m["content"])["call_id"] == m["tool_call_id"]
+    assert "call_id" in run.messages[0]["content"]  # the system prompt says how to cite
+
+
 def _scripted_run(reg, cid, final_report: dict):
     turns = [
         AssistantTurn(
