@@ -9,6 +9,7 @@ agent        run the agent on one case and print the report + grounding result
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
+eval-scenarios  T-032 harder agent eval: pass rate per scenario type
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
 
@@ -206,6 +207,29 @@ def cmd_agent(args: argparse.Namespace) -> int:
     return 0 if run.grounded else 1
 
 
+def cmd_eval_scenarios(args: argparse.Namespace) -> int:
+    from orthoagent.evals.scenarios import SCENARIOS, evaluate_scenarios
+
+    store, _ = _registry(args)
+    scen = tuple(args.scenarios.split(",")) if args.scenarios else SCENARIOS
+    if args.dataset == "synthetic":
+        scen = tuple(x for x in scen if x != "unavailable")  # synthetic angulation exists
+    res = evaluate_scenarios(
+        _backend(args),
+        lambda: _registry(args)[1],
+        store,
+        case_ids=store.case_ids(args.split, args.pool or None),
+        scenarios=scen,
+        per_scenario=args.per_scenario,
+        out_jsonl=args.out,
+        progress=(lambda line: print(line, flush=True)) if args.verbose else None,
+    )
+    print(json.dumps(res, indent=2))
+    if args.summary:
+        Path(args.summary).write_text(json.dumps(res, indent=2) + "\n")
+    return 0
+
+
 def cmd_eval_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.agent_eval import evaluate_agent
 
@@ -308,6 +332,17 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--out", default=None, help="per-case JSONL output")
     agent_args(e)
     e.set_defaults(fn=cmd_eval_agent)
+
+    es = sub.add_parser("eval-scenarios", help="T-032 harder agent eval")
+    es.add_argument("--split", default="test")
+    es.add_argument("--pool", type=int, default=200, help="cases to draw from (0 = whole split)")
+    es.add_argument("--per-scenario", type=int, default=20)
+    es.add_argument("--scenarios", default=None, help="comma list (default: all)")
+    es.add_argument("--out", default=None, help="per-run JSONL")
+    es.add_argument("--summary", default=None, help="summary JSON")
+    es.add_argument("-v", "--verbose", action="store_true")
+    agent_args(es)
+    es.set_defaults(fn=cmd_eval_scenarios)
 
     args = p.parse_args(argv)
     return args.fn(args)
