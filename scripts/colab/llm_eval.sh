@@ -7,6 +7,7 @@
 # fetch with `colab download`.
 # MODEL_REPO may be a local directory (a GGUF we exported in T-035) instead of an HF repo.
 set -euo pipefail
+PORT=${OA_LLM_PORT:-8188}  # Colab's own node server already listens on 8080
 REPO=$1; FILE=$2; TAG=$3; shift 3
 B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
 OUT=/content/llm_eval; mkdir -p "$OUT"
@@ -33,12 +34,12 @@ for V in "think|" "nothink|--reasoning-budget 0"; do
   pkill -x llama-server || true; sleep 2
   # shellcheck disable=SC2086
   LD_LIBRARY_PATH=/content/llama nohup /content/llama/llama-server -m "$MODEL" --jinja -c 16384 \
-    -ngl 99 --port 8080 --host 127.0.0.1 -a oa-model --parallel 1 $EXTRA \
+    -ngl 99 --port "$PORT" --host 127.0.0.1 -a oa-model --parallel 1 $EXTRA \
     > "$OUT/server-$TAG-$NAME.log" 2>&1 &
-  for _ in $(seq 120); do curl -sf localhost:8080/health >/dev/null && break; sleep 2; done
-  curl -sf localhost:8080/health >/dev/null || { tail -30 "$OUT/server-$TAG-$NAME.log"; exit 1; }
+  for _ in $(seq 120); do curl -sf localhost:$PORT/health >/dev/null && break; sleep 2; done
+  curl -sf localhost:$PORT/health >/dev/null || { tail -30 "$OUT/server-$TAG-$NAME.log"; exit 1; }
   for DS in synthetic fracatlas; do
-    python -m orthoagent.cli eval-scenarios --backend openai --base-url http://127.0.0.1:8080/v1 \
+    python -m orthoagent.cli eval-scenarios --backend openai --base-url http://127.0.0.1:$PORT/v1 \
       --model oa-model --dataset "$DS" --data-root data/fracatlas-448 -v \
       --out "$OUT/$TAG-$NAME-$DS.jsonl" --summary "$OUT/$TAG-$NAME-$DS.json" "$@"
   done
