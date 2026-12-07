@@ -11,12 +11,14 @@ REPO=$1; FILE=$2; TAG=$3; shift 3
 B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
 OUT=/content/llm_eval; mkdir -p "$OUT"
 cd /content
-if [[ ! -x /content/llama/llama-server ]]; then
+if [[ ! -f /content/llama/.ok-$B ]]; then
   for f in "llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz" "cudart-llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz"; do
     wget -q "https://github.com/ggml-org/llama.cpp/releases/download/$B/$f"
     mkdir -p /content/llama-x && tar xzf "$f" -C /content/llama-x
   done
-  mkdir -p /content/llama && find /content/llama-x -type f -exec cp {} /content/llama/ \;
+  # keep symlinks (libllama-common.so.1 -> ...): copying regular files only broke the loader
+  mkdir -p /content/llama && find /content/llama-x \( -type f -o -type l \) -exec cp -P {} /content/llama/ \;
+  touch "/content/llama/.ok-$B"
 fi
 if [[ -d "$REPO" ]]; then MODEL="$REPO/$FILE"; else
   python -c "from huggingface_hub import hf_hub_download as d; print(d('$REPO','$FILE',local_dir='/content/models'))"
