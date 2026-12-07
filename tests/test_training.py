@@ -84,6 +84,28 @@ def test_rng_roundtrip():
     assert (np.random.rand(), torch.rand(1).item()) == a
 
 
+class _OnDevice:
+    """Stands in for an RNG tensor that torch.load(map_location="cuda") moved to the GPU:
+    torch.set_rng_state rejects it until .cpu() brings it back."""
+
+    def __init__(self, t: torch.Tensor):
+        self._t = t
+
+    def cpu(self) -> torch.Tensor:
+        return self._t
+
+
+def test_rng_restore_accepts_state_loaded_onto_gpu():
+    # Regression (T-012, Colab T4): resume loads the checkpoint with map_location=cuda, the
+    # torch RNG state arrives as a cuda tensor and set_rng_state raised
+    # "RNG state must be a torch.ByteTensor".
+    s = capture_rng()
+    a = torch.rand(1).item()
+    s["torch"] = _OnDevice(s["torch"])
+    restore_rng(s)
+    assert torch.rand(1).item() == a
+
+
 def test_sampler_resume_and_ranks():
     full = list(ResumableSampler(10, seed=1))
     s = ResumableSampler(10, seed=1)
