@@ -88,7 +88,7 @@ class SyntheticCaseStore:
         return f"synth-{split}-{index:04d}"
 
     def case_ids(self, split: str, n: int | None = None) -> list[str]:
-        return [self.case_id(split, i) for i in range(n if n is not None else 50)]
+        return [self.case_id(split, i) for i in range(n if n is not None else 1000)]
 
 
 class FracAtlasCaseStore:

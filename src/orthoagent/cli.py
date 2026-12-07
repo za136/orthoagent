@@ -10,6 +10,7 @@ eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
+sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
 
@@ -22,36 +23,59 @@ import tempfile
 from pathlib import Path
 
 
-def _registry(args: argparse.Namespace):
-    from orthoagent.tools.xray_tools import (
-        FracAtlasCaseStore,
-        OracleFracturePredictor,
-        OracleFragmentSegmenter,
-        SyntheticCaseStore,
-        UnavailableFragmentSegmenter,
-        build_xray_registry,
-    )
+def _predictor(args: argparse.Namespace):
+    """(predictor, model configs) built once per process and cached on args."""
+    if getattr(args, "_pred", None) is not None:
+        return args._pred
+    from orthoagent.tools.xray_tools import OracleFracturePredictor
 
-    predictor = OracleFracturePredictor()
-    classifier = detector = None
+    predictor, cfgs = OracleFracturePredictor(), []
+    classifier = None
     if getattr(args, "checkpoint", None):
         from orthoagent.tools.predictors import ModelFracturePredictor
 
         classifier = ModelFracturePredictor(args.checkpoint, threshold=args.threshold)
         predictor = classifier
+        cfgs.append(classifier.cfg)
     if getattr(args, "detector", None):
         from orthoagent.tools.predictors import DetectorFracturePredictor, EnsemblePredictor
 
         detector = DetectorFracturePredictor(args.detector, threshold=args.det_threshold)
         predictor = EnsemblePredictor(classifier, detector) if classifier else detector
+        cfgs.append(detector.cfg)
+    args._pred = (predictor, cfgs)
+    return args._pred
+
+
+def _store(args: argparse.Namespace):
+    if getattr(args, "_store", None) is not None:
+        return args._store
+    from orthoagent.tools.xray_tools import FracAtlasCaseStore, SyntheticCaseStore
+
     if args.dataset == "fracatlas":
         from orthoagent.data.fracatlas import ensure_cache
 
-        store = FracAtlasCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
-        return store, build_xray_registry(store, predictor, UnavailableFragmentSegmenter())
-    size = (classifier or detector).cfg.data.image_size if (classifier or detector) else args.size
-    store = SyntheticCaseStore(size=size, seed=args.seed)
-    return store, build_xray_registry(store, predictor, OracleFragmentSegmenter())
+        args._store = FracAtlasCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
+    else:
+        _, cfgs = _predictor(args)
+        size = cfgs[0].data.image_size if cfgs else args.size
+        args._store = SyntheticCaseStore(size=size, seed=args.seed)
+    return args._store
+
+
+def _registry(args: argparse.Namespace):
+    """(store, fresh registry). Cheap after the first call: models and cache are cached."""
+    from orthoagent.tools.xray_tools import (
+        OracleFragmentSegmenter,
+        UnavailableFragmentSegmenter,
+        build_xray_registry,
+    )
+
+    store = _store(args)
+    segmenter = (
+        UnavailableFragmentSegmenter() if args.dataset == "fracatlas" else OracleFragmentSegmenter()
+    )
+    return store, build_xray_registry(store, _predictor(args)[0], segmenter)
 
 
 def _backend(args: argparse.Namespace):
@@ -230,6 +254,29 @@ def cmd_eval_scenarios(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sft_data(args: argparse.Namespace) -> int:
+    from orthoagent.evals.sft import generate, write_dataset
+    from orthoagent.tools.xray_tools import (
+        OracleFracturePredictor,
+        OracleFragmentSegmenter,
+        SyntheticCaseStore,
+        build_xray_registry,
+    )
+
+    synth = SyntheticCaseStore(size=args.size, seed=args.seed)
+
+    def synth_reg():
+        return build_xray_registry(synth, OracleFracturePredictor(), OracleFragmentSegmenter())
+
+    sources = [("synthetic", synth, synth_reg)]
+    if args.dataset == "fracatlas":  # real cases, tools backed by --checkpoint/--detector
+        sources.append(("fracatlas", _store(args), lambda: _registry(args)[1]))
+    examples, stats = generate(sources, n=args.n, split="train", seed=args.seed)
+    write_dataset(examples, stats, args.out)
+    print(json.dumps(stats, indent=2))
+    return 0
+
+
 def cmd_eval_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.agent_eval import evaluate_agent
 
@@ -325,6 +372,12 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--case", default="synth-test-0001")
     agent_args(a)
     a.set_defaults(fn=cmd_agent)
+
+    sd = sub.add_parser("sft-data", help="T-033 teacher trajectories for fine-tuning")
+    sd.add_argument("--n", type=int, default=4000)
+    sd.add_argument("--out", default="data/sft")
+    agent_args(sd)
+    sd.set_defaults(fn=cmd_sft_data)
 
     e = sub.add_parser("eval-agent", help="score an agent over N cases")
     e.add_argument("--n", type=int, default=50, help="cases (0 = the whole split)")
