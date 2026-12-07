@@ -145,3 +145,14 @@ tool calls parsed from the GGUF's own template). The laptop proves the offline p
 run on a Colab GPU via `scripts/colab/llm_eval.sh` (reasoning on and off). This answers the open
 question "which local runtime": llama.cpp.
 **Revisit if** Ollama gains something we need (model management) or tool parsing breaks.
+
+## D-016: the fracture tool fuses classifier and detector by mean probability
+**Context.** T-025. The classifier (T-021) and the CenterNet detector (T-023) score fractures
+about equally well (val AUROC 0.881 / 0.892) but fail on different images: the classifier
+collapses on composite multi-view and mixed-region images, the detector does not.
+**Decision.** `detect_fracture` with both models reports probability = mean(classifier
+probability, detector peak score), with no tuned weights. Operating threshold 0.084 = Youden on
+val. Val AUROC 0.910; test AUROC 0.933, sens 0.78 / spec 0.89 at the val threshold
+(docs/experiments/T-023.md). The box comes from the detector and is reported only when the fused
+score is positive. The rule was first noticed on test, then confirmed on val before adoption.
+**Revisit if** a stacked/learned fusion or a single multi-task model beats it on val.

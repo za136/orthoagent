@@ -51,6 +51,34 @@ def test_rule_agent_with_oracle_is_grounded_and_never_invents_angulation(cache_r
     assert res["n"] == len(store.case_ids("test"))
 
 
+def test_ensemble_fuses_by_mean_probability():
+    from orthoagent.tools.predictors import EnsemblePredictor
+
+    class Cls:
+        name, threshold = "model:c@step1", 0.5
+
+        def __init__(self, p):
+            self.p = p
+
+        def probability(self, case):
+            return self.p
+
+    class Det:
+        name = "model:d@step1"
+
+        def __init__(self, s):
+            self.s = s
+
+        def boxes(self, case, k=1):
+            return [([1.0, 2.0, 3.0, 4.0], self.s)]
+
+    out = EnsemblePredictor(Cls(0.9), Det(0.3)).predict(None)
+    assert out["probability"] == pytest.approx(0.6) and out["fracture_present"]
+    assert out["box_xyxy"] == [1.0, 2.0, 3.0, 4.0]
+    out = EnsemblePredictor(Cls(0.9), Det(0.3), threshold=0.7).predict(None)
+    assert not out["fracture_present"] and out["box_xyxy"] is None
+
+
 @pytest.mark.torch
 def test_our_models_as_tools(cache_root, tmp_path):
     pytest.importorskip("torch")

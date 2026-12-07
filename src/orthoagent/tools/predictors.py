@@ -2,8 +2,8 @@
 
     ModelFracturePredictor     classifier run -> softmax probability (no box)       T-021
     DetectorFracturePredictor  CenterNet run  -> top peak score + its box           T-023
-    EnsemblePredictor          probability from the classifier, box from the detector when
-                               the classifier says "fracture"                        T-025
+    EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
+                               box from the detector when the fused score says "fracture" T-025
 
 Each loads a run directory (or a checkpoint file) produced by the trainer. Boxes come out in
 the model's input pixels (the cache for FracAtlas); the tool maps them to original pixels.
@@ -101,14 +101,24 @@ class DetectorFracturePredictor:
 
 
 class EnsemblePredictor:
-    """The classifier decides; the detector says where (its best box)."""
+    """Fused score = mean(classifier probability, detector peak score); the detector says where.
 
-    def __init__(self, classifier: ModelFracturePredictor, detector: DetectorFracturePredictor):
+    D-016: on FracAtlas val the mean beats both members (AUROC 0.910 vs 0.881 / 0.892), with no
+    tuned weights. `threshold` applies to the fused score; it defaults to the classifier's.
+    """
+
+    def __init__(self, classifier, detector, *, threshold: float | None = None):
         self.classifier, self.detector = classifier, detector
+        self.threshold = classifier.threshold if threshold is None else threshold
         self.name = f"{classifier.name}+{detector.name}"
 
     def predict(self, case: Case) -> dict:
-        out = self.classifier.predict(case)
-        if out["fracture_present"]:
-            out["box_xyxy"] = self.detector.boxes(case, k=1)[0][0]
-        return out
+        p_cls = self.classifier.probability(case)
+        box, p_det = self.detector.boxes(case, k=1)[0]
+        prob = (p_cls + p_det) / 2
+        present = prob >= self.threshold
+        return {
+            "fracture_present": present,
+            "probability": prob,
+            "box_xyxy": box if present else None,
+        }
