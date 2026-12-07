@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Launch a training config on a Colab GPU from the laptop (P-8, D-011).
+#   scripts/colab/launch.sh CONFIG.yaml [--gpu T4|L4|A100] [--session NAME] [--train-args "..."]
+# Then:  scripts/colab/ctl.sh peek|kill|stop SESSION
+# Needs: `uv tool install google-colab-cli` (authed: first use opens a browser) and a
+#        Hugging Face token in ~/.cache/huggingface/token (`hf auth login`).
+# Like Kaggle, Colab runs a COMMITTED + PUSHED commit, never your working tree. Training runs
+# detached on the VM; the VM keeps burning compute units until `ctl.sh stop`.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ $# -ge 1 ]] || { echo "usage: $0 CONFIG.yaml [--gpu T4] [--session NAME] [--train-args ARGS]" >&2; exit 2; }
+CONFIG=$1; shift
+GPU=T4; SESSION=""; TRAIN_ARGS=""
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --gpu) GPU=$2; shift 2 ;;
+    --session) SESSION=$2; shift 2 ;;
+    --train-args) TRAIN_ARGS=$2; shift 2 ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+done
+[[ -f "$CONFIG" ]] || { echo "no such config: $CONFIG" >&2; exit 2; }
+command -v colab >/dev/null || { echo "colab CLI missing: uv tool install google-colab-cli" >&2; exit 1; }
+TOKEN=${HF_TOKEN_PATH:-$HOME/.cache/huggingface/token}
+[[ -s "$TOKEN" ]] || { echo "no HF token at $TOKEN: run 'hf auth login'" >&2; exit 1; }
+git diff --quiet HEAD -- || { echo "uncommitted changes: commit and push first" >&2; exit 2; }
+SHA=$(git rev-parse HEAD)
+git fetch --quiet origin
+[[ -n "$(git branch -r --contains "$SHA")" ]] || { echo "commit $SHA not pushed" >&2; exit 2; }
+
+REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+RUN=$(uv run orthoagent run-id --config "$CONFIG")
+SESSION=${SESSION:-$(echo "oa-$RUN" | tr 'A-Z_.' 'a-z--')}
+REMOTE=scripts/colab/remote.py
+
+if colab sessions 2>&1 | grep -qw -- "$SESSION"; then
+  echo "reusing running session $SESSION"
+else
+  colab new -s "$SESSION" --gpu "$GPU" ||
+    { echo "colab new failed (HTTP 503 = no $GPU capacity: retry or use --gpu T4)" >&2; exit 1; }
+fi
+colab upload -s "$SESSION" "$TOKEN" /content/.hf_token
+colab exec -s "$SESSION" -f "$REMOTE" --timeout 900 \
+  --env OA_ACTION=setup --env "OA_REPO=$REPO" --env "OA_SHA=$SHA"
+colab exec -s "$SESSION" -f "$REMOTE" --timeout 300 \
+  --env OA_ACTION=launch --env "OA_SHA=$SHA" --env "OA_CONFIG=$CONFIG" \
+  --env "OA_TRAIN_ARGS=$TRAIN_ARGS"
+echo
+echo "run $RUN at ${SHA:0:7} launched in session $SESSION ($GPU)."
+echo "  scripts/colab/ctl.sh peek $SESSION     # tail log; STATUS RUNNING|FINISHED|FAILED"
+echo "  scripts/colab/ctl.sh stop $SESSION     # ALWAYS when done: idle VMs burn units"
+echo "Re-running this command on a new VM resumes the run from the HF Hub checkpoint."

@@ -1,0 +1,69 @@
+"""scripts/colab/remote.py: the code `scripts/colab/launch.sh` runs on a Colab VM (P-8).
+
+Lessons from T-012 encoded here: the HF token only ever travels as a file and a child env var
+(never argv or printed output), and "is training done?" must not depend on /proc/<pid> (the
+finished trainer stays a zombie of the Colab kernel), so the launch wrapper appends an exit line.
+"""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+REMOTE_PY = Path(__file__).resolve().parents[1] / "scripts" / "colab" / "remote.py"
+TOKEN = "hf_SECRETsecretSECRET123"
+
+
+@pytest.fixture(scope="module")
+def remote():
+    spec = importlib.util.spec_from_file_location("colab_remote", REMOTE_PY)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # must not need torch/colab or run anything on import
+    return mod
+
+
+def test_status_running_finished_failed(remote):
+    assert remote.status("step 25 loss 0.6\n") == ("RUNNING", None)
+    assert remote.status("") == ("RUNNING", None)
+    done = 'step 3000\n{"stop_reason": "max_steps"}\nOA_EXIT 0\n'
+    assert remote.status(done) == ("FINISHED", 0)
+    assert remote.status("Traceback ...\nOA_EXIT 1\n") == ("FAILED", 1)
+
+
+def test_child_env_reads_token_file_and_sets_sha(remote, tmp_path):
+    tok = tmp_path / ".hf_token"
+    tok.write_text(f"  {TOKEN}\n")
+    env = remote.child_env(tok, sha="abcdef1234567", base={"PATH": "/bin"})
+    assert env["HF_TOKEN"] == TOKEN
+    assert env["ORTHOAGENT_GIT_SHA"] == "abcdef1"
+    assert env["PATH"] == "/bin"
+
+
+@pytest.mark.parametrize("content", [None, "", "SHA256:notatoken"])
+def test_child_env_refuses_missing_or_bad_token(remote, tmp_path, content):
+    tok = tmp_path / ".hf_token"
+    if content is not None:
+        tok.write_text(content)
+    with pytest.raises(SystemExit) as exc:
+        remote.child_env(tok, sha="abc1234", base={})
+    assert "HF_TOKEN" in str(exc.value)
+
+
+def test_launch_command_never_contains_the_token(remote):
+    cmd = remote.launch_cmd("/content/orthoagent", "configs/x.yaml", n_gpu=1, log="/c/train.log")
+    joined = " ".join(cmd)
+    assert TOKEN not in joined
+    assert "orthoagent.cli train --config /content/orthoagent/configs/x.yaml" in joined
+    assert "--output-root /content/runs" in joined
+    assert "OA_EXIT" in joined and "/c/train.log" in joined
+    assert "torch.distributed.run" not in joined
+
+
+def test_launch_command_uses_torchrun_for_multi_gpu(remote):
+    cmd = remote.launch_cmd("/content/orthoagent", "configs/x.yaml", n_gpu=2, log="/c/train.log")
+    assert "--nproc_per_node=2" in " ".join(cmd)
+
+
+def test_launch_command_passes_extra_train_args(remote):
+    cmd = remote.launch_cmd("/s", "c.yaml", n_gpu=1, log="/l", extra="--stop-after 800")
+    assert "--stop-after 800" in " ".join(cmd)
