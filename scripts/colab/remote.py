@@ -4,7 +4,10 @@ Deliberately thin like scripts/kaggle/run.py: all training logic lives in the pa
 action and its inputs arrive as `colab exec --env` variables:
     OA_ACTION  setup | launch | peek | kill
     OA_REPO, OA_SHA        (setup)   clone the public repo, check out the exact pushed commit
-    OA_SHA, OA_CONFIG      (launch)  start training DETACHED, output to /content/train.log
+    OA_SHA, OA_CONFIG      (launch)  start training DETACHED, output to /content/train.log;
+                                     OA_CONFIG may list several configs "a.yaml,b.yaml": they
+                                     run one after another on this VM (a queue: Colab gives one
+                                     GPU session at a time)
     OA_TRAIN_ARGS          (launch)  optional extra args, e.g. --stop-after 800
     OA_CMD                 (launch)  orthoagent subcommand: train (default) | bench (T-013)
     OA_TAIL                (peek)    log lines to show (default 15)
@@ -50,18 +53,25 @@ def child_env(token_file: str | Path, sha: str, base: dict) -> dict:
 def launch_cmd(
     src: str, config: str, n_gpu: int, log: str, extra: str = "", subcmd: str = "train"
 ) -> list[str]:
-    """A shell wrapper that runs `orthoagent <subcmd>` and appends `OA_EXIT <rc>` to the log."""
+    """A shell wrapper that runs `orthoagent <subcmd>` once per config (comma-separated list,
+    in order, continuing after a failure) and appends `OA_EXIT <rc>` to the log: rc is 0 only
+    if every config succeeded."""
     if subcmd not in ("train", "bench"):
         raise SystemExit(f"OA_CMD must be train|bench, got {subcmd!r}")
-    train = ["-m", "orthoagent.cli", subcmd, "--config", f"{src}/{config}"]
-    if subcmd == "train":
-        train += ["--output-root", "/content/runs"]
-    train += shlex.split(extra)
-    if n_gpu > 1 and subcmd == "train":
-        train = ["-m", "torch.distributed.run", f"--nproc_per_node={n_gpu}", *train]
-    run = shlex.join([sys.executable, *train])
     q = shlex.quote(log)
-    return ["/bin/bash", "-c", f"cd {shlex.quote(src)} && {run} > {q} 2>&1; echo OA_EXIT $? >> {q}"]
+    parts = [f"cd {shlex.quote(src)}", "rc=0", f": > {q}"]
+    for cfg in [c.strip() for c in config.split(",") if c.strip()]:
+        train = ["-m", "orthoagent.cli", subcmd, "--config", f"{src}/{cfg}"]
+        if subcmd == "train":
+            train += ["--output-root", "/content/runs"]
+        train += shlex.split(extra)
+        if n_gpu > 1 and subcmd == "train":
+            train = ["-m", "torch.distributed.run", f"--nproc_per_node={n_gpu}", *train]
+        run = shlex.join([sys.executable, *train])
+        parts.append(f"echo {shlex.quote('=== OA_CONFIG ' + cfg)} >> {q}")
+        parts.append(f"{{ {run} >> {q} 2>&1 || rc=$?; }}")
+    parts.append(f"echo OA_EXIT $rc >> {q}")
+    return ["/bin/bash", "-c", "; ".join(parts)]
 
 
 def sh(*cmd: str) -> None:

@@ -77,3 +77,24 @@ def test_launch_command_runs_bench_single_process(remote):
     assert "orthoagent.cli bench --config /s/c.yaml" in joined
     assert "--grid precision=fp16,fp32" in joined
     assert "torch.distributed.run" not in joined and "--output-root" not in joined
+
+
+def test_launch_command_queues_several_configs(remote, tmp_path):
+    """Colab gives one GPU session at a time: a comma-separated config list runs in order on
+    one VM, keeps going after a failure, and the final exit line reports any failure."""
+    import subprocess
+
+    log = tmp_path / "train.log"
+    cmd = remote.launch_cmd(str(tmp_path), "a.yaml, b.yaml", n_gpu=1, log=str(log))
+    joined = " ".join(cmd)
+    assert joined.index("/a.yaml") < joined.index("/b.yaml")
+    assert joined.count("orthoagent.cli train") == 2
+    # Run the wrapper for real with a python that fails on the first config only.
+    fake = tmp_path / "fakepy"
+    fake.write_text('#!/bin/bash\n[[ "$*" == *a.yaml* ]] && { echo boom; exit 3; }; echo ok\n')
+    fake.chmod(0o755)
+    script = cmd[-1].replace(remote.sys.executable, str(fake))
+    subprocess.run(["/bin/bash", "-c", script], check=True)
+    text = log.read_text()
+    assert "=== OA_CONFIG a.yaml" in text and "boom" in text and "ok" in text
+    assert remote.status(text) == ("FAILED", 3)
