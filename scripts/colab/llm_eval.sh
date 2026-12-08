@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs ON a Colab GPU VM (T-031): llama.cpp CUDA server + `orthoagent eval-scenarios` for one GGUF.
-#   bash scripts/colab/llm_eval.sh MODEL_REPO MODEL_FILE TAG [--stages xray,knee,combined] [EVAL_ARGS...]
+#   bash scripts/colab/llm_eval.sh MODEL_REPO MODEL_FILE TAG [--stages xray,knee,combined]
+#        [--modes think,nothink] [EVAL_ARGS...]
 # Launched by: scripts/colab/launch.sh CONFIG --cmd shell --session oa-llm \
 #     --train-args "scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf base"
 # Results: /content/llm_eval/<TAG>-<think|nothink>-<dataset>.{jsonl,json} + rule-fracatlas.json;
@@ -9,9 +10,12 @@
 set -euo pipefail
 PORT=${OA_LLM_PORT:-8188}  # Colab's own node server already listens on 8080
 REPO=$1; FILE=$2; TAG=$3; shift 3
-# Optional: --stages xray,knee,combined (default xray). knee/combined download the OAIZIB cache.
-STAGES=xray
-if [[ ${1:-} == --stages ]]; then STAGES=$2; shift 2; fi
+# Optional: --stages xray,knee,combined (default xray; knee/combined download the OAIZIB cache)
+# and --modes think,nothink (default both), in this order or the other.
+STAGES=xray; MODES=think,nothink
+while [[ ${1:-} == --stages || ${1:-} == --modes ]]; do
+  if [[ $1 == --stages ]]; then STAGES=$2; else MODES=$2; fi; shift 2
+done
 has() { [[ ",$STAGES," == *",$1,"* ]]; }
 B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
 OUT=/content/llm_eval; mkdir -p "$OUT"
@@ -47,6 +51,7 @@ fi
 # Two variants: the model's default (it reasons before answering) and reasoning disabled.
 for V in "think|" "nothink|--reasoning-budget 0"; do
   NAME=${V%%|*}; EXTRA=${V#*|}
+  [[ ",$MODES," == *",$NAME,"* ]] || continue
   pkill -x llama-server || true; sleep 2
   # shellcheck disable=SC2086
   nohup /content/llama/llama-server -m "$MODEL" --jinja -c 16384 \
