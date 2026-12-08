@@ -43,6 +43,8 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x8 Detect → segment cascade (from T-024):** the U-Net misses half the fractures entirely
   but outlines the rest well (Dice 0.63). Segment crops around CenterNet boxes at higher resolution,
   with a focal-Tversky loss.
+- **A-x9 Calibration:** convnext's val-Youden threshold is 0.0001 (overconfident). Fit a
+  temperature on val per model before fusing (D-016) or reporting probabilities; report ECE.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 

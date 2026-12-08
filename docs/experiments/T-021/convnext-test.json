@@ -1,0 +1,80 @@
+{
+  "run_id": "fa-cls-convnext-8d233579",
+  "step": 4000,
+  "task": "classification",
+  "split": "test",
+  "n": 359,
+  "n_fractured": 63,
+  "auroc": 0.8988631488631489,
+  "sens_at_spec90": 0.8095238095238095,
+  "threshold": 0.0001112056415877305,
+  "sensitivity": 0.7936507936507936,
+  "specificity": 0.9222972972972973,
+  "accuracy": 0.8997214484679665,
+  "by_region": {
+    "hand": {
+      "n": 112,
+      "n_fractured": 33,
+      "auroc": 0.8883774453394706
+    },
+    "hip": {
+      "n": 17,
+      "n_fractured": 2,
+      "auroc": 1.0
+    },
+    "leg": {
+      "n": 193,
+      "n_fractured": 25,
+      "auroc": 0.8819047619047619
+    },
+    "mixed": {
+      "n": 29,
+      "n_fractured": 3,
+      "auroc": 0.7435897435897436
+    },
+    "shoulder": {
+      "n": 8,
+      "n_fractured": 0,
+      "auroc": NaN
+    }
+  },
+  "by_view": {
+    "frontal": {
+      "n": 196,
+      "n_fractured": 33,
+      "auroc": 0.9183863171593233
+    },
+    "frontal+lateral": {
+      "n": 25,
+      "n_fractured": 1,
+      "auroc": 0.4583333333333333
+    },
+    "frontal+oblique": {
+      "n": 2,
+      "n_fractured": 0,
+      "auroc": NaN
+    },
+    "lateral": {
+      "n": 96,
+      "n_fractured": 25,
+      "auroc": 0.9684507042253521
+    },
+    "oblique": {
+      "n": 40,
+      "n_fractured": 4,
+      "auroc": 0.5069444444444444
+    }
+  },
+  "by_hardware": {
+    "hardware": {
+      "n": 4,
+      "n_fractured": 4,
+      "auroc": NaN
+    },
+    "no_hardware": {
+      "n": 355,
+      "n_fractured": 59,
+      "auroc": 0.8921781951442969
+    }
+  }
+}
