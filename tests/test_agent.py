@@ -109,6 +109,38 @@ def test_gate_catches_invented_numbers_and_contradictions():
     assert "UNKNOWN_EVIDENCE" in codes
 
 
+def test_field_must_come_from_its_own_tool_key():
+    """Seen in T-031: angulation_deg=0 with no measure_angulation call passed only because the
+    cited detect_fracture output had probability 0.0. Fields copy from their own keys."""
+    store, reg = _setup()
+    cid = next(c for c in store.case_ids("test", 50) if not store.get(c).truth.fracture_present)
+    turns = [
+        AssistantTurn(
+            tool_calls=[ToolCall(id="a", name="detect_fracture", arguments={"case_id": cid})]
+        ),
+        AssistantTurn(
+            content=json.dumps(
+                {
+                    "case_id": cid,
+                    "findings": [
+                        {
+                            "region": "x",
+                            "fracture_present": False,
+                            "probability": 0.0,
+                            "angulation_deg": 0,
+                            "evidence": ["a"],
+                        }
+                    ],
+                    "impression": "No fracture.",
+                }
+            )
+        ),
+    ]
+    run = run_agent(ScriptedBackend(turns), reg, f"Assess case {cid}.")
+    assert [v.code for v in run.violations] == ["UNGROUNDED_FIELD"]
+    assert "angulation_deg" in run.violations[0].detail
+
+
 def test_sentence_final_numbers_are_checked():
     rep = FractureReport(case_id="synth-test-0000", findings=[], impression="Angle 99.5.")
     assert [v.code for v in check_report(rep, {})] == ["UNGROUNDED_NUMBER"]

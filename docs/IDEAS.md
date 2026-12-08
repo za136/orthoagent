@@ -49,6 +49,8 @@ Add anything you discover while working, with one line on why it matters.
   fine-tuning. Teaches pretraining at small scale.
 
 ## Agent
+- **G-6 Rounding policy per field:** the gate accepts any rounding to 0-4 decimals. A unit-aware
+  policy (e.g. thickness to 0.1 mm at most) would stop "2 mm" passing for 2.49 mm.
 - **G-5 Reasoning budget:** MedGemma 2 reasons before every tool call (D-015). Compare reasoning
   on/off for pass rate vs latency (T-031 does both); SFT on short traces may give both.
 - **G-1 Planner/critic:** a second pass where the LLM reviews its own report against the

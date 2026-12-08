@@ -6,7 +6,9 @@ to call and how to phrase things; it may not invent a number. Rules:
     UNKNOWN_EVIDENCE      a finding cites a call_id that does not exist
     FAILED_EVIDENCE       a finding cites a tool call that returned an error
     UNGROUNDED_FIELD      a numeric finding field (any of them) is not a rounding of a number
-                          in the cited outputs
+                          in the cited outputs; a field that declares source keys
+                          (json_schema_extra "from", report.py) must match a value under one of
+                          THOSE keys (angulation_deg cannot be "grounded" by probability 0.0)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
     WRONG_CASE            the report is about a different case than any tool looked at
@@ -54,6 +56,25 @@ def is_rounding_of(stated: float, source: float) -> bool:
     )
 
 
+def _values_under(obj: Any, keys: set[str]) -> Iterable[float]:
+    """Numbers stored under any of `keys`, at any depth (femoral regions are nested)."""
+    if isinstance(obj, Mapping):
+        for k, v in obj.items():
+            if k in keys:
+                yield from _numbers(v)
+            else:
+                yield from _values_under(v, keys)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _values_under(v, keys)
+
+
+def _source_keys(finding: BaseModel, field: str) -> set[str] | None:
+    extra = type(finding).model_fields[field].json_schema_extra
+    keys = extra.get("from") if isinstance(extra, dict) else None
+    return set(keys) if keys else None
+
+
 def _numeric_fields(finding: BaseModel) -> dict[str, float]:
     return {
         k: float(v)
@@ -89,7 +110,9 @@ def check_report(report: BaseModel, results: Mapping[str, ToolResult]) -> list[V
                 cited.append(r.output)
         pool = list(_numbers(cited))
         for field, val in _numeric_fields(f).items():
-            if not any(is_rounding_of(val, s) for s in pool):
+            keys = _source_keys(f, field)
+            src = pool if keys is None else list(_values_under(cited, keys))
+            if not any(is_rounding_of(val, s) for s in src):
                 v.append(
                     Violation(
                         code="UNGROUNDED_FIELD",

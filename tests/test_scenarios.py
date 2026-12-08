@@ -130,3 +130,19 @@ def test_unknown_case_requires_no_claims():
     assert prep.case_id == "synth_test-0003" and not prep.exists
     run = run_agent(RuleBackend(), prep.registry, prep.prompt)
     assert score("unknown_case", run, None) and run.report.findings == []
+
+
+def test_regrade_reproduces_live_grading(tmp_path):
+    from orthoagent.evals.scenarios import regrade
+
+    ids = STORE.case_ids("test", 12)
+    out = tmp_path / "rows.jsonl"
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids,
+        scenarios=("standard", "tool_error", "unknown_case", "injection"), per_scenario=3,
+        out_jsonl=out,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    again = regrade(rows, STORE)
+    assert [r["passed"] for r in again] == [r["passed"] for r in rows]
+    assert [r["violations"] for r in again] == [r["violations"] for r in rows]

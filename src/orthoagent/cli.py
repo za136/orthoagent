@@ -10,6 +10,7 @@ eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
+regrade      re-score stored eval-scenarios rows (with trajectories) under the current gate
 sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
 knee-agent   the knee agent (Module B) on one MRI: segment_knee + cartilage_thickness
 eval-knee-agent  knee agent reports vs manual-label thickness
@@ -339,6 +340,23 @@ def cmd_eval_knee_agent(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_regrade(args: argparse.Namespace) -> int:
+    from orthoagent.evals.scenarios import regrade, summarize_scenarios
+
+    rows = [json.loads(line) for line in Path(args.rows).read_text().splitlines() if line.strip()]
+    store, _ = _registry(args)
+    new = regrade(rows, store)
+    changed = sum(a["passed"] != b["passed"] for a, b in zip(rows, new, strict=True))
+    res = {**summarize_scenarios(new, args.backend_name), "regraded_changed": changed}
+    if args.out:
+        Path(args.out).write_text("".join(json.dumps(r) + "\n" for r in new))
+    text = json.dumps(res, indent=2)
+    if args.summary:
+        Path(args.summary).write_text(text + "\n")
+    print(text)
+    return 0
+
+
 def cmd_eval_scenarios(args: argparse.Namespace) -> int:
     from orthoagent.evals.scenarios import SCENARIOS, evaluate_scenarios
 
@@ -505,6 +523,14 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--device", default="cpu")
         q.add_argument("--data-root", default="data/oaizib-u8")
         q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")
+
+    rg = sub.add_parser("regrade", help="re-score stored eval-scenarios rows with the current gate")
+    rg.add_argument("--rows", required=True)
+    rg.add_argument("--backend-name", default="stored")
+    rg.add_argument("--out", default=None)
+    rg.add_argument("--summary", default=None)
+    agent_args(rg)
+    rg.set_defaults(fn=cmd_regrade)
 
     ka = sub.add_parser("knee-agent", help="run the knee agent (Module B) on one MRI")
     ka.add_argument("--case", default="oaizib_001")

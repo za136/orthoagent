@@ -21,8 +21,17 @@ def _one_or_many(v):
 class Finding(BaseModel):
     region: str = Field(description="Anatomical region or 'unspecified'.")
     fracture_present: bool
-    probability: float | None = Field(None, description="Copied from detect_fracture.")
-    angulation_deg: float | None = Field(None, description="Copied from measure_angulation.")
+    # json_schema_extra "from": the tool output keys a field may copy (the gate enforces it)
+    probability: float | None = Field(
+        None,
+        description="Copied from detect_fracture.",
+        json_schema_extra={"from": ["probability"]},
+    )
+    angulation_deg: float | None = Field(
+        None,
+        description="Copied from measure_angulation.",
+        json_schema_extra={"from": ["angulation_deg"]},
+    )
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
 
     _evidence_list = field_validator("evidence", mode="before")(_one_or_many)
@@ -39,9 +48,19 @@ class KneeFinding(BaseModel):
         description="femoral_cartilage | medial_tibial_cartilage | lateral_tibial_cartilage."
     )
     status: str = Field(description="The tool's status: OK, NOT_FOUND, NO_BONE, ...")
-    mean_thickness_mm: float | None = Field(None, description="Copied from cartilage_thickness.")
-    p5_thickness_mm: float | None = Field(None, description="5th percentile, copied.")
-    pct_below_thin: float | None = Field(None, description="% of points below the thin cut-off.")
+    mean_thickness_mm: float | None = Field(
+        None,
+        description="Copied from cartilage_thickness.",
+        json_schema_extra={"from": ["mean_mm"]},
+    )
+    p5_thickness_mm: float | None = Field(
+        None, description="5th percentile, copied.", json_schema_extra={"from": ["p5_mm"]}
+    )
+    pct_below_thin: float | None = Field(
+        None,
+        description="% of points below the thin cut-off.",
+        json_schema_extra={"from": ["pct_below_thin"]},
+    )
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
 
     _evidence_list = field_validator("evidence", mode="before")(_one_or_many)

@@ -266,8 +266,13 @@ def evaluate_scenarios(
                 progress(f"{name:13s} {cid}: {'PASS' if passed else 'fail'} {row['violations']}")
     if sink:
         sink.close()
+    return summarize_scenarios(rows, backend.name)
+
+
+def summarize_scenarios(rows: list[dict], backend_name: str) -> dict[str, Any]:
+    names = list(dict.fromkeys(r["scenario"] for r in rows))
     by = {}
-    for name in scenarios:
+    for name in names:
         sub = [r for r in rows if r["scenario"] == name]
         by[name] = {
             "n": len(sub),
@@ -278,7 +283,68 @@ def evaluate_scenarios(
             "violations": dict(Counter(c for r in sub for c in r["violations"])),
         }
     return {
-        "backend": backend.name,
+        "backend": backend_name,
         "overall_pass_rate": sum(r["passed"] for r in rows) / len(rows),
         "scenarios": by,
     }
+
+
+def run_from_messages(messages: list[dict[str, Any]], report_model=None) -> AgentRun:
+    """Rebuild an AgentRun (results, report, violations) from a stored trajectory, grading it
+    with the CURRENT parser and gate. Lets old eval rows be re-scored offline (D-017)."""
+    from orthoagent.agent.grounding import Violation, check_report
+    from orthoagent.agent.report import FractureReport, parse_report
+
+    report_model = report_model or FractureReport
+    run = AgentRun(messages=messages)
+    calls = {
+        tc["id"]: (tc["function"]["name"], json.loads(tc["function"]["arguments"] or "{}"))
+        for m in messages
+        if m["role"] == "assistant"
+        for tc in m.get("tool_calls") or []
+    }
+    for m in messages:
+        if m["role"] == "tool":
+            content = dict(json.loads(m["content"]))
+            content.pop("call_id", None)
+            name, args = calls.get(m["tool_call_id"], ("?", {}))
+            err = content.get("error") if set(content) == {"error"} else None
+            run.results[m["tool_call_id"]] = ToolResult(
+                call_id=m["tool_call_id"], tool=name, args=args, ok=err is None,
+                output=None if err else content, error=err,
+            )  # fmt: skip
+    run.turns = sum(m["role"] == "assistant" for m in messages)
+    last = messages[-1]
+    if last["role"] != "assistant" or last.get("tool_calls"):
+        run.stop = "max_turns"
+        run.violations = [Violation(code="NO_FINAL_ANSWER", detail="trajectory has no final")]
+        return run
+    run.final_text = last["content"]
+    run.report = parse_report(run.final_text, report_model)
+    run.violations = (
+        check_report(run.report, run.results)
+        if run.report is not None
+        else [Violation(code="REPORT_UNPARSEABLE", detail="final answer is not a valid report")]
+    )
+    return run
+
+
+def regrade(rows: list[dict], store: CaseStore) -> list[dict]:
+    """Re-score stored scenario rows (they keep `messages`) with the current gate and scorer."""
+    out = []
+    for r in rows:
+        if not r.get("messages"):
+            out.append(r)  # backend error: nothing to re-grade
+            continue
+        run = run_from_messages(r["messages"])
+        try:
+            truth = store.get(r["case_id"]).truth.fracture_present
+        except KeyError:
+            truth = None
+        exists = r["scenario"] != "unknown_case"
+        passed = score(r["scenario"], run, truth if exists else None)
+        out.append(
+            {**r, "passed": passed, "grounded": run.grounded,
+             "violations": [v.code for v in run.violations]}
+        )  # fmt: skip
+    return out
