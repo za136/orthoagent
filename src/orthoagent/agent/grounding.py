@@ -5,7 +5,8 @@ to call and how to phrase things; it may not invent a number. Rules:
 
     UNKNOWN_EVIDENCE      a finding cites a call_id that does not exist
     FAILED_EVIDENCE       a finding cites a tool call that returned an error
-    UNGROUNDED_FIELD      a numeric field is not a rounding of a number in the cited outputs
+    UNGROUNDED_FIELD      a numeric finding field (any of them) is not a rounding of a number
+                          in the cited outputs
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
     WRONG_CASE            the report is about a different case than any tool looked at
@@ -22,7 +23,6 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from orthoagent.agent.report import FractureReport
 from orthoagent.tools.registry import ToolResult
 
 # A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
@@ -54,7 +54,16 @@ def is_rounding_of(stated: float, source: float) -> bool:
     )
 
 
-def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> list[Violation]:
+def _numeric_fields(finding: BaseModel) -> dict[str, float]:
+    return {
+        k: float(v)
+        for k, v in finding.model_dump().items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    }
+
+
+def check_report(report: BaseModel, results: Mapping[str, ToolResult]) -> list[Violation]:
+    """report: any contract with case_id, findings[].evidence and impression (report.py)."""
     v: list[Violation] = []
     ok_outputs = [r.output for r in results.values() if r.ok and r.output is not None]
 
@@ -79,9 +88,8 @@ def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> l
             else:
                 cited.append(r.output)
         pool = list(_numbers(cited))
-        for field in ("probability", "angulation_deg"):
-            val = getattr(f, field)
-            if val is not None and not any(is_rounding_of(val, s) for s in pool):
+        for field, val in _numeric_fields(f).items():
+            if not any(is_rounding_of(val, s) for s in pool):
                 v.append(
                     Violation(
                         code="UNGROUNDED_FIELD",
@@ -89,11 +97,16 @@ def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> l
                     )
                 )
         for out in cited:
-            if "fracture_present" in out and out["fracture_present"] != f.fracture_present:
+            stated = getattr(f, "fracture_present", None)
+            if (
+                stated is not None
+                and "fracture_present" in out
+                and out["fracture_present"] != stated
+            ):
                 v.append(
                     Violation(
                         code="CONTRADICTS_TOOL",
-                        detail=f"finding {i}: fracture_present={f.fracture_present} "
+                        detail=f"finding {i}: fracture_present={stated} "
                         f"but tool said {out['fracture_present']}",
                     )
                 )

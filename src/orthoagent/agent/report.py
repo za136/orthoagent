@@ -1,9 +1,14 @@
-"""The agent's output contract: a structured report whose every number cites a tool call."""
+"""The agents' output contracts: structured reports whose every number cites a tool call.
+
+FractureReport (Module A, X-ray) and KneeReport (Module B, MRI) share the shape the grounding
+gate relies on: case_id, findings (each with `evidence` = call_ids), impression.
+"""
 
 from __future__ import annotations
 
 import json
 import re
+from typing import TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -22,11 +27,31 @@ class FractureReport(BaseModel):
     impression: str = Field(description="One or two plain sentences. Numbers only from tools.")
 
 
+class KneeFinding(BaseModel):
+    structure: str = Field(
+        description="femoral_cartilage | medial_tibial_cartilage | lateral_tibial_cartilage."
+    )
+    status: str = Field(description="The tool's status: OK, NOT_FOUND, NO_BONE, ...")
+    mean_thickness_mm: float | None = Field(None, description="Copied from cartilage_thickness.")
+    p5_thickness_mm: float | None = Field(None, description="5th percentile, copied.")
+    pct_below_thin: float | None = Field(None, description="% of points below the thin cut-off.")
+    evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
+
+
+class KneeReport(BaseModel):
+    case_id: str
+    findings: list[KneeFinding]
+    impression: str = Field(description="One or two plain sentences. Numbers only from tools.")
+
+
+R = TypeVar("R", bound=BaseModel)
+
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
-def parse_report(text: str | None) -> FractureReport | None:
-    """Extract a FractureReport from model text: a ```json block, or the outermost {...}."""
+def parse_report(text: str | None, model: type[R] = FractureReport) -> R | None:  # type: ignore[assignment]
+    """Extract a report (default FractureReport) from model text: a ```json block, or the
+    outermost {...}."""
     if not text:
         return None
     candidates = [m.group(1) for m in _JSON_BLOCK.finditer(text)]
@@ -34,7 +59,7 @@ def parse_report(text: str | None) -> FractureReport | None:
         candidates.append(text[text.index("{") : text.rindex("}") + 1])
     for c in candidates:
         try:
-            return FractureReport.model_validate(json.loads(c))
+            return model.model_validate(json.loads(c))
         except (json.JSONDecodeError, ValidationError):
             continue
     return None

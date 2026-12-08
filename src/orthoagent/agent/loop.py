@@ -13,6 +13,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import BaseModel
+
 from orthoagent.agent.backends import LLMBackend
 from orthoagent.agent.grounding import Violation, check_report
 from orthoagent.agent.report import FractureReport, parse_report
@@ -30,12 +32,25 @@ Rules:
 """
 
 
+KNEE_SYSTEM_PROMPT = """You are a musculoskeletal MRI assistant agent for the knee.
+You cannot see images. You learn about a case ONLY by calling tools.
+Rules:
+1. Call segment_knee first, then cartilage_thickness for femoral_cartilage,
+   medial_tibial_cartilage and lateral_tibial_cartilage.
+2. Every number you state must be copied exactly from a tool result. Never estimate.
+3. Finish with ONLY a JSON object (no other text) with keys:
+   case_id, findings (list of {structure, status, mean_thickness_mm, p5_thickness_mm,
+   pct_below_thin, evidence}), impression. evidence = the call_id values of the tool results
+   you used (every tool result contains its call_id).
+"""
+
+
 @dataclass
 class AgentRun:
     messages: list[dict[str, Any]]
     results: dict[str, ToolResult] = field(default_factory=dict)
     final_text: str | None = None
-    report: FractureReport | None = None
+    report: BaseModel | None = None
     violations: list[Violation] = field(default_factory=list)
     turns: int = 0
     stop: str = "final"  # final | max_turns
@@ -52,6 +67,7 @@ def run_agent(
     *,
     system_prompt: str = SYSTEM_PROMPT,
     max_turns: int = 8,
+    report_model: type[BaseModel] = FractureReport,
 ) -> AgentRun:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
@@ -64,7 +80,7 @@ def run_agent(
         turn = backend.chat(messages, tools)
         if not turn.tool_calls:
             run.final_text = turn.content
-            run.report = parse_report(turn.content)
+            run.report = parse_report(turn.content, report_model)
             messages.append({"role": "assistant", "content": turn.content})
             if run.report is None:
                 run.violations = [

@@ -2,6 +2,7 @@
 
     ModelFracturePredictor     classifier run -> softmax probability (no box)       T-021
     DetectorFracturePredictor  CenterNet run  -> top peak score + its box           T-023
+    ModelKneeSegmenter         3D U-Net run -> label volume for the knee tools        T-045
     EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
                                box from the detector when the fused score says "fracture" T-025
 
@@ -14,6 +15,8 @@ Thresholds are operating points chosen on VAL (`orthoagent eval-model` prints th
 from __future__ import annotations
 
 from pathlib import Path
+
+import numpy as np
 
 from orthoagent.tools.xray_tools import Case
 
@@ -122,3 +125,40 @@ class EnsemblePredictor:
             "probability": prob,
             "box_xyxy": box if present else None,
         }
+
+
+class ModelKneeSegmenter:
+    """Our 3D U-Net run (T-041) as the knee tools' segmenter: sliding-window labels per volume.
+
+    Same input normalisation as training (uint8 cache / 255). On CPU a whole knee takes minutes;
+    use device="cuda" for evals.
+    """
+
+    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu", overlap: float = 0.5):
+        from orthoagent.models.unet3d import UNet3D
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "segmentation3d":
+            raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not segmentation3d")
+        m = self.cfg.model
+        self.n_classes = 6
+        self.model = UNet3D(n_classes=self.n_classes, base=m.base_channels).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.device, self.overlap, self._torch = device, overlap, torch
+
+    def segment(self, case) -> np.ndarray:
+        from orthoagent.models.unet3d import sliding_window
+
+        torch = self._torch
+        x = torch.from_numpy(np.asarray(case.image, np.float32) / 255.0)[None].to(self.device)
+        ac = torch.autocast("cuda", dtype=torch.float16) if self.device.startswith("cuda") else None
+        with torch.no_grad():
+            probs = sliding_window(
+                self.model,
+                x,
+                tuple(self.cfg.data.patch_size),
+                n_classes=self.n_classes,
+                overlap=self.overlap,
+                autocast=ac,
+            )
+        return probs.argmax(0).to(torch.uint8).cpu().numpy()

@@ -11,6 +11,8 @@ bench        images/s of a config under a grid of precision/workers/layout/compi
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
 sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
+knee-agent   the knee agent (Module B) on one MRI: segment_knee + cartilage_thickness
+eval-knee-agent  knee agent reports vs manual-label thickness
 eval-knee    score a knee 3D run: per-structure Dice + cartilage thickness error vs manual labels
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
@@ -256,6 +258,61 @@ def cmd_agent(args: argparse.Namespace) -> int:
     return 0 if run.grounded else 1
 
 
+def _knee(args: argparse.Namespace):
+    """(store, registry, backend) for Module B. --segmenter: a 3D U-Net run, else manual labels."""
+    from orthoagent.agent.backends import KneeRuleBackend, OpenAICompatBackend
+    from orthoagent.data.oaizib import ensure_cache
+    from orthoagent.tools.knee_tools import (
+        KneeCaseStore,
+        OracleKneeSegmenter,
+        build_knee_registry,
+    )
+
+    store = KneeCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
+    if args.segmenter:
+        from orthoagent.tools.predictors import ModelKneeSegmenter
+
+        seg = ModelKneeSegmenter(args.segmenter, device=args.device)
+    else:
+        seg = OracleKneeSegmenter()
+    backend = (
+        KneeRuleBackend()
+        if args.backend == "rule"
+        else OpenAICompatBackend(args.base_url, args.model)
+    )
+    return store, build_knee_registry(store, seg), backend
+
+
+def cmd_knee_agent(args: argparse.Namespace) -> int:
+    from orthoagent.agent.loop import KNEE_SYSTEM_PROMPT, run_agent
+    from orthoagent.agent.report import KneeReport
+
+    _, reg, backend = _knee(args)
+    run = run_agent(
+        backend,
+        reg,
+        f"Measure the cartilage thickness in knee MRI {args.case}.",
+        system_prompt=KNEE_SYSTEM_PROMPT,
+        report_model=KneeReport,
+    )
+    for r in run.results.values():
+        print(f"tool {r.call_id} {r.tool}({r.args}) -> {json.dumps(r.for_llm())}")
+    print(run.final_text)
+    print(
+        "GROUNDED" if run.grounded else f"NOT GROUNDED: {[v.model_dump() for v in run.violations]}"
+    )
+    return 0 if run.grounded else 1
+
+
+def cmd_eval_knee_agent(args: argparse.Namespace) -> int:
+    from orthoagent.evals.knee_eval import evaluate_knee_agent
+
+    store, reg, backend = _knee(args)
+    res = evaluate_knee_agent(backend, reg, store, n=args.n, split=args.split, out_jsonl=args.out)
+    print(json.dumps(res, indent=2))
+    return 0
+
+
 def cmd_eval_scenarios(args: argparse.Namespace) -> int:
     from orthoagent.evals.scenarios import SCENARIOS, evaluate_scenarios
 
@@ -406,6 +463,29 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--case", default="synth-test-0001")
     agent_args(a)
     a.set_defaults(fn=cmd_agent)
+
+    def knee_args(q: argparse.ArgumentParser) -> None:
+        q.add_argument("--backend", choices=["rule", "openai"], default="rule")
+        q.add_argument("--base-url", default="http://localhost:11434/v1")
+        q.add_argument("--model", default="medgemma2-e4b")
+        q.add_argument(
+            "--segmenter", default=None, help="3D U-Net run dir (default: manual labels)"
+        )
+        q.add_argument("--device", default="cpu")
+        q.add_argument("--data-root", default="data/oaizib-u8")
+        q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")
+
+    ka = sub.add_parser("knee-agent", help="run the knee agent (Module B) on one MRI")
+    ka.add_argument("--case", default="oaizib_001")
+    knee_args(ka)
+    ka.set_defaults(fn=cmd_knee_agent)
+
+    ke = sub.add_parser("eval-knee-agent", help="score the knee agent vs manual-label thickness")
+    ke.add_argument("--n", type=int, default=10, help="cases (0 = the whole split)")
+    ke.add_argument("--split", default="test")
+    ke.add_argument("--out", default=None)
+    knee_args(ke)
+    ke.set_defaults(fn=cmd_eval_knee_agent)
 
     sd = sub.add_parser("sft-data", help="T-033 teacher trajectories for fine-tuning")
     sd.add_argument("--n", type=int, default=4000)

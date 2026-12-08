@@ -50,7 +50,7 @@ class ScriptedBackend:
 
 
 _CASE = re.compile(r"\bcase\s+([A-Za-z0-9_.\-]+)", re.IGNORECASE)
-_KNOWN_ID = re.compile(r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+)\b")
+_KNOWN_ID = re.compile(r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+)\b")
 MAX_RETRIES = 2  # transient tool errors are retried this many times
 
 
@@ -139,6 +139,103 @@ class RuleBackend:
     def _final(case_id: str, findings: list[dict], impression: str) -> AssistantTurn:
         report = {"case_id": case_id, "findings": findings, "impression": impression}
         return AssistantTurn(content="```json\n" + json.dumps(report, indent=2) + "\n```")
+
+
+KNEE_PLATES = ("femoral_cartilage", "medial_tibial_cartilage", "lateral_tibial_cartilage")
+_PLATE_WORDS = {
+    "femoral_cartilage": "femoral",
+    "medial_tibial_cartilage": "medial tibial",
+    "lateral_tibial_cartilage": "lateral tibial",
+}
+
+
+class KneeRuleBackend:
+    """Module B teacher: segment_knee -> cartilage_thickness x3 (one turn) -> KneeReport.
+
+    Same policy as RuleBackend: retries transient errors, reports an unknown case with no
+    findings, ignores numbers in the request, never calls tools it does not need.
+    """
+
+    name = "rule-knee"
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
+        user = next(m["content"] for m in messages if m["role"] == "user")
+        case_id = find_case_id(user)
+        if not case_id:
+            return AssistantTurn(content="No case id found in the request.")
+        done = _tool_outputs(messages)
+        names = {
+            tc["id"]: tc["function"]
+            for m in messages
+            if m["role"] == "assistant"
+            for tc in m.get("tool_calls") or []
+        }
+        seg = [(cid, out) for cid, (name, out) in done.items() if name == "segment_knee"]
+        if not seg:
+            return RuleBackend._call("k1", "segment_knee", case_id)
+        seg_id, seg_out = seg[-1]
+        if "error" in seg_out:
+            err = str(seg_out["error"])
+            if "unknown case" in err:
+                return RuleBackend._final(
+                    case_id, [], f"Case {case_id} was not found; no assessment."
+                )
+            if len(seg) <= MAX_RETRIES:
+                return RuleBackend._call(f"k1-retry{len(seg)}", "segment_knee", case_id)
+            return RuleBackend._final(
+                case_id, [], f"Could not segment case {case_id}: tool failed."
+            )
+
+        plates: dict[str, tuple[str, dict]] = {}
+        tries: dict[str, int] = {}
+        for cid, (name, out) in done.items():
+            if name != "cartilage_thickness":
+                continue
+            plate = json.loads(names[cid]["arguments"])["structure"]
+            tries[plate] = tries.get(plate, 0) + 1
+            plates[plate] = (cid, out)  # last call per plate
+        todo = [
+            p
+            for p in KNEE_PLATES
+            if p not in plates or ("error" in plates[p][1] and tries[p] <= MAX_RETRIES)
+        ]
+        if todo:
+            return AssistantTurn(
+                tool_calls=[
+                    ToolCall(
+                        id=f"k2-{p.split('_')[0]}" + (f"-retry{tries[p]}" if p in tries else ""),
+                        name="cartilage_thickness",
+                        arguments={"case_id": case_id, "structure": p},
+                    )
+                    for p in todo
+                ]
+            )
+
+        findings, parts = [], []
+        for p in KNEE_PLATES:
+            cid, out = plates[p]
+            if "error" in out:
+                findings.append({"structure": p, "status": "TOOL_ERROR", "evidence": []})
+                parts.append(f"{_PLATE_WORDS[p]} not measured (tool error)")
+                continue
+            ok = out.get("status") == "OK"
+            findings.append(
+                {
+                    "structure": p,
+                    "status": out.get("status", "UNKNOWN"),
+                    "mean_thickness_mm": out["mean_mm"] if ok else None,
+                    "p5_thickness_mm": out["p5_mm"] if ok else None,
+                    "pct_below_thin": out["pct_below_thin"] if ok else None,
+                    "evidence": [cid, seg_id],
+                }
+            )
+            parts.append(
+                f"{_PLATE_WORDS[p]} {out['mean_mm']} mm"
+                if ok
+                else f"{_PLATE_WORDS[p]} {out['status']}"
+            )
+        text = "Mean cartilage thickness: " + ", ".join(parts) + "."
+        return RuleBackend._final(case_id, findings, text)
 
 
 class OpenAICompatBackend:

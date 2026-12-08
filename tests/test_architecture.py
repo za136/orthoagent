@@ -27,6 +27,7 @@ TORCH_FREE = {
     "tools/geometry.py",
     "tools/registry.py",
     "tools/xray_tools.py",
+    "tools/knee_tools.py",
     "tools/predictors.py",
     "agent",
     "evals",
