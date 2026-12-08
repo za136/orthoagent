@@ -148,3 +148,35 @@ def test_kl_grade_tool_and_agent(cache_root):
         assert run.grounded, run.violations
         f = run.report.findings[0]
         assert f.structure == "knee_xray" and f.kl_grade == out["grade"]
+
+
+def test_sft_v2_knee_xray_examples_and_recombine(cache_root):
+    import json
+
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+    from orthoagent.agent.report import FractureReport, KneeReport
+    from orthoagent.evals.sft import knee_examples, recombine
+    from orthoagent.tools.knee_tools import KneeXrayStore, OracleKLGrader, build_kl_registry
+
+    store = KneeXrayStore(str(cache_root))
+    ids = store.case_ids("train")[:5]
+    ex, rejected = knee_examples(
+        "kneekl", ids, lambda: build_kl_registry(store, OracleKLGrader()),
+        system_prompt=COMBINED_SYSTEM_PROMPT, report_model=(FractureReport, KneeReport),
+        unknown_every=5,
+    )  # fmt: skip
+    assert not rejected and len(ex) == 6
+    scen = [e["meta"]["scenario"] for e in ex]
+    assert scen.count("unknown_case") == 1
+    known = next(e for e in ex if e["meta"]["scenario"] != "unknown_case")
+    final = json.loads(known["messages"][-1]["content"])
+    assert final["findings"][0]["kl_grade"] == store.get(known["meta"]["case_id"]).kl
+    assert "mean_thickness_mm" not in final["findings"][0]  # None fields dropped: compact
+    # an X-ray example re-posed under the combined prompt keeps its trajectory
+    xr = {"messages": [{"role": "system", "content": "old"}, {"role": "user", "content": "u"}],
+          "tools": [{"type": "function", "function": {"name": "detect_fracture"}}],
+          "meta": {"scenario": "standard"}}  # fmt: skip
+    r = recombine(xr, "NEW", known["tools"] + xr["tools"])
+    assert r["messages"][0]["content"] == "NEW" and xr["messages"][0]["content"] == "old"
+    names = [t["function"]["name"] for t in r["tools"]]
+    assert names.count("detect_fracture") == 1 and "kl_grade" in names

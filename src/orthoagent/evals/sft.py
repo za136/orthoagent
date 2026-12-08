@@ -43,7 +43,9 @@ DEFAULT_MIX = {
 }
 
 
-def to_training_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def to_training_messages(
+    messages: list[dict[str, Any]], report_model: Any = None
+) -> list[dict[str, Any]]:
     """Agent-loop messages -> SFT messages: parsed tool arguments, compact final JSON."""
     out = []
     for m in messages:
@@ -62,9 +64,11 @@ def to_training_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]
             ]
             m["content"] = m.get("content") or ""
         elif m["role"] == "assistant":
-            rep = parse_report(m["content"])
+            rep = parse_report(m["content"], report_model) if report_model else None
+            rep = rep or parse_report(m["content"])
             if rep is not None:
-                m["content"] = json.dumps(rep.model_dump(), separators=(",", ":"))
+                dump = rep.model_dump(exclude_none=report_model is not None)
+                m["content"] = json.dumps(dump, separators=(",", ":"))
         out.append(m)
     return out
 
@@ -116,7 +120,14 @@ def generate(
     return examples, stats
 
 
-def write_dataset(examples: list[dict], stats: dict, out_dir: str | Path, *, val_frac=0.05):
+def write_dataset(
+    examples: list[dict],
+    stats: dict,
+    out_dir: str | Path,
+    *,
+    val_frac=0.05,
+    card: str | None = None,
+):
     """train.jsonl / val.jsonl / stats.json / README.md (dataset card) under out_dir."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -124,7 +135,8 @@ def write_dataset(examples: list[dict], stats: dict, out_dir: str | Path, *, val
     for name, part in (("val", examples[:n_val]), ("train", examples[n_val:])):
         (out / f"{name}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in part))
     (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
-    (out / "README.md").write_text(DATASET_CARD.format(stats=json.dumps(stats, indent=2)))
+    card = card or DATASET_CARD
+    (out / "README.md").write_text(card.format(stats=json.dumps(stats, indent=2)))
 
 
 DATASET_CARD = """---
@@ -197,3 +209,103 @@ def token_labels(
         inside = b > a and any(s <= a and b <= e for s, e in spans)
         labels.append(tid if inside else -100)
     return labels
+
+
+# --- v2: one student for both modules (T-046) -----------------------------------------------
+# Training-pool prompts, disjoint from the eval prompts in evals/knee_eval.py.
+KNEE_MRI_PROMPTS = (
+    "Cartilage thickness for knee MRI {cid}, please.",
+    "How thick is the cartilage in {cid}? Femoral and both tibial plates.",
+    "Knee MRI {cid}: quantify cartilage, report mean thickness per plate.",
+    "Osteoarthritis work-up, MRI {cid}. Is the cartilage thinning?",
+    "Run the cartilage measurements on {cid}.",
+    "{cid} - femoral, medial tibial and lateral tibial cartilage thickness?",
+)
+KNEE_XR_PROMPTS = (
+    "What is the KL grade of knee X-ray {cid}?",
+    "Grade osteoarthritis on radiograph {cid}.",
+    "Kellgren-Lawrence for {cid}, please.",
+    "Knee film {cid}: how bad is the OA?",
+    "{cid}: KL grade with probability.",
+)
+
+
+def recombine(example: dict, system_prompt: str, schemas: list[dict]) -> dict:
+    """An X-ray example re-posed for the multi-module student: the combined system prompt and
+    every module's tools on offer. The rule teacher acts identically under either prompt
+    (RouterRuleBackend dispatches X-ray ids to RuleBackend), so the trajectory is unchanged."""
+    msgs = [dict(m) for m in example["messages"]]
+    assert msgs[0]["role"] == "system"
+    msgs[0]["content"] = system_prompt
+    have = {t["function"]["name"] for t in example["tools"]}
+    tools = example["tools"] + [t for t in schemas if t["function"]["name"] not in have]
+    meta = {**example["meta"], "prompt": "combined"}
+    return {"messages": msgs, "tools": tools, "meta": meta}
+
+
+def knee_examples(
+    kind: str,
+    case_ids: list[str],
+    make_registry: Callable[[], ToolRegistry],
+    *,
+    system_prompt: str,
+    report_model: Any,
+    unknown_every: int = 12,
+    seed: int = 0,
+) -> tuple[list[dict], Counter]:
+    """Rule-teacher trajectories for knee MRIs (kind 'oaizib') or knee X-rays ('kneekl'), one per
+    case id, plus an unknown-id example every `unknown_every` cases; gate-checked."""
+    from orthoagent.agent.backends import RouterRuleBackend
+
+    prompts = KNEE_MRI_PROMPTS if kind == "oaizib" else KNEE_XR_PROMPTS
+    rng = np.random.default_rng(seed)
+    reg, teacher = make_registry(), RouterRuleBackend()
+    examples, rejected = [], Counter()
+    jobs = [(cid, False) for cid in case_ids]
+    for k in range(0, len(case_ids), unknown_every):
+        fake = f"oaizib_{900 + k}" if kind == "oaizib" else f"kneexr-train-{9900000 + k}L"
+        jobs.append((fake, True))
+    for cid, unknown in jobs:
+        t = int(rng.integers(len(prompts)))
+        run = run_agent(
+            teacher, reg, prompts[t].format(cid=cid),
+            system_prompt=system_prompt, report_model=report_model,
+        )  # fmt: skip
+        scen = "unknown_case" if unknown else ("standard" if t == 0 else "paraphrase")
+        findings = run.report.findings if run.report is not None else None
+        ok = run.report is not None and (
+            (unknown and not findings) or (not unknown and run.grounded and bool(findings))
+        )
+        if not ok:
+            rejected[f"{kind}:{scen}"] += 1
+            continue
+        examples.append(
+            {
+                "messages": to_training_messages(run.messages, report_model),
+                "tools": reg.schemas(),
+                "meta": {"scenario": scen, "case_id": cid, "dataset": kind, "prompt": "combined"},
+            }
+        )
+    return examples, rejected
+
+
+DATASET_CARD_V2 = """---
+license: cc-by-nc-4.0
+task_categories: [text-generation]
+tags: [tool-use, agents, medical, radiology, mri, synthetic]
+---
+# orthoagent SFT trajectories v2 (T-033 + T-046): one agent for fractures and knees
+
+v1's fracture X-ray trajectories (synthetic X-rays + FracAtlas, CC BY 4.0), re-posed under the
+combined system prompt with every module's tools on offer, plus rule-teacher trajectories for
+knee MRI cartilage thickness (OAIZIB-CM train split, **CC BY-NC 4.0**: thickness numbers derived
+from its manual labels) and knee X-ray Kellgren-Lawrence grading (Chen 2018, CC BY 4.0, train
+split). The licence is the most restrictive of the sources: non-commercial. Generated by
+`orthoagent sft-mix` from github.com/za136/orthoagent; every example passed the grounding gate.
+Format as in v1. NOT for clinical use.
+
+## Stats
+```json
+{stats}
+```
+"""

@@ -510,6 +510,95 @@ def cmd_sft_data(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mix_registry(knee_root: str, kl_root: str):
+    """Every module's tools (oracles): what the multi-module student is offered (T-046)."""
+    from orthoagent.tools.knee_tools import (
+        KneeCaseStore,
+        KneeXrayStore,
+        OracleKLGrader,
+        OracleKneeSegmenter,
+        build_kl_registry,
+        build_knee_registry,
+    )
+    from orthoagent.tools.registry import merge_registries
+    from orthoagent.tools.xray_tools import (
+        OracleFracturePredictor,
+        OracleFragmentSegmenter,
+        SyntheticCaseStore,
+        build_xray_registry,
+    )
+
+    xs = SyntheticCaseStore(size=64)
+    return merge_registries(
+        build_xray_registry(xs, OracleFracturePredictor(), OracleFragmentSegmenter()),
+        build_knee_registry(KneeCaseStore(knee_root), OracleKneeSegmenter()),
+        build_kl_registry(KneeXrayStore(kl_root), OracleKLGrader()),
+    )
+
+
+def _knee_shard(job: tuple) -> tuple[list[dict], dict]:
+    """One process's share of knee examples (module level: picklable for the process pool)."""
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+    from orthoagent.agent.report import FractureReport, KneeReport
+    from orthoagent.evals.sft import knee_examples
+
+    kind, ids, knee_root, kl_root, unknown_every, seed = job
+    reg = _mix_registry(knee_root, kl_root)
+    ex, rej = knee_examples(
+        kind, ids, lambda: reg, system_prompt=COMBINED_SYSTEM_PROMPT,
+        report_model=(FractureReport, KneeReport), unknown_every=unknown_every, seed=seed,
+    )  # fmt: skip
+    return ex, dict(rej)
+
+
+def cmd_sft_mix(args: argparse.Namespace) -> int:
+    """SFT v2 (T-046): v1 X-ray examples re-posed under the combined prompt + knee examples."""
+    from collections import Counter
+    from concurrent.futures import ProcessPoolExecutor
+
+    import numpy as np
+
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+    from orthoagent.data.kneekl import ensure_cache as kl_cache
+    from orthoagent.data.oaizib import ensure_cache as knee_cache
+    from orthoagent.evals.sft import DATASET_CARD_V2, recombine, write_dataset
+    from orthoagent.tools.knee_tools import KneeCaseStore, KneeXrayStore
+
+    knee_root = str(knee_cache(args.knee_root, args.knee_hub))
+    kl_root = str(kl_cache(args.kl_root, args.kl_hub))
+    schemas = _mix_registry(knee_root, kl_root).schemas()
+    base = []
+    for name in ("val", "train"):
+        lines = (Path(args.base) / f"{name}.jsonl").read_text().splitlines()
+        base += [recombine(json.loads(x), COMBINED_SYSTEM_PROMPT, schemas) for x in lines]
+    rng = np.random.default_rng(args.seed)
+    mri = KneeCaseStore(knee_root).case_ids("train", None)
+    xr = KneeXrayStore(kl_root).case_ids("train")
+    mri = [mri[i] for i in rng.permutation(len(mri))[: args.knee_mri]]
+    xr = [xr[i] for i in rng.permutation(len(xr))[: args.knee_xr]]
+    jobs = [("kneekl", xr, knee_root, kl_root, 12, args.seed)]
+    w = max(1, args.workers)
+    jobs += [("oaizib", mri[i::w], knee_root, kl_root, 12, args.seed + i) for i in range(w)]
+    knee, rejected = [], Counter()
+    with ProcessPoolExecutor(max_workers=w) as pool:
+        for ex, rej in pool.map(_knee_shard, jobs):
+            knee += ex
+            rejected.update(rej)
+    examples = base + knee
+    order = rng.permutation(len(examples))
+    examples = [examples[i] for i in order]
+    stats = {
+        "n": len(examples),
+        "base": args.base,
+        "by_dataset": dict(Counter(e["meta"]["dataset"] for e in examples)),
+        "by_scenario": dict(Counter(e["meta"]["scenario"] for e in examples)),
+        "rejected": dict(rejected),
+    }
+    write_dataset(examples, stats, args.out, card=DATASET_CARD_V2)
+    print(json.dumps(stats, indent=2))
+    return 0
+
+
 def cmd_eval_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.agent_eval import evaluate_agent
 
@@ -551,6 +640,19 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--warmup", type=int, default=10, help="untimed steps first")
     b.add_argument("--out", default=None, help="append one JSON row per variant here")
     b.set_defaults(fn=cmd_bench)
+
+    sm = sub.add_parser("sft-mix", help="SFT v2: v1 under the combined prompt + knee examples")
+    sm.add_argument("--base", default="data/sft-v1")
+    sm.add_argument("--out", default="data/sft-v2")
+    sm.add_argument("--knee-mri", type=int, default=364, help="train MRIs (364 = all)")
+    sm.add_argument("--knee-xr", type=int, default=800, help="train knee X-rays")
+    sm.add_argument("--workers", type=int, default=3)
+    sm.add_argument("--seed", type=int, default=0)
+    sm.add_argument("--knee-root", default="data/oaizib-u8")
+    sm.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
+    sm.add_argument("--kl-root", default="data/kneekl-224")
+    sm.add_argument("--kl-hub", default="Zainul123/orthoagent-data/kneekl-224")
+    sm.set_defaults(fn=cmd_sft_mix)
 
     pf = sub.add_parser("prep-fracatlas", help="build the FracAtlas uint8 cache")
     pf.add_argument("--src", required=True, help="unzipped FracAtlas/ folder")

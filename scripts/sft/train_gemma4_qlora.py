@@ -63,7 +63,7 @@ def main() -> None:
     ap.add_argument("--max-steps", type=int, default=450)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--r", type=int, default=16)
-    ap.add_argument("--max-seq", type=int, default=1536)
+    ap.add_argument("--max-seq", type=int, default=2304)  # v2 knee MRI examples reach ~2100
     ap.add_argument("--bs", type=int, default=2)
     ap.add_argument("--accum", type=int, default=4)
     ap.add_argument("--save-steps", type=int, default=50)
