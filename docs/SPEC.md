@@ -48,7 +48,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | 🔄 running on Colab L4 |
 | T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ✅ 7 scenarios |
 | T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ✅ 4000 (private `Zainul123/orthoagent-sft/v1`) |
-| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | ⬜ |
+| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | 🟡 scripts/sft/train_gemma4_qlora.py, scripts/colab/sft_e2e.sh; student Gemma 4 E4B (D-019) |
 | T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | ⬜ |
 
 ## Phase 2: Module B, knee bone + cartilage

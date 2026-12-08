@@ -36,3 +36,22 @@ def test_generate_and_write(tmp_path):
     lines = (tmp_path / "train.jsonl").read_text().splitlines()
     assert len(lines) + len((tmp_path / "val.jsonl").read_text().splitlines()) == 60
     assert "T-033" in (tmp_path / "README.md").read_text()
+
+
+def test_train_spans_mask_tool_outputs():
+    from orthoagent.evals.sft import token_labels, train_spans
+
+    text = (
+        "<|turn>system\nS<turn|>\n<|turn>user\nAssess x.<turn|>\n<|turn>model\n"
+        "<|tool_call>call:f{a}<tool_call|><|tool_response>response:f{SECRET}<tool_response|>"
+        "FINAL<turn|>\n"
+    )
+    spans = train_spans(text)
+    trained = "".join(text[a:b] for a, b in spans)
+    assert trained == "<|tool_call>call:f{a}<tool_call|><|tool_response>FINAL<turn|>"
+    assert "SECRET" not in trained and "Assess" not in trained
+    # token level: a 'tokenizer' with one token per character
+    ids = [ord(c) for c in text]
+    offs = [(i, i + 1) for i in range(len(text))]
+    lab = token_labels(ids, offs, spans)
+    assert "".join(chr(t) for t in lab if t != -100) == trained

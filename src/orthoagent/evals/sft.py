@@ -148,3 +148,52 @@ Format: one conversation per line, OpenAI chat messages with `tool_calls`
 {stats}
 ```
 """
+
+
+# --- label masking for chat-template text (T-034) -------------------------------------------
+# Gemma 4 renders tool RESULTS inside the model's turn:
+#   <|turn>model\n<|tool_call>call:f{...}<tool_call|><|tool_response>response:f{...}<tool_response|>
+#   ...final answer<turn|>
+# so "train on the model turn" would teach the model to predict tool outputs, i.e. to invent
+# them. We train on the model's own text and mask tool-output content.
+GEMMA4_MARKERS = {
+    "model_start": "<|turn>model\n",
+    "turn_end": "<turn|>",
+    "tool_resp_start": "<|tool_response>",
+    "tool_resp_end": "<tool_response|>",
+}
+
+
+def train_spans(text: str, m: dict[str, str] = GEMMA4_MARKERS) -> list[tuple[int, int]]:
+    """Character spans [start, end) the student is trained on: model turns up to and including
+    their end marker, minus tool-response content. The opening <|tool_response> marker stays
+    trained (the model hands over to the runtime with it); everything after it up to and
+    including <tool_response|> is masked."""
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    while (s := text.find(m["model_start"], pos)) != -1:
+        start = s + len(m["model_start"])
+        e = text.find(m["turn_end"], start)
+        end = len(text) if e == -1 else e + len(m["turn_end"])
+        cur = start
+        while (r := text.find(m["tool_resp_start"], cur, end)) != -1:
+            keep_to = r + len(m["tool_resp_start"])
+            spans.append((cur, keep_to))
+            close = text.find(m["tool_resp_end"], keep_to, end)
+            cur = end if close == -1 else close + len(m["tool_resp_end"])
+        if cur < end:
+            spans.append((cur, end))
+        pos = end
+    return [(a, b) for a, b in spans if b > a]
+
+
+def token_labels(
+    input_ids: list[int], offsets: list[tuple[int, int]], spans: list[tuple[int, int]]
+) -> list[int]:
+    """-100 (ignored by the loss) for tokens outside the training spans. A token is trained when
+    it lies entirely inside one span (offsets from a fast tokenizer's return_offsets_mapping)."""
+    labels = []
+    for tid, (a, b) in zip(input_ids, offsets, strict=True):
+        inside = b > a and any(s <= a and b <= e for s, e in spans)
+        labels.append(tid if inside else -100)
+    return labels

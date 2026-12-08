@@ -178,3 +178,25 @@ accuracy, MAE in grades and AUROC for KL>=2. `auto_test` is the SAME 811 test pa
 automatic crops: report it only as a crop-robustness check, never as independent test data. Plain cross-entropy first; ordinal losses come later, only if
 QWK says they're worth it. Cache `data/kneekl-224`, mirrored at `Zainul123/orthoagent-data/kneekl-224`.
 **Revisit if** we get OAI access directly (larger, multi-visit, needs a patient-level split).
+
+## D-019: fine-tune Gemma 4 E4B-it (not MedGemma 2) as the student; mask tool outputs
+
+**Context.** T-034 calls for QLoRA on the E4B agent model. MedGemma 2 E4B's safetensors are gated
+behind Google's HAI-DEF terms, which only the account owner can accept. Third-party re-uploads
+would get around that gate, so we don't use them. The base MedGemma 2 (GGUF) leaves a measurable
+gap to the rule teacher on synthetic scenarios (2026-12-08: injection 17/20, tool_error 8/10 vs
+the teacher's 100%), so D-005's "fine-tune only if the base underperforms" condition is met.
+
+**Decision.** The student is `unsloth/gemma-4-E4B-it`: Apache-2.0, ungated, the same E4B size
+and Gemma chat/tool template family. Recipe: Unsloth QLoRA (4-bit, r=16, language layers only),
+trained on SFT v1 (T-033). Labels cover only the model's own text: tool calls, the
+`<|tool_response>` hand-over token and the final report. Gemma renders tool RESULTS inside the
+model turn, so plain "train on responses" would teach the student to predict tool outputs, which
+is exactly the fabrication the grounding gate exists to stop. Those spans are masked
+(`evals/sft.train_spans`, tested on the real tokenizer). Checkpoints go to a private Hub repo
+every 50 steps, so a lost VM resumes. The q4_k_m GGUF is evaluated with the same llm_eval.sh as
+the base models. The comparison is: base Gemma 4 vs SFT Gemma 4 (the effect of our data), with
+MedGemma 2 base as the medical-pretraining reference.
+
+**Revisit** if the owner accepts the HAI-DEF terms: the same script trains MedGemma 2
+(`--model`), with no other changes.
