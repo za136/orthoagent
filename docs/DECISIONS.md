@@ -156,3 +156,13 @@ val. Val AUROC 0.910; test AUROC 0.933, sens 0.78 / spec 0.89 at the val thresho
 (docs/experiments/T-023.md). The box comes from the detector and is reported only when the fused
 score is positive. The rule was first noticed on test, then confirmed on val before adoption.
 **Revisit if** a stacked/learned fusion or a single multi-task model beats it on val.
+
+## D-017: lenient on report format, strict on report content
+**Context.** T-031: base MedGemma 2's first failures cited the RIGHT call id, but as a string
+(`"evidence": "c1"`) instead of a list. Counting that as "unparseable" measures JSON pedantry,
+not grounding.
+**Decision.** The report parser coerces a lone evidence string into a one-item list. Nothing else
+is coerced: a wrong id, an invented or rounded-wrong number, a contradiction, or missing keys stay
+violations. Eval rows store the full message trajectory, so any run can be re-graded offline
+when the gate changes.
+**Revisit if** another format slip shows up often: decide per case, always keeping content strict.

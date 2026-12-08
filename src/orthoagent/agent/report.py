@@ -10,7 +10,12 @@ import json
 import re
 from typing import TypeVar
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+
+def _one_or_many(v):
+    """D-017: a lone call_id string means a one-item list. Format slack, never content slack."""
+    return [v] if isinstance(v, str) else v
 
 
 class Finding(BaseModel):
@@ -19,6 +24,8 @@ class Finding(BaseModel):
     probability: float | None = Field(None, description="Copied from detect_fracture.")
     angulation_deg: float | None = Field(None, description="Copied from measure_angulation.")
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
+
+    _evidence_list = field_validator("evidence", mode="before")(_one_or_many)
 
 
 class FractureReport(BaseModel):
@@ -36,6 +43,8 @@ class KneeFinding(BaseModel):
     p5_thickness_mm: float | None = Field(None, description="5th percentile, copied.")
     pct_below_thin: float | None = Field(None, description="% of points below the thin cut-off.")
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
+
+    _evidence_list = field_validator("evidence", mode="before")(_one_or_many)
 
 
 class KneeReport(BaseModel):

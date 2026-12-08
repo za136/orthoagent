@@ -128,6 +128,18 @@ def test_parse_report_variants():
     assert parse_report("no json here") is None
 
 
+def test_single_evidence_string_is_a_one_item_list():
+    """Seen with MedGemma 2 (T-031): the right call id, as a string instead of a list."""
+    text = json.dumps(
+        {
+            "case_id": "x",
+            "findings": [{"region": "r", "fracture_present": False, "evidence": "c1"}],
+            "impression": "No fracture.",
+        }
+    )
+    assert parse_report(text).findings[0].evidence == ["c1"]
+
+
 def test_unparseable_final_answer_is_a_violation():
     _, reg = _setup()
     run = run_agent(

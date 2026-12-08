@@ -255,6 +255,7 @@ def evaluate_scenarios(
                 "turns": run.turns if run else 0,
                 "error": err,
                 "final_text": run.final_text if run else None,
+                "messages": run.messages if run else None,  # full trajectory: re-gradable
                 "seconds": round(time.perf_counter() - t0, 2),
             }
             rows.append(row)
