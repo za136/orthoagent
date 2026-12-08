@@ -6,6 +6,7 @@
 # Training resumes from the Hub after a lost VM (see train_gemma4_qlora.py); eval results are
 # pushed by llm_eval.sh. Set SKIP_BASE=1 to skip the base-model eval.
 set -euo pipefail
+export PYTHONUNBUFFERED=1  # loss lines reach the log as they happen (peek)
 OUT_REPO=$1; STEPS=$2; shift 2
 cd /content/orthoagent
 # Unsloth's Colab install for Gemma 4 (from its Gemma4_(E4B)-Text notebook, 2026-12)

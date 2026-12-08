@@ -49,6 +49,13 @@ Add anything you discover while working, with one line on why it matters.
   fine-tuning. Teaches pretraining at small scale.
 
 ## Agent
+- **G-7 Error messages that invite guessing (T-031):** the unknown-case tool error names the
+  expected id format ("expected like 'fracatlas-IMG0000019'"), and MedGemma then "corrects" a
+  misspelt id to an existing other image (a wrong-patient report). A/B test an error without the
+  example, or with "do not retry with a different id"; possibly add a `CASE_SWAPPED` gate check
+  (a cited tool output whose case_id differs from the requested one).
+- **G-8 No silent endings:** 13/20 MedGemma unknown-case runs ended with an empty message. Score
+  "explained not-found" separately from "silent" and teach the explicit form (the teacher does).
 - **G-6 Rounding policy per field:** the gate accepts any rounding to 0-4 decimals. A unit-aware
   policy (e.g. thickness to 0.1 mm at most) would stop "2 mm" passing for 2.49 mm.
 - **G-5 Reasoning budget:** MedGemma 2 reasons before every tool call (D-015). Compare reasoning
