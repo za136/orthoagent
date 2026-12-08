@@ -199,3 +199,33 @@ def test_rule_baseline_eval_is_perfect_with_oracles():
     res = evaluate_agent(RuleBackend(), reg, store, n=30)
     assert res["grounded_rate"] == 1.0 and res["detection_accuracy"] == 1.0
     assert res["angulation_coverage"] == 1.0 and res["angulation_mae_deg"] < 1.0
+
+
+def test_report_on_another_case_than_asked_is_caught():
+    """Seen in T-031 (MedGemma, FracAtlas): asked about a misspelt id, the model 'corrected' it
+    to an existing other image and reported on that. Tool outputs and report agree, so only a
+    check against the REQUESTED case catches it (CASE_MISMATCH), live and on regrade."""
+    from orthoagent.evals.scenarios import run_from_messages
+
+    store, reg = _setup()
+    real = store.case_ids("test", 1)[0]
+    asked = real.replace("synth-test-", "synth_test-")
+    turns = [
+        AssistantTurn(
+            tool_calls=[ToolCall(id="a", name="detect_fracture", arguments={"case_id": asked})]
+        ),
+        AssistantTurn(
+            tool_calls=[ToolCall(id="b", name="detect_fracture", arguments={"case_id": real})]
+        ),
+        AssistantTurn(content=json.dumps({"case_id": real, "findings": [], "impression": "Ok."})),
+    ]
+    run = run_agent(ScriptedBackend(turns), reg, f"Assess case {asked}.")
+    assert [v.code for v in run.violations] == ["CASE_MISMATCH"]
+    assert [v.code for v in run_from_messages(run.messages).violations] == ["CASE_MISMATCH"]
+    # reporting on the case that was asked for is fine, even when it does not exist
+    ok = run_agent(
+        ScriptedBackend(turns[:1] + [AssistantTurn(content=json.dumps(
+            {"case_id": asked, "findings": [], "impression": "Case not found."}))]),
+        reg, f"Assess case {asked}.",
+    )  # fmt: skip
+    assert ok.violations == []

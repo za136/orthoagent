@@ -11,6 +11,8 @@ to call and how to phrase things; it may not invent a number. Rules:
                           THOSE keys (angulation_deg cannot be "grounded" by probability 0.0)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
+    CASE_MISMATCH         the report is about another case than the one the user asked for
+                          (e.g. a misspelt id silently "corrected" to an existing other study)
     WRONG_CASE            the report is about a different case than any tool looked at
 
 'Rounding of' means: equal to the tool value rounded to 0-4 decimals (23.47 -> 23.5 or 23 ok;
@@ -85,9 +87,19 @@ def _numeric_fields(finding: BaseModel) -> dict[str, float]:
     }
 
 
-def check_report(report: BaseModel, results: Mapping[str, ToolResult]) -> list[Violation]:
-    """report: any contract with case_id, findings[].evidence and impression (report.py)."""
+def check_report(
+    report: BaseModel, results: Mapping[str, ToolResult], requested_case: str | None = None
+) -> list[Violation]:
+    """report: any contract with case_id, findings[].evidence and impression (report.py).
+    requested_case: the case id in the user's request, if one was found there."""
     v: list[Violation] = []
+    if requested_case and report.case_id.strip() != requested_case:
+        v.append(
+            Violation(
+                code="CASE_MISMATCH",
+                detail=f"asked about {requested_case!r}, report is about {report.case_id!r}",
+            )
+        )
     ok_outputs = [r.output for r in results.values() if r.ok and r.output is not None]
 
     seen_cases = {o.get("case_id") for o in ok_outputs}

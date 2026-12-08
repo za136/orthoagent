@@ -118,7 +118,8 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
 - **Grounding gate** (`agent/grounding.py`): generic over report contracts. Every numeric
   finding field (whatever its name) must be a rounding of a number
   in the cited tool outputs, and every number in the impression text must be a rounding of
-  some tool number. `fracture_present` must not contradict the detector. Cited calls must exist
+  some tool number. `fracture_present` must not contradict the detector. The report must be about the case
+  the user asked for (`CASE_MISMATCH`, T-031: no silent "correction" of a misspelt id). Cited calls must exist
   and must have succeeded. Violation codes are listed in the module docstring.
 - **Swappable components behind tools** (`tools/xray_tools.py`): `CaseStore` (where images
   come from), `FracturePredictor`, `FragmentSegmenter`. Oracles (ground truth) exist so the

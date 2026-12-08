@@ -336,8 +336,11 @@ def run_from_messages(messages: list[dict[str, Any]], report_model=None) -> Agen
         return run
     run.final_text = last["content"]
     run.report = parse_report(run.final_text, report_model)
+    from orthoagent.agent.backends import find_case_id
+
+    user = next((m["content"] for m in messages if m["role"] == "user"), "")
     run.violations = (
-        check_report(run.report, run.results)
+        check_report(run.report, run.results, find_case_id(user))
         if run.report is not None
         else [Violation(code="REPORT_UNPARSEABLE", detail="final answer is not a valid report")]
     )

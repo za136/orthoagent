@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from orthoagent.agent.backends import LLMBackend
+from orthoagent.agent.backends import LLMBackend, find_case_id
 from orthoagent.agent.grounding import Violation, check_report
 from orthoagent.agent.report import FractureReport, parse_report
 from orthoagent.tools.registry import ToolRegistry, ToolResult
@@ -109,7 +109,8 @@ def run_agent(
                     )
                 ]
             else:
-                run.violations = check_report(run.report, run.results)
+                asked = find_case_id(user_prompt)
+                run.violations = check_report(run.report, run.results, asked)
             return run
         messages.append(
             {
