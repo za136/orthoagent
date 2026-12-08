@@ -48,6 +48,10 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
+- **A-x10 Hard-negative mining for the detector:** YOLO11s beats our CenterNet on all-image AP@0.5
+  (0.321 vs 0.275) but not on fractured images (0.332 vs 0.321): our false positives on clean
+  images cost the points. Sample peaks on negative images during training.
+
 ## Agent
 - **G-7 Error messages that invite guessing (T-031):** the unknown-case tool error names the
   expected id format ("expected like 'fracatlas-IMG0000019'"), and MedGemma then "corrects" a
