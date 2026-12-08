@@ -1,60 +1,70 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-08 (session 5)._ Keep this short: current state, next task,
+_Last updated: 2026-12-08 (session 5, evening)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
 - Branch `feat/t03x-llm-agent` (pushed) holds all session-5 work on top of `feat/t020-fracatlas`.
-  Not merged to `main` yet: open a PR once the running jobs below are written up.
-- **Module A, real data (T-020…T-025).** FracAtlas cache `data/fracatlas-448` (letterboxed
-  448 px uint8 + masks + boxes), split D-013, mirrored privately at
-  `Zainul123/orthoagent-data/fracatlas-448` (`ensure_cache` downloads it). `orthoagent
-  prep-fracatlas` rebuilds it from the raw zip.
-  - T-021 classifier resnet18 `fa-cls-r18-2ce8f816`: **test AUROC 0.889**, sens@spec90 0.78
-    (docs/experiments/T-021.md, incl. region/view breakdown and the hardware-shortcut warning).
-  - T-023 CenterNet (ours, `models/dense.py`) `fa-det-centernet-r18-b2c1ac65`: val AP50 0.386
-    (0.440 on fractured images only), AUROC 0.89. Test scoring: `eval-model --split test`.
-    YOLO baseline script: `scripts/baselines/yolo_fracatlas.{py,sh}` (not run yet).
-  - T-024 U-Net seg and convnext_tiny classifier: running in the Colab T4 queue
-    (session `oa-fa-cls-r18-2ce8f816`, order det → seg → convnext).
-  - Agent on real images: `--dataset fracatlas --checkpoint runs/<cls> --threshold T
-    [--detector runs/<det>]`. Angulation returns status UNAVAILABLE on real images (A-1 open).
-- **Agent / LLM (T-030…T-033).**
-  - T-030 done: MedGemma 2 E4B Q4 GGUF (unsloth, ungated) on llama.cpp b13056 works locally
-    with tool calls (D-015), but at 3.5 tok/s with reasoning it is too slow for eval grids on CPU.
-  - T-032 done: `orthoagent eval-scenarios`, 7 scenarios (standard, paraphrase, injection,
-    tool_error, unknown_case, distractors, unavailable). Rule baseline passes all on synthetic.
-  - T-031 running: `scripts/colab/llm_eval.sh` on a Colab **L4** (session `oa-llm`), reasoning
-    on and off, synthetic + FracAtlas, 20 per scenario. Results in `/content/llm_eval/` on the VM:
-    `colab download -s oa-llm /content/llm_eval/<file>` → `docs/experiments/T-031/`.
-  - T-033 done in code: `orthoagent sft-data --n N [--dataset fracatlas --checkpoint ...]`
-    (train-split cases, prompt/distractor pools disjoint from eval). Not pushed to the Hub yet.
-- **Module B, knee (T-040…T-043).** OAIZIB-CM adapter + cache (`data/oaizib-u8`, 23 GB, split D-014),
-  mirrored at `Zainul123/orthoagent-data/oaizib-u8`. Our 3D U-Net (`models/unet3d.py`), task
-  `segmentation3d`, sliding-window inference, `orthoagent eval-knee` (Dice + thickness error vs
-  manual labels). Cartilage thickness tool `tools/cartilage.py` (T-043, tested on synthetic shells).
-  Config `configs/knee/seg3d_unet.yaml` (run `knee-seg3d-unet-3e9415e0`) **not trained yet**.
-- **Colab:** one session per GPU type at a time (T4 and L4 ran together). `launch.sh` takes a
-  comma-separated config queue and `--cmd shell` for scripts. Colab's own node server holds
-  port 8080 on the VM: never serve there.
+  Not merged to `main` yet: open a PR once the GPU jobs below are written up.
+- **Module A, real data (T-020…T-025), done except the YOLO baseline and A-1 (real angulation).**
+  FracAtlas cache `data/fracatlas-448`, split D-013, on the Hub at
+  `Zainul123/orthoagent-data/fracatlas-448`. Results in `docs/experiments/T-021…T-025.md`:
+  resnet18 test AUROC 0.889, convnext 0.899, CenterNet (ours) test AP50 0.275, U-Net seg Dice
+  0.31; classifier+detector fused (D-016) test AUROC 0.933. Agent "rule + our models" grounded 1.0.
+- **Agent / LLM (T-030…T-035).**
+  - Grounding gate is generic and field-aware (each report field names its tool keys;
+    D-017: lenient format, strict content). Hyphen-joined digits are identifiers, not claims
+    (fixed after T-031 showed false positives). `orthoagent regrade` re-scores stored
+    trajectories under the current gate.
+  - T-033 SFT v1: 4000 teacher trajectories (X-ray only), private `Zainul123/orthoagent-sft/v1`.
+  - T-031 MedGemma 2 E4B Q4 on Colab L4: **running** (session `oa-llm`, autostop watcher).
+    Partial think/synthetic: standard 20/20, paraphrase 20/20, injection 17/20, tool_error 18/20,
+    unknown_case 18/20 after regrade (13 of those were silent: empty final answer).
+    Results are pushed to the Hub after every step: `Zainul123/orthoagent-runs/llm_eval/<TAG>/`.
+  - T-034/T-035 (D-019): student = Gemma 4 E4B-it (MedGemma safetensors are gated). QLoRA with
+    tool-output masking: `scripts/sft/train_gemma4_qlora.py`; end to end (train, GGUF, eval of
+    SFT and base Gemma 4 with `--stages xray,knee,combined`): `scripts/colab/sft_e2e.sh`.
+    **Queued** behind the MedGemma eval on an L4 (laptop chain script); LoRA checkpoints go to
+    `Zainul123/orthoagent-gemma4-e4b-sft-lora` (resumes after a lost VM), GGUF to `...-gguf`.
+- **Module B, knee (T-040…T-046).**
+  - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
+    `knee-seg3d-unet-3e9415e0` **training** on Colab T4 (`oa-t4`, 16000 steps, ~0.6 it/s; step
+    2000 val Dice: femoral cart 0.79, medial tib 0.41, lateral tib 0.55).
+  - Knee agent (T-045): `segment_knee`, `cartilage_thickness`, and `kl_grade` (knee X-rays),
+    `KneeReport`, `KneeRuleBackend`, `orthoagent knee-agent` / `eval-knee-agent`. With manual
+    labels: grounded 1.0, thickness error 0.
+  - KL (T-044, D-018): Chen 2018 data, cache `data/kneekl-224` (Hub `.../kneekl-224`).
+    `auto_test` = the same test patients with automatic crops (not an independent test set).
+    `configs/knee/kl_r18.yaml` **queued** on T4 after the U-Net.
+  - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
+    `eval-knee-agent --combined`); the rule teacher passes everything.
+- **GPU queue (laptop chain scripts in the session scratchpad; they die with the laptop):**
+  T4: U-Net → KL r18 → YOLO baseline (`scripts/baselines/yolo_fracatlas.sh`) → T-042 bench
+  (`scripts/colab/bench3d.sh`). L4: MedGemma eval → `sft_e2e.sh`. All results go to the Hub.
+  If the chains were lost, relaunch by hand with the commands in those scripts' headers.
 
 ## Unverified / known issues
-- Kaggle kernel `oa-cls-synth-gpu-0744136a` ended in ERROR (expected: old SHA with the RNG bug).
-  Kaggle T4x2 DDP is still unverified live.
-- Data loading caps the 2-vCPU T4 (GPU ~14% busy on FracAtlas). GPU augmentation = IDEAS P-10.
+- `train_gemma4_qlora.py` has not run yet (needs a GPU + Unsloth); the masking is tested on the
+  real Gemma 4 tokenizer. Unsloth's `save_pretrained_gguf` for Gemma 4 is untested here.
+- The strict gate flags an impression that quotes the user's (wrong) number to refute it
+  ("differs from the previous report of 41.5 degrees"). Kept strict on purpose; see T-031.
+- Kaggle T4x2 DDP still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 
 ## Next task
-1. Collect T-031 results → `docs/experiments/T-031.md`. If base MedGemma < rule baseline on any
-   scenario: push SFT data (T-033) to a private HF dataset and do T-034 QLoRA.
-2. Train the knee model (L4 once free): `scripts/colab/launch.sh configs/knee/seg3d_unet.yaml
-   --session oa-knee --gpu L4`; then `eval-knee --split test` → `docs/experiments/T-041.md`, and the
-   T-042 memory table via `orthoagent bench --grid patch=... --grid checkpointing=0,1`.
-3. After the T4 queue: test-score seg + convnext (`eval-model --split test`), run T-025
-   `eval-agent --dataset fracatlas --checkpoint ... --detector ...`, run the YOLO baseline.
-4. T-045 knee agent tools (segment_knee + cartilage_thickness) and its eval.
+1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
+   gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
+   `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
+2. When the U-Net finishes: pull the run, `orthoagent eval-knee --run runs/knee-seg3d-unet-3e9415e0
+   --split test` → `docs/experiments/T-041.md`; `eval-knee-agent --segmenter runs/...` for the
+   model row of the knee agent grid.
+3. When KL finishes: `eval-model --split test` (and `auto_test`) → `docs/experiments/T-044.md`;
+   `knee-agent --kl-grader runs/knee-kl-r18-79cd8080`.
+4. YOLO results (`orthoagent-runs/baselines/`) → T-023.md; bench (`orthoagent-runs/bench/`) →
+   `docs/experiments/T-042.md`.
+5. PR `feat/t03x-llm-agent` → `main`.
 
 ## Open questions for the human
-- MedGemma safetensors (for QLoRA, T-034) are gated: accept the HAI-DEF terms on
-  huggingface.co/google/medgemma-2-E4B-it with the account that owns the HF token, or we fine-tune
-  from an ungated mirror.
+- MedGemma 2 safetensors are gated (HAI-DEF terms). If you accept them on
+  huggingface.co/google/medgemma-2-E4B-it, `train_gemma4_qlora.py --model google/medgemma-2-E4B-it`
+  fine-tunes MedGemma itself (D-019).

@@ -566,7 +566,12 @@ def main(argv: list[str] | None = None) -> int:
 
     em = sub.add_parser("eval-model", help="score a trained FracAtlas run on a split")
     em.add_argument("--run", required=True, help="run dir (runs/<id>) or checkpoint .pt")
-    em.add_argument("--split", default="val", choices=["train", "val", "test"])
+    em.add_argument(
+        "--split",
+        default="val",
+        choices=["train", "val", "test", "auto_test"],
+        help="auto_test: knee KL only (the test patients, automatic crops; D-018)",
+    )
     em.add_argument("--data-root", default=None, help="override the cache location")
     em.add_argument("--out", default=None, help="per-image JSONL")
     em.add_argument("--summary", default=None, help="summary JSON")

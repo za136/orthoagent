@@ -113,6 +113,16 @@ def test_eval_kl_run(cache_root, tmp_path):
     s = summarize_kl(rows)
     assert {"qwk", "acc", "auroc_kl2", "confusion_true_x_pred"} <= set(s)
     assert sum(map(sum, s["confusion_true_x_pred"])) == 15
+    # the kl_grade tool runs the same model with the same preprocessing as the eval
+    from orthoagent.tools.knee_tools import KneeXrayStore
+    from orthoagent.tools.predictors import ModelKLGrader
+
+    grader, store = ModelKLGrader(run_dir), KneeXrayStore(str(cache_root))
+    for r in rows[:3]:
+        got = grader.probabilities(store.get(r["id"]))
+        assert got == pytest.approx(r["probs"], abs=1e-4)
+    _, auto = predict_kl_split(run_dir, "auto_test")
+    assert len(auto) == 15
 
 
 def test_kl_grade_tool_and_agent(cache_root):
