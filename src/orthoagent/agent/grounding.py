@@ -28,8 +28,10 @@ from pydantic import BaseModel
 from orthoagent.tools.registry import ToolResult
 
 # A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
-# Case ids ('synth-val-0003') are blanked out of the text before scanning.
-_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?!\w|\.\d)")
+# Digits joined to a word by a hyphen are part of an identifier ('synth-val-0003', 'kneexr-test-
+# 9003175_1'), not claims; a hyphen between numbers is a range ('1.5-2.0') and both ends count.
+# The report's own case ids are also blanked out of the text before scanning.
+_NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_]-)-?\d+(?:\.\d+)?(?!\w|\.\d|-[A-Za-z_])")
 
 
 class Violation(BaseModel):

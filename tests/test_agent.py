@@ -148,6 +148,20 @@ def test_sentence_final_numbers_are_checked():
     assert check_report(rep, {}) == []  # digits inside the case id are not claims
 
 
+def test_identifier_digits_are_not_claims_but_ranges_are():
+    """Seen with MedGemma 2 (T-031, unknown_case): the impression quoted the tool error's id
+    example 'synth-val-0003' and a misspelt id; those digits are names, not measurements."""
+    rep = FractureReport(
+        case_id="synth_test-0002",
+        findings=[],
+        impression="Case 'synth_test-0002' is unknown; expected like 'synth-val-0003' or "
+        "'fracatlas-IMG0000019' or oaizib_001 (call nPsFnz1atn0c65).",
+    )
+    assert check_report(rep, {}) == []
+    rep = FractureReport(case_id="c", findings=[], impression="Thickness 1.5-2.0 mm, -3 deg.")
+    assert [v.detail.split()[2] for v in check_report(rep, {})] == ["1.5", "2.0", "-3"]
+
+
 def test_rounding_rule():
     assert is_rounding_of(23.5, 23.47) and is_rounding_of(23, 23.47)
     assert not is_rounding_of(24, 23.47)
