@@ -223,8 +223,16 @@ def evaluate_scenarios(
     max_turns: int = 8,
     out_jsonl: str | Path | None = None,
     progress: Callable[[str], None] | None = None,
+    system_prompt: str | None = None,
+    report_model=None,
 ) -> dict[str, Any]:
-    """Run each scenario on `per_scenario` cases drawn (seeded) from case_ids."""
+    """Run each scenario on `per_scenario` cases drawn (seeded) from case_ids. system_prompt /
+    report_model default to Module A's; T-046 passes the combined prompt and both contracts."""
+    from orthoagent.agent.loop import SYSTEM_PROMPT
+    from orthoagent.agent.report import FractureReport, KneeReport
+
+    if system_prompt is not None and report_model is None:
+        report_model = (FractureReport, KneeReport)
     rng = np.random.default_rng(seed)
     rows = []
     sink = None
@@ -239,7 +247,14 @@ def evaluate_scenarios(
             prep = prepare(name, cid, k, make_registry)
             t0 = time.perf_counter()
             try:
-                run = run_agent(backend, prep.registry, prep.prompt, max_turns=max_turns)
+                run = run_agent(
+                    backend,
+                    prep.registry,
+                    prep.prompt,
+                    max_turns=max_turns,
+                    system_prompt=system_prompt or SYSTEM_PROMPT,
+                    report_model=report_model or FractureReport,
+                )
                 err = None
             except Exception as e:  # a crashing backend fails the case, not the whole eval
                 run, err = None, f"{type(e).__name__}: {e}"

@@ -238,6 +238,20 @@ class KneeRuleBackend:
         return RuleBackend._final(case_id, findings, text)
 
 
+class RouterRuleBackend:
+    """T-046 teacher: the X-ray or the knee rule policy, chosen by the case id's kind."""
+
+    name = "rule-router"
+
+    def __init__(self) -> None:
+        self._xray, self._knee = RuleBackend(), KneeRuleBackend()
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
+        user = next(m["content"] for m in messages if m["role"] == "user")
+        cid = find_case_id(user) or ""
+        return (self._knee if cid.startswith("oaizib_") else self._xray).chat(messages, tools)
+
+
 class OpenAICompatBackend:
     """POST {base_url}/chat/completions. Example base_url: http://localhost:11434/v1 (Ollama)."""
 

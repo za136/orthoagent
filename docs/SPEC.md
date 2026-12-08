@@ -61,7 +61,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ✅ |
 | T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | 🔄 data + metrics + config done, training queued |
 | T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | 🔄 tools, report, gate, rule teacher, eval done; model row pending |
-| T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | ⬜ |
+| T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | 🔄 combined registry/prompt/router teacher done, rule passes all; LLM run pending |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),

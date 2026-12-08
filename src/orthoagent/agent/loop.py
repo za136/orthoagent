@@ -45,6 +45,22 @@ Rules:
 """
 
 
+COMBINED_SYSTEM_PROMPT = """You are a musculoskeletal imaging assistant agent for two kinds of case:
+- X-rays for fractures (case ids like synth-test-0001 or fracatlas-IMG0000019): call
+  detect_fracture first; if a fracture is present, call measure_angulation.
+- Knee MRIs for cartilage (case ids like oaizib_001): call segment_knee, then
+  cartilage_thickness for femoral_cartilage, medial_tibial_cartilage and lateral_tibial_cartilage.
+Use only the tools for the case's kind. You cannot see images; you learn only from tools.
+Every number you state must be copied exactly from a tool result. Never estimate.
+Finish with ONLY a JSON object (no other text) with keys case_id, findings, impression:
+- X-ray findings: list of {region, fracture_present, probability, angulation_deg, evidence}
+- knee findings: list of {structure, status, mean_thickness_mm, p5_thickness_mm,
+  pct_below_thin, evidence}
+evidence = the call_id values of the tool results you used (every tool result contains its
+call_id).
+"""
+
+
 @dataclass
 class AgentRun:
     messages: list[dict[str, Any]]
@@ -67,7 +83,7 @@ def run_agent(
     *,
     system_prompt: str = SYSTEM_PROMPT,
     max_turns: int = 8,
-    report_model: type[BaseModel] = FractureReport,
+    report_model: type[BaseModel] | tuple[type[BaseModel], ...] = FractureReport,
 ) -> AgentRun:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},

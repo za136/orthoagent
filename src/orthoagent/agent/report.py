@@ -77,9 +77,10 @@ R = TypeVar("R", bound=BaseModel)
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
-def parse_report(text: str | None, model: type[R] = FractureReport) -> R | None:  # type: ignore[assignment]
+def parse_report(text: str | None, model: type[R] | tuple = FractureReport) -> R | None:  # type: ignore[assignment]
     """Extract a report (default FractureReport) from model text: a ```json block, or the
-    outermost {...}."""
+    outermost {...}. `model` may be a tuple of contracts (T-046): the first that validates wins."""
+    models = model if isinstance(model, tuple) else (model,)
     if not text:
         return None
     candidates = [m.group(1) for m in _JSON_BLOCK.finditer(text)]
@@ -87,7 +88,12 @@ def parse_report(text: str | None, model: type[R] = FractureReport) -> R | None:
         candidates.append(text[text.index("{") : text.rindex("}") + 1])
     for c in candidates:
         try:
-            return model.model_validate(json.loads(c))
-        except (json.JSONDecodeError, ValidationError):
+            data = json.loads(c)
+        except json.JSONDecodeError:
             continue
+        for m in models:
+            try:
+                return m.model_validate(data)
+            except ValidationError:
+                continue
     return None

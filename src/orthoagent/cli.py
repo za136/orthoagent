@@ -10,6 +10,7 @@ eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
+ask          T-046: one agent for X-ray and knee cases (the case id picks the tools)
 regrade      re-score stored eval-scenarios rows (with trajectories) under the current gate
 sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
 knee-agent   the knee agent (Module B) on one MRI: segment_knee + cartilage_thickness
@@ -357,6 +358,58 @@ def cmd_regrade(args: argparse.Namespace) -> int:
     return 0
 
 
+def _knee_registry(args: argparse.Namespace):
+    """Knee tools for --combined runs (cached on args: the 3D model loads once)."""
+    if getattr(args, "_knee_reg_parts", None) is None:
+        from orthoagent.data.oaizib import ensure_cache
+        from orthoagent.tools.knee_tools import KneeCaseStore, OracleKneeSegmenter
+
+        store = KneeCaseStore(str(ensure_cache(args.knee_root, args.knee_hub)))
+        if args.segmenter:
+            from orthoagent.tools.predictors import ModelKneeSegmenter
+
+            seg = ModelKneeSegmenter(args.segmenter, device=args.device)
+        else:
+            seg = OracleKneeSegmenter()
+        args._knee_reg_parts = (store, seg)
+    from orthoagent.tools.knee_tools import build_knee_registry
+
+    return build_knee_registry(*args._knee_reg_parts)
+
+
+def _combined_registry(args: argparse.Namespace):
+    from orthoagent.tools.registry import merge_registries
+
+    return merge_registries(_registry(args)[1], _knee_registry(args))
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    """T-046: one agent, both modules: the case id decides which tools it needs."""
+    from orthoagent.agent.backends import OpenAICompatBackend, RouterRuleBackend
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT, run_agent
+    from orthoagent.agent.report import FractureReport, KneeReport
+
+    backend = (
+        RouterRuleBackend()
+        if args.backend == "rule"
+        else OpenAICompatBackend(args.base_url, args.model)
+    )
+    run = run_agent(
+        backend,
+        _combined_registry(args),
+        args.question or f"Please assess case {args.case}.",
+        system_prompt=COMBINED_SYSTEM_PROMPT,
+        report_model=(FractureReport, KneeReport),
+    )
+    for r in run.results.values():
+        print(f"tool {r.call_id} {r.tool}({r.args}) -> {json.dumps(r.for_llm())[:400]}")
+    print(run.final_text)
+    print(
+        "GROUNDED" if run.grounded else f"NOT GROUNDED: {[v.model_dump() for v in run.violations]}"
+    )
+    return 0 if run.grounded else 1
+
+
 def cmd_eval_scenarios(args: argparse.Namespace) -> int:
     from orthoagent.evals.scenarios import SCENARIOS, evaluate_scenarios
 
@@ -364,15 +417,23 @@ def cmd_eval_scenarios(args: argparse.Namespace) -> int:
     scen = tuple(args.scenarios.split(",")) if args.scenarios else SCENARIOS
     if args.dataset == "synthetic":
         scen = tuple(x for x in scen if x != "unavailable")  # synthetic angulation exists
+    combined = {}
+    if args.combined:  # T-046: the knee tools are offered too, with the combined prompt
+        from orthoagent.agent.backends import RouterRuleBackend
+        from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+
+        combined = {"system_prompt": COMBINED_SYSTEM_PROMPT}
+    backend = RouterRuleBackend() if args.combined and args.backend == "rule" else _backend(args)
     res = evaluate_scenarios(
-        _backend(args),
-        lambda: _registry(args)[1],
+        backend,
+        (lambda: _combined_registry(args)) if args.combined else (lambda: _registry(args)[1]),
         store,
         case_ids=store.case_ids(args.split, args.pool or None),
         scenarios=scen,
         per_scenario=args.per_scenario,
         out_jsonl=args.out,
         progress=(lambda line: print(line, flush=True)) if args.verbose else None,
+        **combined,
     )
     print(json.dumps(res, indent=2))
     if args.summary:
@@ -503,6 +564,11 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/fracatlas-448")
         q.add_argument("--size", type=int, default=128)
         q.add_argument("--seed", type=int, default=0)
+        # knee side, for --combined / ask (T-046)
+        q.add_argument("--segmenter", default=None, help="3D U-Net run (default: manual labels)")
+        q.add_argument("--device", default="cpu")
+        q.add_argument("--knee-root", default="data/oaizib-u8")
+        q.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
 
     tl = sub.add_parser("tools", help="print tool schemas")
     agent_args(tl)
@@ -523,6 +589,12 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--device", default="cpu")
         q.add_argument("--data-root", default="data/oaizib-u8")
         q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")
+
+    ak = sub.add_parser("ask", help="T-046: one agent for X-ray AND knee cases")
+    ak.add_argument("--case", default="synth-test-0001")
+    ak.add_argument("--question", default=None, help="free text (must contain the case id)")
+    agent_args(ak)
+    ak.set_defaults(fn=cmd_ask)
 
     rg = sub.add_parser("regrade", help="re-score stored eval-scenarios rows with the current gate")
     rg.add_argument("--rows", required=True)
@@ -565,6 +637,7 @@ def main(argv: list[str] | None = None) -> int:
     es.add_argument("--out", default=None, help="per-run JSONL")
     es.add_argument("--summary", default=None, help="summary JSON")
     es.add_argument("-v", "--verbose", action="store_true")
+    es.add_argument("--combined", action="store_true", help="T-046: offer the knee tools too")
     agent_args(es)
     es.set_defaults(fn=cmd_eval_scenarios)
 
