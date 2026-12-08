@@ -14,6 +14,7 @@ sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-t
 knee-agent   the knee agent (Module B) on one MRI: segment_knee + cartilage_thickness
 eval-knee-agent  knee agent reports vs manual-label thickness
 eval-knee    score a knee 3D run: per-structure Dice + cartilage thickness error vs manual labels
+prep-kneekl  build the knee KL X-ray cache from the Chen 2018 zip (T-044)
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
 
@@ -150,6 +151,13 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0 if all(r["status"] == "ok" for r in rows) else 1
 
 
+def cmd_prep_kneekl(args: argparse.Namespace) -> int:
+    from orthoagent.data.kneekl import prepare
+
+    print(json.dumps(prepare(args.src, args.out)))
+    return 0
+
+
 def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
     from orthoagent.data.fracatlas import make_split, prepare, read_official_split, read_source
 
@@ -175,8 +183,26 @@ def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
 def cmd_eval_model(args: argparse.Namespace) -> int:
     import numpy as np
 
-    from orthoagent.train.evaluate import predict_split, summarize, write_jsonl, youden_threshold
+    from orthoagent.train.evaluate import (
+        load_run,
+        predict_kl_split,
+        predict_split,
+        summarize,
+        summarize_kl,
+        write_jsonl,
+        youden_threshold,
+    )
 
+    if load_run(args.run)[0].data.name == "kneekl":  # T-044: grades, no threshold
+        info, rows = predict_kl_split(args.run, args.split, data_root=args.data_root)
+        if args.out:
+            write_jsonl(rows, args.out)
+        text = json.dumps({**info, **summarize_kl(rows)}, indent=2)
+        if args.summary:
+            Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.summary).write_text(text + "\n")
+        print(text)
+        return 0
     threshold = None
     if args.split != "val":  # operating point chosen on val, applied unchanged to test
         _, val_rows = predict_split(args.run, "val", data_root=args.data_root)
@@ -407,6 +433,11 @@ def main(argv: list[str] | None = None) -> int:
     pf.add_argument("--size", type=int, default=448)
     pf.add_argument("--split-file", default="configs/splits/fracatlas.json")
     pf.set_defaults(fn=cmd_prep_fracatlas)
+
+    pk = sub.add_parser("prep-kneekl", help="build the knee KL-grade X-ray cache (T-044)")
+    pk.add_argument("--src", required=True, help="the Chen 2018 / Kaggle zip")
+    pk.add_argument("--out", default="data/kneekl-224")
+    pk.set_defaults(fn=cmd_prep_kneekl)
 
     em = sub.add_parser("eval-model", help="score a trained FracAtlas run on a split")
     em.add_argument("--run", required=True, help="run dir (runs/<id>) or checkpoint .pt")

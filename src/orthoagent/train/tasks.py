@@ -112,16 +112,20 @@ class ClassificationTask:
                 logits = model(x)
             logits = logits.float()
             losses.append(F.cross_entropy(logits, y, reduction="sum").item())
-            scores.append(logits.softmax(-1)[:, 1].cpu().numpy())
+            scores.append(logits.softmax(-1).cpu().numpy())
             labels.append(y.cpu().numpy())
             if "region" in batch:
                 groups.append(batch["region"].numpy())
         model.train(was_training)
-        s, lab = np.concatenate(scores), np.concatenate(labels)
+        probs, lab = np.concatenate(scores), np.concatenate(labels)
+        if probs.shape[1] > 2:  # ordinal grades (KL 0-4, T-044)
+            from orthoagent.train.metrics_ordinal import ordinal_metrics
+
+            return {"val_loss": sum(losses) / len(lab), **ordinal_metrics(probs, lab)}
         g = np.concatenate(groups) if groups else None
         return {
             "val_loss": sum(losses) / len(lab),
-            **classification_metrics(s, lab, g, REGIONS),
+            **classification_metrics(probs[:, 1], lab, g, REGIONS),
         }
 
 

@@ -1,0 +1,114 @@
+"""T-044 knee X-ray KL grading: adapter on a fake zip, cache, dataset, ordinal metrics, training."""
+
+import io
+import zipfile
+
+import numpy as np
+import pytest
+
+from orthoagent.data.kneekl import KneeKLCache, prepare
+from orthoagent.train.metrics_ordinal import ordinal_metrics, quadratic_weighted_kappa
+
+
+def make_fake_kneekl(root, per_class=3):
+    """Mimics the Chen 2018 zip: <split>/<KL>/<patient>_<knee>.png, 224x224 grayscale."""
+    from PIL import Image
+
+    rng = np.random.default_rng(0)
+    path = root / "knee-kl.zip"
+    pid = 9000000
+    with zipfile.ZipFile(path, "w") as z:
+        for split in ("train", "val", "test", "auto_test"):
+            for kl in range(5):
+                for _ in range(per_class):
+                    pid += 1
+                    # brightness encodes the grade so a tiny model can learn something
+                    arr = rng.integers(0, 40, (224, 224), dtype=np.uint8) + np.uint8(40 * kl)
+                    buf = io.BytesIO()
+                    Image.fromarray(arr, "L").save(buf, format="PNG")
+                    z.writestr(f"{split}/{kl}/{pid}_1.png", buf.getvalue())
+    return path
+
+
+@pytest.fixture(scope="module")
+def cache_root(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("kl")
+    counts = prepare(make_fake_kneekl(tmp), tmp / "cache")
+    assert counts == {"train": 15, "val": 15, "test": 15, "auto_test": 15}
+    return tmp / "cache"
+
+
+def test_cache_roundtrip(cache_root):
+    c = KneeKLCache(cache_root)
+    assert c.size == 224 and len(c.indices("train")) == 15
+    n = c.indices("test")[0]
+    it = c.items[n]
+    assert it["id"].startswith("kneexr-test-") and it["kl"] in range(5)
+    assert c.image(n).shape == (224, 224) and c.image(n).dtype == np.uint8
+    assert c.position(it["id"]) == n
+
+
+def test_qwk_known_values():
+    y = np.array([0, 1, 2, 3, 4])
+    assert quadratic_weighted_kappa(y, y, 5) == pytest.approx(1.0)
+    assert quadratic_weighted_kappa(y, y[::-1], 5) == pytest.approx(-1.0)
+    # off-by-one everywhere is much better than random but < 1
+    assert 0.5 < quadratic_weighted_kappa(y, np.clip(y + 1, 0, 4), 5) < 1.0
+
+
+def test_ordinal_metrics():
+    y = np.array([0, 0, 1, 2, 3, 4])
+    probs = np.eye(5)[y] * 0.9 + 0.02
+    m = ordinal_metrics(probs, y)
+    assert m["val_acc"] == 1.0 and m["val_qwk"] == pytest.approx(1.0)
+    assert m["val_mae_grade"] == 0.0 and m["val_auroc_kl2"] == 1.0
+
+
+@pytest.mark.torch
+def test_dataset_and_training(cache_root, tmp_path):
+    pytest.importorskip("torch")
+    from orthoagent.core.config import RunConfig
+    from orthoagent.data.datasets import build_classification_datasets
+    from orthoagent.train.trainer import Trainer
+
+    cfg = RunConfig.model_validate(
+        {
+            "name": "t-kl",
+            "task": "classification",
+            "data": {"name": "kneekl", "root": str(cache_root), "image_size": 64, "augment": True},
+            "model": {"name": "tiny_cnn", "num_classes": 5},
+            "train": {"max_steps": 3, "batch_size": 5, "eval_every_steps": 3},
+        }
+    )
+    tr, va = build_classification_datasets(cfg.data, cfg.seed)
+    b = tr[0]
+    assert b["image"].shape == (1, 64, 64) and int(b["label"]) in range(5)
+    tr.set_epoch(1)
+    assert not np.allclose(tr[0]["image"].numpy(), b["image"].numpy())  # augmentation varies
+    res = Trainer(cfg, output_root=tmp_path, echo=False).fit()
+    m = res.last_eval
+    assert {"val_qwk", "val_acc", "val_auroc_kl2", "val_mae_grade"} <= set(m)
+
+
+@pytest.mark.torch
+def test_eval_kl_run(cache_root, tmp_path):
+    pytest.importorskip("torch")
+    from orthoagent.core.config import RunConfig
+    from orthoagent.train.evaluate import predict_kl_split, summarize_kl
+    from orthoagent.train.trainer import Trainer
+
+    cfg = RunConfig.model_validate(
+        {
+            "name": "t-kl-ev",
+            "task": "classification",
+            "data": {"name": "kneekl", "root": str(cache_root), "image_size": 64},
+            "model": {"name": "tiny_cnn", "num_classes": 5},
+            "train": {"max_steps": 2, "batch_size": 5, "eval_every_steps": 2},
+        }
+    )
+    run_dir = Trainer(cfg, output_root=tmp_path, echo=False).fit().run_dir
+    info, rows = predict_kl_split(run_dir, "test")
+    assert len(rows) == 15 and len(rows[0]["probs"]) == 5
+    s = summarize_kl(rows)
+    assert {"qwk", "acc", "auroc_kl2", "confusion_true_x_pred"} <= set(s)
+    assert sum(map(sum, s["confusion_true_x_pred"])) == 15

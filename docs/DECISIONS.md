@@ -166,3 +166,13 @@ is coerced: a wrong id, an invented or rounded-wrong number, a contradiction, or
 violations. Eval rows store the full message trajectory, so any run can be re-graded offline
 when the gate changes.
 **Revisit if** another format slip shows up often: decide per case, always keeping content strict.
+
+## D-018: knee KL grading uses the Chen 2018 dataset and its own split
+**Context.** T-044 needs knee radiographs with Kellgren-Lawrence grades. The Chen 2018 dataset
+(Mendeley, CC BY 4.0, from OAI; mirrored on Kaggle) has 224 px knee crops in train/val/test plus
+an `auto_test` set cropped by the authors' detector.
+**Decision.** Use it with its official split: no OAI id appears in two splits (checked), so it is
+patient-level. Report test QWK (headline), accuracy, MAE in grades and AUROC for KL>=2, plus
+`auto_test` as a robustness check. Plain cross-entropy first; ordinal losses come later, only if
+QWK says they're worth it. Cache `data/kneekl-224`, mirrored at `Zainul123/orthoagent-data/kneekl-224`.
+**Revisit if** we get OAI access directly (larger, multi-visit, needs a patient-level split).

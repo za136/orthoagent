@@ -26,6 +26,8 @@ from orthoagent.data.augment import (
     warp,
 )
 from orthoagent.data.fracatlas import REGIONS, FracAtlasCache, ensure_cache
+from orthoagent.data.kneekl import KneeKLCache
+from orthoagent.data.kneekl import ensure_cache as ensure_kneekl
 from orthoagent.data.synthetic import render_sample
 
 
@@ -115,6 +117,54 @@ class FracAtlasDataset(Dataset):
         return out
 
 
+class KneeKLDataset(Dataset):
+    """One split of the knee KL cache (data/kneekl.py): image + KL grade label 0-4 (T-044).
+    Same seeded augmentation as FracAtlas; a horizontal flip is valid (left and right knees)."""
+
+    def __init__(
+        self, cache: KneeKLCache, split: str, *, image_size: int, seed: int, augment: bool
+    ) -> None:
+        self.cache, self.split, self.size = cache, split, image_size
+        self.seed, self.augment = seed, augment
+        self.rows = cache.indices(split)
+        self.epoch = 0
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def labels(self) -> np.ndarray:
+        return np.array([self.cache.items[n]["kl"] for n in self.rows])
+
+    def __getitem__(self, i: int) -> dict:
+        n = self.rows[i]
+        s = self.cache.size
+        img = torch.from_numpy(self.cache.image(n).astype(np.float32) / 255.0)[None]
+        p = (
+            sample_params(np.random.default_rng([self.seed, self.epoch, i]))
+            if self.augment
+            else None
+        )
+        if p is not None or s != self.size:
+            if p is not None:
+                img = intensity(img, p, torch.ones_like(img))
+            img = warp(img, forward_matrix(p or AugParams(), s, self.size), self.size)
+        return {"image": img, "label": torch.tensor(self.cache.items[n]["kl"], dtype=torch.long)}
+
+
+def _kneekl(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
+    if not data.root:
+        raise ValueError("data.root is required for kneekl (where the prepared cache lives)")
+    cache = KneeKLCache(ensure_kneekl(data.root, data.hub_dataset))
+    common = dict(image_size=data.image_size, seed=seed)
+    return (
+        KneeKLDataset(cache, "train", augment=data.augment, **common),
+        KneeKLDataset(cache, data.eval_split, augment=False, **common),
+    )
+
+
 def _fracatlas(data: DataConfig, seed: int, **kw) -> tuple[Dataset, Dataset]:
     if not data.root:
         raise ValueError("data.root is required for fracatlas (where the prepared cache lives)")
@@ -135,6 +185,8 @@ def build_classification_datasets(data: DataConfig, seed: int) -> tuple[Dataset,
         )
     if data.name == "fracatlas":
         return _fracatlas(data, seed)
+    if data.name == "kneekl":
+        return _kneekl(data, seed)
     raise ValueError(f"unknown dataset {data.name!r}")
 
 

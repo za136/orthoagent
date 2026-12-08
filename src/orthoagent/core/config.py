@@ -25,7 +25,7 @@ class _Strict(BaseModel):
 
 
 class DataConfig(_Strict):
-    name: Literal["synthetic", "fracatlas", "oaizib"] = "synthetic"
+    name: Literal["synthetic", "fracatlas", "oaizib", "kneekl"] = "synthetic"
     root: str | None = None  # dataset folder for real datasets (unused by synthetic)
     image_size: int = Field(64, ge=16, le=2048)
     train_size: int = Field(256, ge=1)  # synthetic: images; oaizib: patches per epoch

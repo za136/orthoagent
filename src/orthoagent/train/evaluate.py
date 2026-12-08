@@ -183,3 +183,45 @@ def summarize(rows: list[dict], task: str, threshold: float | None = None) -> di
 def write_jsonl(rows: list[dict], path: str | Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def predict_kl_split(
+    run: str | Path, split: str, *, data_root: str | None = None, device: str = "cpu"
+) -> tuple[dict, list[dict]]:
+    """Knee KL-grade run (T-044): one row per X-ray with the 5 grade probabilities."""
+    from orthoagent.data.datasets import KneeKLDataset
+    from orthoagent.data.kneekl import KneeKLCache
+    from orthoagent.data.kneekl import ensure_cache as ensure_kl
+
+    cfg, model, info = load_run(run, device)
+    cache = KneeKLCache(ensure_kl(data_root or cfg.data.root, cfg.data.hub_dataset))
+    ds = KneeKLDataset(cache, split, image_size=cfg.data.image_size, seed=cfg.seed, augment=False)
+    rows: list[dict] = []
+    with torch.no_grad():
+        for batch in DataLoader(ds, batch_size=64):
+            probs = model(batch["image"].to(device)).float().softmax(-1).cpu().numpy()
+            for p, y in zip(probs, batch["label"].numpy(), strict=True):
+                it = cache.items[ds.rows[len(rows)]]
+                rows.append(
+                    {"id": it["id"], "label": int(y), "pred": int(p.argmax()),
+                     "probs": np.round(p, 4).tolist()}
+                )  # fmt: skip
+    return {**info, "split": split, "task": "kl_grade"}, rows
+
+
+def summarize_kl(rows: list[dict]) -> dict:
+    from orthoagent.train.metrics_ordinal import confusion, ordinal_metrics
+
+    probs = np.array([r["probs"] for r in rows])
+    y = np.array([r["label"] for r in rows])
+    m = {k.removeprefix("val_"): v for k, v in ordinal_metrics(probs, y).items()}
+    per_grade = {
+        int(g): {"n": int((y == g).sum()), "acc": float((probs[y == g].argmax(1) == g).mean())}
+        for g in np.unique(y)
+    }
+    return {
+        "n": len(rows),
+        **m,
+        "per_grade": per_grade,
+        "confusion_true_x_pred": confusion(y, probs.argmax(1), probs.shape[1]),
+    }
