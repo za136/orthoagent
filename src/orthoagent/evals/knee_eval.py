@@ -34,6 +34,8 @@ def evaluate_knee_agent(
     n: int | None = 10,
     split: str = "test",
     out_jsonl: str | Path | None = None,
+    system_prompt: str = KNEE_SYSTEM_PROMPT,
+    report_model=KneeReport,
 ) -> dict[str, Any]:
     rows = []
     for cid in store.case_ids(split, n or None):
@@ -46,8 +48,8 @@ def evaluate_knee_agent(
             backend,
             registry,
             f"Measure the cartilage thickness in knee MRI {cid}.",
-            system_prompt=KNEE_SYSTEM_PROMPT,
-            report_model=KneeReport,
+            system_prompt=system_prompt,
+            report_model=report_model,
         )
         reported = {}
         if isinstance(run.report, KneeReport):
@@ -58,6 +60,7 @@ def evaluate_knee_agent(
                 "grounded": run.grounded,
                 "violations": [v.code for v in run.violations],
                 "turns": run.turns,
+                "tools_called": [r.tool for r in run.results.values()],
                 **{f"true_{p}": truth[p] for p in KNEE_PLATES},
                 **{f"pred_{p}": reported.get(p) for p in KNEE_PLATES},
             }

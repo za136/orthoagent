@@ -336,8 +336,34 @@ def cmd_eval_knee_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.knee_eval import evaluate_knee_agent
 
     store, reg, backend = _knee(args)
-    res = evaluate_knee_agent(backend, reg, store, n=args.n, split=args.split, out_jsonl=args.out)
+    extra = {}
+    if args.combined:  # T-046: X-ray tools offered too (as distractors), combined prompt
+        from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+        from orthoagent.agent.report import FractureReport, KneeReport
+        from orthoagent.tools.registry import merge_registries
+        from orthoagent.tools.xray_tools import (
+            OracleFracturePredictor,
+            OracleFragmentSegmenter,
+            SyntheticCaseStore,
+            build_xray_registry,
+        )
+
+        xs = SyntheticCaseStore(size=64)
+        knee_reg = reg
+        reg = merge_registries(
+            knee_reg,
+            build_xray_registry(xs, OracleFracturePredictor(), OracleFragmentSegmenter()),
+        )
+        extra = {
+            "system_prompt": COMBINED_SYSTEM_PROMPT,
+            "report_model": (FractureReport, KneeReport),
+        }
+    res = evaluate_knee_agent(
+        backend, reg, store, n=args.n, split=args.split, out_jsonl=args.out, **extra
+    )
     print(json.dumps(res, indent=2))
+    if args.summary:
+        Path(args.summary).write_text(json.dumps(res, indent=2) + "\n")
     return 0
 
 
@@ -613,6 +639,8 @@ def main(argv: list[str] | None = None) -> int:
     ke.add_argument("--n", type=int, default=10, help="cases (0 = the whole split)")
     ke.add_argument("--split", default="test")
     ke.add_argument("--out", default=None)
+    ke.add_argument("--summary", default=None)
+    ke.add_argument("--combined", action="store_true", help="T-046: X-ray tools offered too")
     knee_args(ke)
     ke.set_defaults(fn=cmd_eval_knee_agent)
 

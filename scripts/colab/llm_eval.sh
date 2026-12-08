@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs ON a Colab GPU VM (T-031): llama.cpp CUDA server + `orthoagent eval-scenarios` for one GGUF.
-#   bash scripts/colab/llm_eval.sh MODEL_REPO MODEL_FILE TAG [EVAL_ARGS...]
+#   bash scripts/colab/llm_eval.sh MODEL_REPO MODEL_FILE TAG [--stages xray,knee,combined] [EVAL_ARGS...]
 # Launched by: scripts/colab/launch.sh CONFIG --cmd shell --session oa-llm \
 #     --train-args "scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf base"
 # Results: /content/llm_eval/<TAG>-<think|nothink>-<dataset>.{jsonl,json} + rule-fracatlas.json;
@@ -9,6 +9,10 @@
 set -euo pipefail
 PORT=${OA_LLM_PORT:-8188}  # Colab's own node server already listens on 8080
 REPO=$1; FILE=$2; TAG=$3; shift 3
+# Optional: --stages xray,knee,combined (default xray). knee/combined download the OAIZIB cache.
+STAGES=xray
+if [[ ${1:-} == --stages ]]; then STAGES=$2; shift 2; fi
+has() { [[ ",$STAGES," == *",$1,"* ]]; }
 B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
 OUT=/content/llm_eval; mkdir -p "$OUT"
 # Results live on the VM only until pushed: push after every step (a VM was lost on 2026-12-08).
@@ -35,9 +39,11 @@ fi
 export LD_LIBRARY_PATH="/content/llama:${LD_LIBRARY_PATH:-/usr/lib64-nvidia}"
 /content/llama/llama-server --list-devices 2>&1 | grep -q CUDA0 || { echo "llama.cpp sees no GPU"; exit 1; }
 cd /content/orthoagent
-python -m orthoagent.cli eval-scenarios --backend rule --dataset fracatlas --data-root data/fracatlas-448 \
-  --summary "$OUT/rule-fracatlas.json" "$@" > /dev/null
-push
+if has xray; then
+  python -m orthoagent.cli eval-scenarios --backend rule --dataset fracatlas \
+    --data-root data/fracatlas-448 --summary "$OUT/rule-fracatlas.json" "$@" > /dev/null
+  push
+fi
 # Two variants: the model's default (it reasons before answering) and reasoning disabled.
 for V in "think|" "nothink|--reasoning-budget 0"; do
   NAME=${V%%|*}; EXTRA=${V#*|}
@@ -48,11 +54,27 @@ for V in "think|" "nothink|--reasoning-budget 0"; do
     > "$OUT/server-$TAG-$NAME.log" 2>&1 &
   for _ in $(seq 120); do curl -sf localhost:$PORT/health >/dev/null && break; sleep 2; done
   curl -sf localhost:$PORT/health >/dev/null || { tail -30 "$OUT/server-$TAG-$NAME.log"; exit 1; }
-  for DS in synthetic fracatlas; do
-    python -m orthoagent.cli eval-scenarios --backend openai --base-url http://127.0.0.1:$PORT/v1 \
-      --model oa-model --dataset "$DS" --data-root data/fracatlas-448 -v \
-      --out "$OUT/$TAG-$NAME-$DS.jsonl" --summary "$OUT/$TAG-$NAME-$DS.json" "$@" || true
+  LLM=(--backend openai --base-url "http://127.0.0.1:$PORT/v1" --model oa-model)
+  if has xray; then
+    for DS in synthetic fracatlas; do
+      python -m orthoagent.cli eval-scenarios "${LLM[@]}" --dataset "$DS" \
+        --data-root data/fracatlas-448 -v \
+        --out "$OUT/$TAG-$NAME-$DS.jsonl" --summary "$OUT/$TAG-$NAME-$DS.json" "$@" || true
+      push
+    done
+  fi
+  if has knee; then  # Module B agent, manual-label segmenter (isolates the LLM's part)
+    python -m orthoagent.cli eval-knee-agent "${LLM[@]}" --n 20 \
+      --out "$OUT/$TAG-$NAME-knee.jsonl" --summary "$OUT/$TAG-$NAME-knee.json" || true
     push
-  done
+  fi
+  if has combined; then  # T-046: both modules' tools on offer, combined prompt
+    python -m orthoagent.cli eval-scenarios "${LLM[@]}" --combined --dataset fracatlas \
+      --data-root data/fracatlas-448 -v --out "$OUT/$TAG-$NAME-combined-fracatlas.jsonl" \
+      --summary "$OUT/$TAG-$NAME-combined-fracatlas.json" "$@" || true
+    python -m orthoagent.cli eval-knee-agent "${LLM[@]}" --combined --n 20 \
+      --out "$OUT/$TAG-$NAME-combined-knee.jsonl" --summary "$OUT/$TAG-$NAME-combined-knee.json" || true
+    push
+  fi
 done
 echo "LLM_EVAL_DONE $TAG"
