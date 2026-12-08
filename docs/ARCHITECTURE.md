@@ -128,6 +128,12 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
 - **Knee tools** (`tools/knee_tools.py`): `KneeCaseStore` (OAIZIB cache) and a `KneeSegmenter`
   (`OracleKneeSegmenter` = manual labels, or `predictors.ModelKneeSegmenter` = our 3D U-Net).
   One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.
+  Knee X-rays: `KneeXrayStore` (KL cache) + a `KLGrader` (`OracleKLGrader` or
+  `predictors.ModelKLGrader`) behind `kl_grade` (`build_kl_registry`).
+- **One agent for all modules** (T-046): `registry.merge_registries(...)` joins the X-ray and
+  knee registries (a duplicate tool name raises), `COMBINED_SYSTEM_PROMPT` routes by case-id
+  prefix, `parse_report(text, (FractureReport, KneeReport))` accepts either contract, and the
+  rule teacher `RouterRuleBackend` dispatches to `RuleBackend` / `KneeRuleBackend`.
 
 ## 4. Flow 3: evaluation
 
@@ -137,7 +143,14 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
 - `evals/scenarios.py` (T-032) stresses the agent: paraphrase, injection, tool_error,
   unknown_case, distractors, unavailable. Rows stream to JSONL with full trajectories.
 - `evals/knee_eval.py` (T-045) compares the knee report's thickness with the same tool run on
-  the manual labels.
+  the manual labels (`--combined`: all modules' tools on offer, combined prompt).
+- `evals/scenarios.regrade` re-scores stored trajectories under the current gate, so a gate fix
+  never needs a GPU rerun (`orthoagent regrade`).
+- LLM runs: `scripts/colab/llm_eval.sh REPO FILE TAG [--stages xray,knee,combined]` serves a
+  GGUF with llama.cpp on a Colab GPU and pushes every result to the Hub (D-015).
+- Fine-tuning (T-034/T-035, D-019): `scripts/sft/train_gemma4_qlora.py` (Unsloth QLoRA,
+  tool-output spans masked by `evals/sft.train_spans`), wrapped end-to-end with GGUF export and
+  base-vs-fine-tuned eval by `scripts/colab/sft_e2e.sh`.
 The comparison grid that drives decisions:
 
 | Backend \ tools | oracle tools | our models as tools |

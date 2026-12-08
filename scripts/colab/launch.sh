@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launch a training config on a Colab GPU from the laptop (P-8, D-011).
-#   scripts/colab/launch.sh CONFIG.yaml[,CONFIG2.yaml,...] [--gpu T4|L4|A100] [--session NAME]
+#   scripts/colab/launch.sh CONFIG.yaml[,CONFIG2.yaml,...] [--gpu T4|L4|G4|H100|A100] [--session NAME]
 #                           [--train-args "..."]
 #   Several comma-separated configs run one after another on the same VM (Colab allows one GPU
 #   session at a time); the session is named after the first config's run id.
