@@ -67,6 +67,12 @@ Add anything you discover while working, with one line on why it matters.
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
+## Module B extensions
+- **B-x1 Ordinal KL loss:** CORAL/CORN or cumulative-link heads instead of plain cross-entropy
+  (T-044 baseline: QWK 0.811); KL1 is the weak grade (0.31 accuracy).
+- **B-x2 Calibration:** temperature-scale the KL and fracture classifiers on val; tools then
+  report honest probabilities (KL gave 0.9998 on single images).
+
 ## New modules
 - **C-1 Knee contact mechanics (physics):** module B meshes → FEBio contact model (cartilage
   as a biphasic or neo-Hookean material) → contact pressure maps. Then a GNN or neural-operator

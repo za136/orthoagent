@@ -59,7 +59,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | 🔄 code + config done, not trained |
 | T-042 | 3D GPU lessons: AMP, gradient checkpointing, batch/patch trade-offs, memory profiling | `docs/experiments/T-042.md` with peak-memory table | ⬜ |
 | T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ✅ |
-| T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | 🔄 data + metrics + config done, training queued |
+| T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ✅ test QWK 0.811, acc 0.661, AUROC KL≥2 0.920 (docs/experiments/T-044.md); `kl_grade` tool |
 | T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | 🔄 tools, report, gate, rule teacher, eval done; model row pending |
 | T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | 🔄 combined registry/prompt/router teacher done, rule passes all; LLM run pending |
 
