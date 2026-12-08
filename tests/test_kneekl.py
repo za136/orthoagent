@@ -11,7 +11,7 @@ from orthoagent.train.metrics_ordinal import ordinal_metrics, quadratic_weighted
 
 
 def make_fake_kneekl(root, per_class=3):
-    """Mimics the Chen 2018 zip: <split>/<KL>/<patient>_<knee>.png, 224x224 grayscale."""
+    """Mimics the Chen 2018 zip: <split>/<KL>/<patient><L|R>.png (auto_test: _<n>), 224 px."""
     from PIL import Image
 
     rng = np.random.default_rng(0)
@@ -26,7 +26,8 @@ def make_fake_kneekl(root, per_class=3):
                     arr = rng.integers(0, 40, (224, 224), dtype=np.uint8) + np.uint8(40 * kl)
                     buf = io.BytesIO()
                     Image.fromarray(arr, "L").save(buf, format="PNG")
-                    z.writestr(f"{split}/{kl}/{pid}_1.png", buf.getvalue())
+                    name = f"{pid}_1" if split == "auto_test" else f"{pid}L"
+                    z.writestr(f"{split}/{kl}/{name}.png", buf.getvalue())
     return path
 
 
@@ -112,3 +113,28 @@ def test_eval_kl_run(cache_root, tmp_path):
     s = summarize_kl(rows)
     assert {"qwk", "acc", "auroc_kl2", "confusion_true_x_pred"} <= set(s)
     assert sum(map(sum, s["confusion_true_x_pred"])) == 15
+
+
+def test_kl_grade_tool_and_agent(cache_root):
+    from orthoagent.agent.backends import KneeRuleBackend, RouterRuleBackend
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT, KNEE_SYSTEM_PROMPT, run_agent
+    from orthoagent.agent.report import FractureReport, KneeReport
+    from orthoagent.tools.knee_tools import KneeXrayStore, OracleKLGrader, build_kl_registry
+
+    store = KneeXrayStore(str(cache_root))
+    cid = store.case_ids("test")[0]
+    reg = build_kl_registry(store, OracleKLGrader())
+    out = reg.call("kl_grade", {"case_id": cid}).output
+    assert out["grade"] == store.get(cid).kl and out["source"].startswith("oracle")
+    assert len(out["probabilities"]) == 5 and out["grade_name"] in {
+        "none", "doubtful", "minimal", "moderate", "severe"
+    }  # fmt: skip
+    for backend, prompt, model in (
+        (KneeRuleBackend(), KNEE_SYSTEM_PROMPT, KneeReport),
+        (RouterRuleBackend(), COMBINED_SYSTEM_PROMPT, (FractureReport, KneeReport)),
+    ):
+        run = run_agent(backend, reg, f"KL grade for {cid}?", system_prompt=prompt,
+                        report_model=model)  # fmt: skip
+        assert run.grounded, run.violations
+        f = run.report.findings[0]
+        assert f.structure == "knee_xray" and f.kl_grade == out["grade"]

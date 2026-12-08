@@ -2,6 +2,8 @@
 
     segment_knee(case_id)                    structure volumes (mL) from the segmentation
     cartilage_thickness(case_id, structure)  regional thickness stats (tools/cartilage.py)
+    kl_grade(case_id)                        knee X-ray Kellgren-Lawrence grade 0-4 (T-044),
+                                             build_kl_registry, merged in by the caller
 
 Both work on one segmentation per case, made once and cached: the model is the expensive part.
 The segmenter is injected: OracleKneeSegmenter (manual labels; for testing the agent and as an
@@ -68,7 +70,9 @@ class OracleKneeSegmenter:
 
 
 class KneeCaseParams(BaseModel):
-    case_id: str = Field(description="Knee MRI case identifier, e.g. 'oaizib_001'.")
+    case_id: str = Field(
+        description="Knee case id: an MRI ('oaizib_001') or a knee X-ray ('kneexr-test-9003175_1')."
+    )
 
 
 class ThicknessParams(KneeCaseParams):
@@ -125,6 +129,83 @@ def build_knee_registry(
             "plate could not be measured.",
             ThicknessParams,
             thickness,
+        )
+    )
+    return reg
+
+
+# --- knee X-ray: Kellgren-Lawrence grade (T-044) -------------------------------------------
+
+
+@dataclass
+class KneeXray:
+    case_id: str
+    image: np.ndarray  # uint8 (224, 224)
+    kl: int | None  # reference grade (ground truth), None if unknown
+
+
+class KneeXrayStore:
+    """Knee radiographs from the KL cache (data/kneekl.py); ids like 'kneexr-test-9003175_1'."""
+
+    def __init__(self, root: str) -> None:
+        from orthoagent.data.kneekl import KneeKLCache
+
+        self.cache = KneeKLCache(root)
+
+    def get(self, case_id: str) -> KneeXray:
+        try:
+            n = self.cache.position(case_id)
+        except KeyError:
+            raise KeyError(f"unknown case id {case_id!r}") from None
+        return KneeXray(case_id, self.cache.image(n), self.cache.items[n]["kl"])
+
+    def case_ids(self, split: str, n: int | None = None) -> list[str]:
+        ids = [self.cache.items[i]["id"] for i in self.cache.indices(split)]
+        return ids[:n] if n is not None else ids
+
+
+class KLGrader(Protocol):
+    name: str
+
+    def probabilities(self, case: KneeXray) -> list[float]: ...
+
+
+class OracleKLGrader:
+    """The reference grade as a one-hot 'prediction'. For tests and upper bounds only."""
+
+    name = "oracle:reference-grade"
+
+    def probabilities(self, case: KneeXray) -> list[float]:
+        if case.kl is None:
+            raise ValueError(f"no reference grade for {case.case_id}")
+        return [1.0 if g == case.kl else 0.0 for g in range(5)]
+
+
+def build_kl_registry(store: KneeXrayStore, grader: KLGrader) -> ToolRegistry:
+    from orthoagent.data.kneekl import GRADES
+
+    reg = ToolRegistry()
+
+    def kl_grade(p: KneeCaseParams) -> dict:
+        probs = [round(float(v), 4) for v in grader.probabilities(store.get(p.case_id))]
+        g = int(np.argmax(probs))
+        return {
+            "case_id": p.case_id,
+            "status": "OK",
+            "grade": g,
+            "grade_name": GRADES[g],
+            "probability": probs[g],
+            "probabilities": probs,
+            "source": grader.name,
+        }
+
+    reg.register(
+        Tool(
+            "kl_grade",
+            "Kellgren-Lawrence osteoarthritis grade (0 none, 1 doubtful, 2 minimal, 3 moderate, "
+            "4 severe) of a knee X-ray, with the probability of each grade.",
+            KneeCaseParams,
+            kl_grade,
         )
     )
     return reg

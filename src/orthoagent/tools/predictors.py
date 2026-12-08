@@ -3,6 +3,7 @@
     ModelFracturePredictor     classifier run -> softmax probability (no box)       T-021
     DetectorFracturePredictor  CenterNet run  -> top peak score + its box           T-023
     ModelKneeSegmenter         3D U-Net run -> label volume for the knee tools        T-045
+    ModelKLGrader              KL classifier run -> grade probabilities (kl_grade)   T-044
     EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
                                box from the detector when the fused score says "fracture" T-025
 
@@ -162,3 +163,28 @@ class ModelKneeSegmenter:
                 autocast=ac,
             )
         return probs.argmax(0).to(torch.uint8).cpu().numpy()
+
+
+class ModelKLGrader:
+    """Our KL-grade classifier run (T-044) behind the kl_grade tool: softmax over grades 0-4."""
+
+    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu") -> None:
+        from orthoagent.models.classifier import build_classifier
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "classification" or self.cfg.model.num_classes != 5:
+            raise ValueError(f"{run_or_ckpt} is not a 5-grade classification run")
+        arch = self.cfg.model.model_copy(update={"pretrained": False})
+        self.model = build_classifier(arch).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.device, self._torch = device, torch
+
+    def probabilities(self, case) -> list[float]:
+        torch = self._torch
+        img = np.asarray(case.image, np.float32) / 255.0
+        x = torch.from_numpy(img)[None, None].to(self.device)
+        size = self.cfg.data.image_size
+        if x.shape[-1] != size:
+            x = torch.nn.functional.interpolate(x, size=(size, size), mode="bilinear")
+        with torch.no_grad():
+            return self.model(x).float().softmax(-1)[0].cpu().tolist()

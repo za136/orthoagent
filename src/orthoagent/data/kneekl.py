@@ -5,12 +5,15 @@ doi:10.17632/56rmx5bjcr.1, CC BY 4.0, built from the Osteoarthritis Initiative (
 Kaggle as `shashwatwork/knee-osteoarthritis-dataset-with-severity` (same CC BY 4.0). Real layout
 of the zip (verified 2026-12-08):
 
-    {train,val,test,auto_test}/{0..4}/<oai id>_<1|2>.png     224x224 grayscale knee crops
-    train 5778 / val 826 / test 1656 / auto_test 1526 images
+    {train,val,test}/{0..4}/<OAI patient id><L|R>.png    224x224 grayscale knee crops
+    auto_test/{0..4}/<OAI patient id>_<1|2>.png
+    train 5778 / val 826 / test 1656 / auto_test 1526 images (2889 / 413 / 828 / 811 patients)
 
-The official train/val/test split shares no OAI id across splits (checked 2026-12-08), so it
-is patient-level and we keep it (D-018). `auto_test` holds knees cropped by the authors'
-automatic detector, a robustness test set (also no shared ids with test).
+train/val/test share no patient (both knees of a patient sit in the same split; checked
+2026-12-08 on the 7-digit OAI id with the side suffix stripped), so the split is patient-level
+and we keep it (D-018). `auto_test` is NOT independent: all its 811 patients are test patients;
+it holds the test knees as cropped by the authors' automatic detector. Use it only as "same knees,
+automatic crops", never as a second test set.
 
 Cache (`prepare`, straight from the zip): images.npy uint8 [N, 224, 224] + index.json with
 per-item id ("kneexr-<split>-<stem>"), split, kl, file.

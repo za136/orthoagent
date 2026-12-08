@@ -308,7 +308,27 @@ def _knee(args: argparse.Namespace):
         if args.backend == "rule"
         else OpenAICompatBackend(args.base_url, args.model)
     )
-    return store, build_knee_registry(store, seg), backend
+    return store, _with_kl(args, build_knee_registry(store, seg)), backend
+
+
+def _with_kl(args: argparse.Namespace, reg):
+    """Add kl_grade (knee X-rays, T-044) when the KL cache is available (local or on the Hub)."""
+    from orthoagent.data.kneekl import ensure_cache
+    from orthoagent.tools.knee_tools import KneeXrayStore, OracleKLGrader, build_kl_registry
+    from orthoagent.tools.registry import merge_registries
+
+    try:
+        root = ensure_cache(args.kl_root, args.kl_hub)
+    except Exception as e:  # noqa: BLE001 - knee MRI tools still work without it
+        print(f"[kl_grade unavailable: {type(e).__name__}: {e}]", file=sys.stderr)
+        return reg
+    if args.kl_grader:
+        from orthoagent.tools.predictors import ModelKLGrader
+
+        grader = ModelKLGrader(args.kl_grader, device=args.device)
+    else:
+        grader = OracleKLGrader()
+    return merge_registries(reg, build_kl_registry(KneeXrayStore(str(root)), grader))
 
 
 def cmd_knee_agent(args: argparse.Namespace) -> int:
@@ -400,7 +420,7 @@ def _knee_registry(args: argparse.Namespace):
         args._knee_reg_parts = (store, seg)
     from orthoagent.tools.knee_tools import build_knee_registry
 
-    return build_knee_registry(*args._knee_reg_parts)
+    return _with_kl(args, build_knee_registry(*args._knee_reg_parts))
 
 
 def _combined_registry(args: argparse.Namespace):
@@ -573,6 +593,11 @@ def main(argv: list[str] | None = None) -> int:
     y.add_argument("--seed", type=int, default=0)
     y.set_defaults(fn=cmd_synth)
 
+    def kl_args(q: argparse.ArgumentParser) -> None:
+        q.add_argument("--kl-grader", default=None, help="KL classifier run (default: oracle)")
+        q.add_argument("--kl-root", default="data/kneekl-224")
+        q.add_argument("--kl-hub", default="Zainul123/orthoagent-data/kneekl-224")
+
     def agent_args(q: argparse.ArgumentParser) -> None:
         q.add_argument("--backend", choices=["rule", "openai"], default="rule")
         q.add_argument("--base-url", default="http://localhost:11434/v1")
@@ -595,6 +620,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--device", default="cpu")
         q.add_argument("--knee-root", default="data/oaizib-u8")
         q.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
+        kl_args(q)
 
     tl = sub.add_parser("tools", help="print tool schemas")
     agent_args(tl)
@@ -615,6 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--device", default="cpu")
         q.add_argument("--data-root", default="data/oaizib-u8")
         q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")
+        kl_args(q)
 
     ak = sub.add_parser("ask", help="T-046: one agent for X-ray AND knee cases")
     ak.add_argument("--case", default="synth-test-0001")

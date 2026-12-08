@@ -171,8 +171,10 @@ when the gate changes.
 **Context.** T-044 needs knee radiographs with Kellgren-Lawrence grades. The Chen 2018 dataset
 (Mendeley, CC BY 4.0, from OAI; mirrored on Kaggle) has 224 px knee crops in train/val/test plus
 an `auto_test` set cropped by the authors' detector.
-**Decision.** Use it with its official split: no OAI id appears in two splits (checked), so it is
-patient-level. Report test QWK (headline), accuracy, MAE in grades and AUROC for KL>=2, plus
-`auto_test` as a robustness check. Plain cross-entropy first; ordinal losses come later, only if
+**Decision.** Use it with its official split: no OAI patient appears in two of train/val/test
+(checked on the 7-digit OAI id with the L/R suffix stripped; a first check that compared whole
+file stems was wrong and was redone), so it is patient-level. Report test QWK (headline),
+accuracy, MAE in grades and AUROC for KL>=2. `auto_test` is the SAME 811 test patients with
+automatic crops: report it only as a crop-robustness check, never as independent test data. Plain cross-entropy first; ordinal losses come later, only if
 QWK says they're worth it. Cache `data/kneekl-224`, mirrored at `Zainul123/orthoagent-data/kneekl-224`.
 **Revisit if** we get OAI access directly (larger, multi-visit, needs a patient-level split).

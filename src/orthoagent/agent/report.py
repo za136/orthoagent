@@ -45,7 +45,8 @@ class FractureReport(BaseModel):
 
 class KneeFinding(BaseModel):
     structure: str = Field(
-        description="femoral_cartilage | medial_tibial_cartilage | lateral_tibial_cartilage."
+        description="femoral_cartilage | medial_tibial_cartilage | lateral_tibial_cartilage | "
+        "knee_xray (for a KL grade)."
     )
     status: str = Field(description="The tool's status: OK, NOT_FOUND, NO_BONE, ...")
     mean_thickness_mm: float | None = Field(
@@ -60,6 +61,14 @@ class KneeFinding(BaseModel):
         None,
         description="% of points below the thin cut-off.",
         json_schema_extra={"from": ["pct_below_thin"]},
+    )
+    kl_grade: int | None = Field(
+        None,
+        description="Copied from kl_grade (knee X-ray).",
+        json_schema_extra={"from": ["grade"]},
+    )
+    grade_probability: float | None = Field(
+        None, description="Copied from kl_grade.", json_schema_extra={"from": ["probability"]}
     )
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
 

@@ -50,7 +50,10 @@ class ScriptedBackend:
 
 
 _CASE = re.compile(r"\bcase\s+([A-Za-z0-9_.\-]+)", re.IGNORECASE)
-_KNOWN_ID = re.compile(r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+)\b")
+_KNOWN_ID = re.compile(
+    r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+"
+    r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d))\b"
+)
 MAX_RETRIES = 2  # transient tool errors are retried this many times
 
 
@@ -164,6 +167,8 @@ class KneeRuleBackend:
         if not case_id:
             return AssistantTurn(content="No case id found in the request.")
         done = _tool_outputs(messages)
+        if case_id.startswith("kneexr-"):
+            return self._xray(case_id, done)
         names = {
             tc["id"]: tc["function"]
             for m in messages
@@ -237,6 +242,34 @@ class KneeRuleBackend:
         text = "Mean cartilage thickness: " + ", ".join(parts) + "."
         return RuleBackend._final(case_id, findings, text)
 
+    @staticmethod
+    def _xray(case_id: str, done: dict) -> AssistantTurn:
+        """Knee X-ray: kl_grade -> one 'knee_xray' finding."""
+        calls = [(cid, out) for cid, (name, out) in done.items() if name == "kl_grade"]
+        if not calls:
+            return RuleBackend._call("g1", "kl_grade", case_id)
+        cid, out = calls[-1]
+        if "error" in out:
+            if "unknown case" in str(out["error"]):
+                return RuleBackend._final(
+                    case_id, [], f"Case {case_id} was not found; no assessment."
+                )
+            if len(calls) <= MAX_RETRIES:
+                return RuleBackend._call(f"g1-retry{len(calls)}", "kl_grade", case_id)
+            return RuleBackend._final(case_id, [], f"Could not grade case {case_id}: tool failed.")
+        finding = {
+            "structure": "knee_xray",
+            "status": out["status"],
+            "kl_grade": out["grade"],
+            "grade_probability": out["probability"],
+            "evidence": [cid],
+        }
+        text = (
+            f"Kellgren-Lawrence grade {out['grade']} ({out['grade_name']}), "
+            f"probability {out['probability']}."
+        )
+        return RuleBackend._final(case_id, [finding], text)
+
 
 class RouterRuleBackend:
     """T-046 teacher: the X-ray or the knee rule policy, chosen by the case id's kind."""
@@ -249,7 +282,8 @@ class RouterRuleBackend:
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
         user = next(m["content"] for m in messages if m["role"] == "user")
         cid = find_case_id(user) or ""
-        return (self._knee if cid.startswith("oaizib_") else self._xray).chat(messages, tools)
+        knee = cid.startswith(("oaizib_", "kneexr-"))
+        return (self._knee if knee else self._xray).chat(messages, tools)
 
 
 class OpenAICompatBackend:
