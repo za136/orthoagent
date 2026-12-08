@@ -18,6 +18,7 @@ training process's env: never argv, never printed.
 Tested by tests/test_colab_launcher.py (importing this file must stay side-effect free).
 """
 
+import contextlib
 import os
 import re
 import shlex
@@ -136,10 +137,8 @@ def kill(pid_file: str = PID, log: str = LOG) -> None:
     log finished: the wrapper died too, so nobody else writes OA_EXIT, and without it the next
     launch would refuse ("a run is already going")."""
     pid = int(Path(pid_file).read_text())
-    try:
+    with contextlib.suppress(ProcessLookupError):  # already dead is fine
         os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
     with open(log, "a") as f:
         f.write(f"\nOA_EXIT {KILLED_RC}\n")
     print(f"KILLED process group {pid}", flush=True)

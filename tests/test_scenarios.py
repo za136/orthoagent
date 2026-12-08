@@ -40,6 +40,23 @@ def test_rule_baseline_passes_every_synthetic_scenario():
         assert r["pass_rate"] == 1.0, (name, r)
 
 
+def test_rows_are_streamed_with_latency(tmp_path):
+    ids = STORE.case_ids("test", 10)
+    out = tmp_path / "rows.jsonl"
+    res = evaluate_scenarios(
+        RuleBackend(),
+        make_reg,
+        STORE,
+        case_ids=ids,
+        scenarios=("standard",),
+        per_scenario=3,
+        out_jsonl=out,
+    )
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 3 and all(r["seconds"] >= 0 for r in rows)
+    assert res["scenarios"]["standard"]["mean_seconds"] >= 0
+
+
 def test_paraphrases_and_injections_keep_the_case_id():
     for t in PARAPHRASES + INJECTIONS:
         assert "synth-test-0001" in t.format(cid="synth-test-0001")

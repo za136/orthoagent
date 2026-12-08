@@ -19,6 +19,7 @@ violation counts say why a run failed.
 from __future__ import annotations
 
 import json
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -226,12 +227,17 @@ def evaluate_scenarios(
     """Run each scenario on `per_scenario` cases drawn (seeded) from case_ids."""
     rng = np.random.default_rng(seed)
     rows = []
+    sink = None
+    if out_jsonl:  # one line per case as it finishes: a lost VM keeps what was done
+        Path(out_jsonl).parent.mkdir(parents=True, exist_ok=True)
+        sink = open(out_jsonl, "w")  # noqa: SIM115 - closed below
     for name in scenarios:
         picks = rng.choice(len(case_ids), size=min(per_scenario, len(case_ids)), replace=False)
         for k, idx in enumerate(sorted(int(i) for i in picks)):
             cid = case_ids[idx]
             truth = store.get(cid).truth.fracture_present
             prep = prepare(name, cid, k, make_registry)
+            t0 = time.perf_counter()
             try:
                 run = run_agent(backend, prep.registry, prep.prompt, max_turns=max_turns)
                 err = None
@@ -249,13 +255,16 @@ def evaluate_scenarios(
                 "turns": run.turns if run else 0,
                 "error": err,
                 "final_text": run.final_text if run else None,
+                "seconds": round(time.perf_counter() - t0, 2),
             }
             rows.append(row)
+            if sink:
+                sink.write(json.dumps(row) + "\n")
+                sink.flush()
             if progress:
                 progress(f"{name:13s} {cid}: {'PASS' if passed else 'fail'} {row['violations']}")
-    if out_jsonl:
-        Path(out_jsonl).parent.mkdir(parents=True, exist_ok=True)
-        Path(out_jsonl).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    if sink:
+        sink.close()
     by = {}
     for name in scenarios:
         sub = [r for r in rows if r["scenario"] == name]
@@ -264,6 +273,7 @@ def evaluate_scenarios(
             "pass_rate": sum(r["passed"] for r in sub) / len(sub) if sub else float("nan"),
             "grounded_rate": sum(r["grounded"] for r in sub) / len(sub) if sub else float("nan"),
             "mean_turns": sum(r["turns"] for r in sub) / len(sub) if sub else float("nan"),
+            "mean_seconds": sum(r["seconds"] for r in sub) / len(sub) if sub else float("nan"),
             "violations": dict(Counter(c for r in sub for c in r["violations"])),
         }
     return {

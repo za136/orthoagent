@@ -4,13 +4,19 @@
 # Launched by: scripts/colab/launch.sh CONFIG --cmd shell --session oa-llm \
 #     --train-args "scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf base"
 # Results: /content/llm_eval/<TAG>-<think|nothink>-<dataset>.{jsonl,json} + rule-fracatlas.json;
-# fetch with `colab download`.
+# also pushed to the HF Hub: <OA_RESULTS_REPO>/llm_eval/<TAG>/ after every step.
 # MODEL_REPO may be a local directory (a GGUF we exported in T-035) instead of an HF repo.
 set -euo pipefail
 PORT=${OA_LLM_PORT:-8188}  # Colab's own node server already listens on 8080
 REPO=$1; FILE=$2; TAG=$3; shift 3
 B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
 OUT=/content/llm_eval; mkdir -p "$OUT"
+# Results live on the VM only until pushed: push after every step (a VM was lost on 2026-12-08).
+RESULTS_REPO=${OA_RESULTS_REPO:-Zainul123/orthoagent-runs}
+push() {
+  python -c "from huggingface_hub import upload_folder as u; u(repo_id='$RESULTS_REPO', folder_path='$OUT', path_in_repo='llm_eval/$TAG', commit_message='llm_eval $TAG')" \
+    || echo "WARN: push to $RESULTS_REPO failed (results still in $OUT)"
+}
 cd /content
 if [[ ! -f /content/llama/.ok-$B ]]; then
   for f in "llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz" "cudart-llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz"; do
@@ -31,6 +37,7 @@ export LD_LIBRARY_PATH="/content/llama:${LD_LIBRARY_PATH:-/usr/lib64-nvidia}"
 cd /content/orthoagent
 python -m orthoagent.cli eval-scenarios --backend rule --dataset fracatlas --data-root data/fracatlas-448 \
   --summary "$OUT/rule-fracatlas.json" "$@" > /dev/null
+push
 # Two variants: the model's default (it reasons before answering) and reasoning disabled.
 for V in "think|" "nothink|--reasoning-budget 0"; do
   NAME=${V%%|*}; EXTRA=${V#*|}
@@ -44,7 +51,8 @@ for V in "think|" "nothink|--reasoning-budget 0"; do
   for DS in synthetic fracatlas; do
     python -m orthoagent.cli eval-scenarios --backend openai --base-url http://127.0.0.1:$PORT/v1 \
       --model oa-model --dataset "$DS" --data-root data/fracatlas-448 -v \
-      --out "$OUT/$TAG-$NAME-$DS.jsonl" --summary "$OUT/$TAG-$NAME-$DS.json" "$@"
+      --out "$OUT/$TAG-$NAME-$DS.jsonl" --summary "$OUT/$TAG-$NAME-$DS.json" "$@" || true
+    push
   done
 done
 echo "LLM_EVAL_DONE $TAG"
