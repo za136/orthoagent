@@ -17,6 +17,8 @@ what is unverified. History goes in git and DECISIONS.md.
     (fixed after T-031 showed false positives). `orthoagent regrade` re-scores stored
     trajectories under the current gate.
   - T-033 SFT v1: 4000 teacher trajectories (X-ray only), private `Zainul123/orthoagent-sft/v1`.
+    SFT v2 (T-046, `orthoagent sft-mix`): v1 under the combined prompt + 397 knee-MRI + 867
+    knee-X-ray runs = 5264, `.../v2` (CC BY-NC: OAIZIB-CM). The fine-tune trains on v2.
   - T-031 MedGemma 2 E4B Q4 on Colab L4: **running** (session `oa-llm`, autostop watcher).
     Partial think/synthetic: standard 20/20, paraphrase 20/20, injection 17/20, tool_error 18/20,
     unknown_case 18/20 after regrade (13 of those were silent: empty final answer).

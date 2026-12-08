@@ -2,7 +2,7 @@
 # Runs ON a Colab GPU VM (T-034/T-035, D-019): QLoRA-fine-tune Gemma 4 E4B on our SFT data,
 # export a q4_k_m GGUF, then evaluate base vs fine-tuned with scripts/colab/llm_eval.sh.
 #   scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-sft --gpu L4 \
-#     --train-args "scripts/colab/sft_e2e.sh Zainul123/orthoagent-gemma4-e4b-sft 450 --per-scenario 20"
+#     --train-args "scripts/colab/sft_e2e.sh Zainul123/orthoagent-gemma4-e4b-sft 650 --per-scenario 20"
 # Training resumes from the Hub after a lost VM (see train_gemma4_qlora.py); eval results are
 # pushed by llm_eval.sh. Set SKIP_BASE=1 to skip the base-model eval.
 set -euo pipefail

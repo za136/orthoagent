@@ -189,7 +189,9 @@ the teacher's 100%), so D-005's "fine-tune only if the base underperforms" condi
 
 **Decision.** The student is `unsloth/gemma-4-E4B-it`: Apache-2.0, ungated, the same E4B size
 and Gemma chat/tool template family. Recipe: Unsloth QLoRA (4-bit, r=16, language layers only),
-trained on SFT v1 (T-033). Labels cover only the model's own text: tool calls, the
+trained on SFT v2 (`orthoagent sft-mix`: v1's 4000 X-ray trajectories re-posed under the
+combined prompt with every module's tools, plus 397 knee-MRI and 867 knee-X-ray teacher runs; so
+one student serves both modules, T-046), about one epoch (650 steps x 8). Labels cover only the model's own text: tool calls, the
 `<|tool_response>` hand-over token and the final report. Gemma renders tool RESULTS inside the
 model turn, so plain "train on responses" would teach the student to predict tool outputs, which
 is exactly the fabrication the grounding gate exists to stop. Those spans are masked

@@ -12,7 +12,7 @@ Preemption-safe like our trainer: checkpoints every --save-steps go to the priva
 Output: <work>/gguf/*.gguf (q4_k_m) uploaded to the private repo <out-repo>-gguf.
 
     python scripts/sft/train_gemma4_qlora.py --data-repo Zainul123/orthoagent-sft --data-dir v1 \
-        --out-repo Zainul123/orthoagent-gemma4-e4b-sft --max-steps 450
+        --out-repo Zainul123/orthoagent-gemma4-e4b-sft --max-steps 650
 """
 
 from __future__ import annotations
@@ -56,11 +56,11 @@ def encode(rows, tok, render, max_seq):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-repo", default="Zainul123/orthoagent-sft")
-    ap.add_argument("--data-dir", default="v1")
+    ap.add_argument("--data-dir", default="v2")  # T-046: X-ray + knee (sft-mix)
     ap.add_argument("--model", default="unsloth/gemma-4-E4B-it")
     ap.add_argument("--out-repo", required=True)
     ap.add_argument("--work", default="/content/sft")
-    ap.add_argument("--max-steps", type=int, default=450)
+    ap.add_argument("--max-steps", type=int, default=650)  # ~1 epoch of v2 at bs 2 x accum 4
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--r", type=int, default=16)
     ap.add_argument("--max-seq", type=int, default=2304)  # v2 knee MRI examples reach ~2100
