@@ -36,21 +36,28 @@ Kaggle.
 - Baseline: nnU-Net on the same split, if compute allows (it is the strong default for this
   kind of data).
 
-## Tools
+## Tools (built: `tools/knee_tools.py`, T-045)
 | Tool | Output |
 |---|---|
-| `segment_knee(case_id)` | status, label volume id, per-structure volume (mm³), source |
-| `cartilage_thickness(case_id, structure)` | mean/median/min thickness (mm) per region, % area below a threshold |
-| `kl_grade(xray_id)` | grade 0–4, probabilities |
+| `segment_knee(case_id)` | status, `volumes_ml` per structure, source (oracle or `model:<run>@step`) |
+| `cartilage_thickness(case_id, structure)` | status, mean/median/p5/max mm, `pct_below_thin` (< 1.5 mm), n_points; femoral also medial/lateral regions. `structure` is a schema enum |
+| `kl_grade(xray_id)` | grade 0–4, probabilities (T-044, not built) |
+
+Agent: `orthoagent knee-agent --case oaizib_401 [--segmenter runs/<knee run>]`, teacher
+`KneeRuleBackend`, contract `KneeReport`, prompt `KNEE_SYSTEM_PROMPT`. Example (manual labels,
+oaizib_401): femoral 2.31 mm, medial tibial 1.47 mm, lateral tibial 1.58 mm, grounded.
 
 ### Cartilage thickness (deterministic, T-043)
-For each cartilage voxel on the bone–cartilage interface, measure the distance to the
-outer cartilage surface along the surface normal, or as a robust first version, 2× the
-Euclidean distance transform of the cartilage mask at its medial axis. Convert with the real
-voxel spacing (anisotropic: 0.36×0.36×0.7 mm). Tests use synthetic shells of known thickness.
-A pure-Python reference stays even if a faster version comes later.
+Built (`tools/cartilage.py`): for every cartilage voxel on the bone–cartilage interface, the
+Euclidean distance (real anisotropic spacing, scipy EDT with `sampling`) to the nearest outer
+cartilage surface voxel, plus one voxel step. Femoral cartilage is split medial/lateral at the
+mid-plane between the tibial plates. Tested on synthetic shells of known thickness and against a
+brute-force numpy reference. Caveat: plate edges are thin by construction, so `p5_mm` and
+`pct_below_thin` include an edge effect; compare them between knees, not to clinical cut-offs.
 
 ## Eval
+`orthoagent eval-knee --run R --split test` (Dice + thickness error per volume) and
+`orthoagent eval-knee-agent --segmenter R` (agent reports vs manual-label thickness). Planned:
 Dice per structure; thickness error vs thickness computed from the manual labels (ground
 truth); KL kappa; agent grounded_rate and report accuracy against label-derived truth.
 

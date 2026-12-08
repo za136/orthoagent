@@ -97,34 +97,47 @@ backend.chat(messages, tool_schemas) ──► tool_calls ──► ToolRegistry
    └──────────────────── tool messages (JSON outputs) ◄───────────────────────────┘
    │
    ▼  (no more tool calls)
-final text ──► parse_report ──► FractureReport ──► check_report (grounding gate) ──► AgentRun
+final text ──► parse_report(text, ReportModel) ──► check_report (grounding gate) ──► AgentRun
 ```
 
 - **Backends** (`agent/backends.py`) all implement `chat(messages, tools) -> AssistantTurn`:
-  - `RuleBackend`: deterministic baseline with no LLM. The floor any LLM agent must beat.
+  - `RuleBackend` (X-ray) / `KneeRuleBackend` (knee): deterministic baselines with no LLM. The
+    floor any LLM agent must beat, and the teachers for SFT data (T-033).
   - `ScriptedBackend`: replays turns, for tests.
   - `OpenAICompatBackend`: any `/v1/chat/completions` server (Ollama, llama.cpp server, vLLM,
     LM Studio). Local MedGemma/Gemma and our fine-tuned model run through this.
 - **Tools** (`tools/registry.py`): a name, a description, a pydantic params model and a
   function that returns a JSON dict. `schemas()` emits the OpenAI function format. `call()`
   validates arguments, never raises (errors come back as `ok=false` results) and assigns call
-  ids.
-- **Report contract** (`agent/report.py`): `FractureReport{case_id, findings[], impression}`.
-  Each finding cites `evidence` = the call_ids it used.
-- **Grounding gate** (`agent/grounding.py`): every numeric field must be a rounding of a number
+  ids. The loop puts the `call_id` inside each tool message's JSON content too, because chat
+  templates (Gemma) drop `tool_call_id`, and the model must be able to cite it.
+- **Report contracts** (`agent/report.py`): `FractureReport` (Module A) and `KneeReport`
+  (Module B), both `{case_id, findings[], impression}`. Each finding cites `evidence` = the
+  call_ids it used (a lone string is accepted as a one-item list, D-017). `run_agent` takes
+  `system_prompt` and `report_model`, so one loop serves every module.
+- **Grounding gate** (`agent/grounding.py`): generic over report contracts. Every numeric
+  finding field (whatever its name) must be a rounding of a number
   in the cited tool outputs, and every number in the impression text must be a rounding of
   some tool number. `fracture_present` must not contradict the detector. Cited calls must exist
   and must have succeeded. Violation codes are listed in the module docstring.
 - **Swappable components behind tools** (`tools/xray_tools.py`): `CaseStore` (where images
   come from), `FracturePredictor`, `FragmentSegmenter`. Oracles (ground truth) exist so the
   whole agent stack can be built and evaluated before the models exist (D-004).
-  `tools/predictors.py::ModelFracturePredictor` replaces the oracle with a checkpoint we
-  trained.
+  `tools/predictors.py` replaces the oracles with runs we trained: `ModelFracturePredictor`,
+  `DetectorFracturePredictor`, `EnsemblePredictor` (mean probability, D-016).
+- **Knee tools** (`tools/knee_tools.py`): `KneeCaseStore` (OAIZIB cache) and a `KneeSegmenter`
+  (`OracleKneeSegmenter` = manual labels, or `predictors.ModelKneeSegmenter` = our 3D U-Net).
+  One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.
 
 ## 4. Flow 3: evaluation
 
-`evals/agent_eval.py` runs an agent over N synthetic cases and reports grounded_rate,
-detection_accuracy, angulation_mae_deg, angulation_coverage, mean_turns and violation_counts.
+- `evals/agent_eval.py` runs the X-ray agent over N cases (synthetic or FracAtlas) and reports
+  grounded_rate, detection accuracy/sensitivity/specificity, angulation_mae_deg (where truth
+  exists), mean_turns and violation_counts.
+- `evals/scenarios.py` (T-032) stresses the agent: paraphrase, injection, tool_error,
+  unknown_case, distractors, unavailable. Rows stream to JSONL with full trajectories.
+- `evals/knee_eval.py` (T-045) compares the knee report's thickness with the same tool run on
+  the manual labels.
 The comparison grid that drives decisions:
 
 | Backend \ tools | oracle tools | our models as tools |
@@ -173,5 +186,5 @@ Everything else (trainer, cloud seam, registry, loop, gate, backends) is reused.
   the fracture, not the fragments (see the module A doc, open problem A-1).
 - Pixel distances are not millimetres on X-rays without a calibration marker. Tools return
   `UNCALIBRATED` instead of mm.
-- `HubStore` and the Kaggle launcher are written but not yet exercised against the real
-  services (HANDOFF lists this as T-012).
+- The Kaggle launcher is written but not yet exercised live (Colab is the GPU workhorse; HubStore
+  is verified live since T-012).
