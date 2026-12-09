@@ -22,30 +22,39 @@ def exp():
     return mod
 
 
-def test_all_adapter_tensors_loaded_passes(exp):
-    norms = {"l0.q_proj.lora_B": 0.3, "l0.v_proj.lora_B": 0.1}
-    assert exp.check_adapter_loaded(n_file_b=2, b_norms=norms) == 2
+F = "base_model.model.model.language_model.layers.{}.self_attn.{}_proj.lora_B.weight"
+M = "base_model.model.model.language_model.layers.{}.self_attn.{}_proj.lora_B.default.weight"
 
 
-def test_untouched_lora_b_means_the_adapter_did_not_load(exp):
+def test_model_matching_the_file_passes(exp):
+    file = {F.format(0, "q"): 0.3, F.format(30, "k"): 0.0}
+    model = {M.format(0, "q"): 0.3001, M.format(30, "k"): 0.0}
+    assert exp.check_adapter_loaded(file, model) == 2
+
+
+def test_zero_in_the_file_is_not_a_load_failure(exp):
+    """Gemma 4 E4B: layers 24-41 reuse earlier layers' KV cache, so their k/v LoRA never gets a
+    gradient and is saved as zeros (2026-12-09: 36 of 294). That is the trained state."""
+    file = {F.format(0, "q"): 0.3, F.format(24, "k"): 0.0, F.format(24, "v"): 0.0}
+    model = {M.format(0, "q"): 0.3, M.format(24, "k"): 0.0, M.format(24, "v"): 0.0}
+    assert exp.check_adapter_loaded(file, model) == 3
+
+
+def test_trained_weight_left_at_zero_init_is_refused(exp):
+    file = {F.format(0, "q"): 0.3, F.format(0, "v"): 0.2}
+    model = {M.format(0, "q"): 0.3, M.format(0, "v"): 0.0}
     with pytest.raises(SystemExit, match="1 of 2"):
-        exp.check_adapter_loaded(n_file_b=2, b_norms={"a.lora_B": 0.3, "b.lora_B": 0.0})
+        exp.check_adapter_loaded(file, model)
 
 
-def test_fewer_lora_modules_than_the_file_holds_is_refused(exp):
-    with pytest.raises(SystemExit, match="file has 3"):
-        exp.check_adapter_loaded(n_file_b=3, b_norms={"a.lora_B": 0.3, "b.lora_B": 0.2})
+def test_module_count_mismatch_is_refused(exp):
+    file = {F.format(0, "q"): 0.3, F.format(0, "v"): 0.2}
+    with pytest.raises(SystemExit, match="file has 2"):
+        exp.check_adapter_loaded(file, {M.format(0, "q"): 0.3})
 
 
-def test_no_lora_modules_is_refused(exp):
+def test_empty_or_all_zero_adapter_is_refused(exp):
     with pytest.raises(SystemExit):
-        exp.check_adapter_loaded(n_file_b=0, b_norms={})
-
-
-def test_count_lora_b_tensors_in_an_adapter_file(exp):
-    keys = [
-        "base_model.model.model.language_model.layers.0.self_attn.q_proj.lora_A.weight",
-        "base_model.model.model.language_model.layers.0.self_attn.q_proj.lora_B.weight",
-        "base_model.model.model.language_model.layers.0.mlp.up_proj.lora_B.weight",
-    ]
-    assert exp.count_lora_b(keys) == 2
+        exp.check_adapter_loaded({}, {})
+    with pytest.raises(SystemExit, match="all zero"):
+        exp.check_adapter_loaded({F.format(0, "q"): 0.0}, {M.format(0, "q"): 0.0})

@@ -279,9 +279,12 @@ empty, so no eval ran.
 the Hub: PEFT merges `final/` into the bf16 base (`unsloth/gemma-4-E4B-it`, the 16-bit twin of the
 4-bit base trained on) on the CPU, then convert_hf_to_gguf.py from the source of the SAME llama.cpp
 release that serves the eval (b13056, `scripts/colab/llama_install.sh`), then that release's
-`llama-quantize` to Q4_K_M. It refuses to export unless every lora_B in the adapter file reached
-the model nonzero: a key PEFT fails to map stays at its zero init and would silently export the
-base model under the SFT name (checked on the meta device locally: 294/294 modules map). Provenance
+`llama-quantize` to Q4_K_M. It refuses to export unless every lora_B in the model equals the adapter
+file's (L1 norm, per module): a key PEFT fails to map stays at its zero init and would silently
+export the base model under the SFT name (checked on the meta device locally: 294/294 modules
+map). "Nonzero" is not the test: Gemma 4 E4B's KV-shared layers 24-41 reuse earlier layers' K/V,
+so their k/v LoRA never gets a gradient and is saved as zeros (36 of 294; the first export run
+stopped on exactly that). Provenance
 (adapter commit sha, base, llama.cpp tag) goes to `export.json` next to the GGUF.
 `sft_e2e.sh REPO 0 ...` skips training and exports + evaluates the Hub adapter.
 

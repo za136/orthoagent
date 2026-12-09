@@ -28,27 +28,26 @@ LLAMA_BIN = Path("/content/llama")
 LLAMA_SRC = Path("/content/llama.cpp")
 
 
-def count_lora_b(keys) -> int:
-    """How many LoRA B matrices an adapter file holds (one per adapted module)."""
-    return sum(1 for k in keys if ".lora_B." in k)
+def check_adapter_loaded(file_b: dict[str, float], model_b: dict[str, float]) -> int:
+    """Refuse to export unless every lora_B in the model equals the adapter file's.
 
-
-def check_adapter_loaded(n_file_b: int, b_norms: dict[str, float]) -> int:
-    """Refuse to export unless every adapter tensor reached the model.
-
-    PEFT initialises lora_B to zero: a key it fails to map stays zero and the merge silently
-    gives back the base model. So: as many LoRA modules as the file has, none of them zero.
+    PEFT initialises lora_B to zero, so a key it fails to map stays zero and the merge silently
+    gives back the base model. Zero alone is no proof, though: Gemma 4 E4B's KV-shared layers
+    (24-41) never train their k/v LoRA, which the file stores as zeros. So compare the |sum| of
+    each tensor with the file's, module by module (PEFT names add `.default`).
     """
-    if n_file_b == 0 or not b_norms:
-        raise SystemExit("no LoRA modules: the adapter is empty or did not attach")
-    if len(b_norms) != n_file_b:
-        raise SystemExit(f"model has {len(b_norms)} LoRA modules, adapter file has {n_file_b}")
-    zero = [k for k, v in b_norms.items() if v == 0.0]
-    if zero:
+    model = {k.replace(".default.", "."): v for k, v in model_b.items()}
+    if not file_b or not any(file_b.values()):
+        raise SystemExit("adapter file has no lora_B weights, or they are all zero")
+    if model.keys() != file_b.keys():
+        raise SystemExit(f"model has {len(model)} LoRA modules, adapter file has {len(file_b)}")
+    bad = [k for k, v in file_b.items() if abs(model[k] - v) > 1e-2 * max(abs(v), 1e-8)]
+    if bad:
         raise SystemExit(
-            f"{len(zero)} of {len(b_norms)} lora_B weights are zero (not loaded), e.g. {zero[0]}"
+            f"{len(bad)} of {len(file_b)} lora_B weights differ from the adapter file "
+            f"(not loaded?), e.g. {bad[0]}: file {file_b[bad[0]]}, model {model[bad[0]]}"
         )
-    return len(b_norms)
+    return len(file_b)
 
 
 def merge(base: str, lora_dir: Path, out: Path) -> None:
@@ -64,14 +63,13 @@ def merge(base: str, lora_dir: Path, out: Path) -> None:
         base_dir, dtype=torch.bfloat16, device_map="cpu"
     )
     model = PeftModel.from_pretrained(model, str(lora_dir))
+    l1 = lambda t: float(t.detach().float().abs().sum())  # noqa: E731
     with safe_open(str(lora_dir / "adapter_model.safetensors"), "pt") as f:
-        n_file_b = count_lora_b(f.keys())
-    norms = {
-        n: float(p.detach().float().abs().sum())
-        for n, p in model.named_parameters()
-        if ".lora_B." in n
-    }
-    print(f"adapter loaded: {check_adapter_loaded(n_file_b, norms)} LoRA modules", flush=True)
+        file_b = {k: l1(f.get_tensor(k)) for k in f.keys() if ".lora_B." in k}
+    model_b = {n: l1(p) for n, p in model.named_parameters() if ".lora_B." in n}
+    n_ok = check_adapter_loaded(file_b, model_b)
+    n_zero = sum(v == 0 for v in file_b.values())
+    print(f"adapter loaded: {n_ok} LoRA modules match the file ({n_zero} untrained)", flush=True)
     model = model.merge_and_unload()
     model.save_pretrained(str(out), max_shard_size="5GB")
     # tokenizer, chat template, processor/generation configs: the base's, unchanged by training
