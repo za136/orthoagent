@@ -75,6 +75,10 @@ Add anything you discover while working, with one line on why it matters.
   gate's violations and repairs it (a bounded retry loop). Measure the gain.
 - **G-2 Multi-module router:** one agent picks between the X-ray and knee tool sets.
 - **G-3 Preference tuning (DPO)** on pairs of grounded vs ungrounded reports, after SFT.
+- **G-9 Low-entropy SFT data (T-034):** the QLoRA loss fell to ~1e-5 by step 100 of 650: the rule
+  teacher's trajectories are templates, so most of the epoch taught nothing new. Robustness
+  (paraphrase, injection, tool error) is where it shows. Try paraphrased user turns and varied
+  report wording in the teacher, and stop at ~150 steps (cheaper, maybe less over-templated).
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
@@ -83,6 +87,12 @@ Add anything you discover while working, with one line on why it matters.
   (T-044 baseline: QWK 0.811); KL1 is the weak grade (0.31 accuracy).
 - **B-x2 Calibration:** temperature-scale the KL and fracture classifiers on val; tools then
   report honest probabilities (KL gave 0.9998 on single images).
+- **B-x3 Thickness bias (T-041):** masks from our U-Net give cartilage +0.10-0.13 mm thicker than
+  the manual labels on every plate (90% of femoral plates over). Options: fit a per-plate offset
+  on val and apply it in the tool (and report it), boundary-weighted loss, or a threshold on the
+  softmax above 0.5 for cartilage. Until then thickness is fine cross-sectionally, NOT for change
+  over time. Check whether the offset is constant across thickness (Bland-Altman on val).
+- **B-x4 nnU-Net baseline** on the D-014 split (T-041 plain U-Net: test cartilage Dice 0.859).
 
 ## New modules
 - **C-1 Knee contact mechanics (physics):** module B meshes → FEBio contact model (cartilage
