@@ -29,6 +29,10 @@ Add anything you discover while working, with one line on why it matters.
   into a uint8 memmap (cached on the HF Hub / Kaggle Dataset), and store real datasets as
   pre-resized uint8 arrays; do augmentation on the GPU. Measure with `orthoagent bench`.
 
+- **P-11 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
+  (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during
+  warmup). Also log `max_memory_reserved` (what actually limits a run).
+
 ## Module A extensions
 - **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
   groups across our splits) and 3 duplicate groups with conflicting labels. A new split must hash

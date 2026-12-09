@@ -40,7 +40,7 @@ what is unverified. History goes in git and DECISIONS.md.
   - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
     `knee-seg3d-unet-3e9415e0`: **test cartilage Dice 0.859, bone 0.98; thickness +0.1 mm biased**
     (docs/experiments/T-041.md, IDEAS B-x3). Knee agent model row done (grounded 1.0, n=103).
-    T-042 bench **running** on T4 `oa-knee-eval` -> Hub `orthoagent-runs/bench/`.
+    T-042 bench done (docs/experiments/T-042.md).
   - Knee agent (T-045): `segment_knee`, `cartilage_thickness`, and `kl_grade` (knee X-rays),
     `KneeReport`, `KneeRuleBackend`, `orthoagent knee-agent` / `eval-knee-agent`. With manual
     labels: grounded 1.0, thickness error 0.
@@ -49,8 +49,7 @@ what is unverified. History goes in git and DECISIONS.md.
     `knee-kl-r18-79cd8080` done: test QWK 0.811 (docs/experiments/T-044.md).
   - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
     `eval-knee-agent --combined`); the rule teacher passes everything.
-- **GPU jobs:** T4 `oa-knee-eval` (knee agent row + bench) and L4 `oa-sft` (SFT + base eval),
-  each with a laptop `ctl.sh autostop` watcher (releases the VM on FINISHED/FAILED/STALLED; dies
+- **GPU jobs:** L4 `oa-sft` (SFT + base eval) with a laptop `ctl.sh autostop` watcher (releases the VM on FINISHED/FAILED/STALLED; dies
   if the laptop suspends: then `colab sessions`, stop or relaunch by hand). Still to launch:
   MedGemma nothink on an L4 after `oa-sft`.
 
@@ -75,7 +74,6 @@ what is unverified. History goes in git and DECISIONS.md.
 1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
    gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
    `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
-2. When `oa-knee-eval` finishes: `bench/` -> `docs/experiments/T-042.md`.
 3. T-022: approve and launch the GRAZPEDWRI-DX cache build on a Colab VM (see State), then the
    pretrain → FracAtlas fine-tune ablation.
 4. Relaunch MedGemma nothink on an L4 once `oa-sft` has released it.

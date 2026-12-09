@@ -58,7 +58,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 |---|---|---|---|
 | T-040 | OAI-ZIB (OAIZIB-CM on HF): adapter for 3D NIfTI, spacing-aware, patch sampler | adapter test on a tiny fake volume | ✅ |
 | T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | ✅ test Dice: cartilage 0.859 (FC 0.880, MTC 0.841, LTC 0.855), bone 0.98; thickness bias +0.1 mm (docs/experiments/T-041.md) |
-| T-042 | 3D GPU lessons: AMP, gradient checkpointing, batch/patch trade-offs, memory profiling | `docs/experiments/T-042.md` with peak-memory table | ⬜ |
+| T-042 | 3D GPU lessons: AMP, gradient checkpointing, batch/patch trade-offs, memory profiling | `docs/experiments/T-042.md` with peak-memory table | ✅ T4: fp16 3-3.5x fp32; checkpointing -15-20% mem / -20% speed; T-041 setup uses 3.1 of 16 GB |
 | T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ✅ |
 | T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ✅ test QWK 0.811, acc 0.661, AUROC KL≥2 0.920 (docs/experiments/T-044.md); `kl_grade` tool |
 | T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | ✅ rule + our U-Net on test (n=103): grounded 1.0, thickness MAE 0.14-0.17 mm (docs/experiments/T-041.md); LLM rows in T-034 |
