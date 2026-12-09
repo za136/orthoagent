@@ -230,3 +230,62 @@ def test_bench_parse_grid_types_and_errors():
     assert parse_grid([]) == [{}]
     with pytest.raises(ValueError, match="unknown"):
         parse_grid(["lrr=1"])
+
+
+def test_hub_push_is_one_commit_with_checkpoint_and_pointer(tmp_path):
+    """Review F-02: the old push uploaded latest.json BEFORE the .pt, one Hub commit per file;
+    a preemption in between left the remote pointer on a missing file. Now: one commit holds the
+    checkpoint, latest.json, the small files and the deletion of pruned checkpoints, so the
+    remote run moves from one consistent state to the next (and uses 1 commit, not 6+)."""
+    pytest.importorskip("huggingface_hub")
+    from orthoagent.core.store import HubStore
+
+    run = tmp_path / "run-x"
+    (run / "checkpoints").mkdir(parents=True)
+    for rel in ("meta.json", "config.yaml", "metrics.jsonl", "checkpoints/latest.json"):
+        (run / rel).write_text("{}")
+    ckpt = run / "checkpoints" / "step_00000200.pt"
+    ckpt.write_bytes(b"x")
+    (run / "checkpoints" / "step_00000100.pt").write_bytes(b"x")  # kept locally (keep_last=2)
+
+    class FakeApi:
+        def __init__(self):
+            self.commits = []
+
+        def list_repo_files(self, repo_id):
+            steps = ("step_00000000.pt", "step_00000100.pt")
+            return [f"run-x/checkpoints/{s}" for s in steps] + ["run-x/meta.json"]
+
+        def create_commit(self, repo_id, operations, commit_message):
+            self.commits.append(operations)
+
+        def upload_file(self, **kw):
+            raise AssertionError("one file per commit is what this test forbids")
+
+    store = HubStore.__new__(HubStore)
+    store.repo_id, store.api = "r", FakeApi()
+    store.push(run, ckpt)
+    [ops] = store.api.commits
+    adds = {o.path_in_repo for o in ops if type(o).__name__ == "CommitOperationAdd"}
+    dels = {o.path_in_repo for o in ops if type(o).__name__ == "CommitOperationDelete"}
+    assert {"run-x/checkpoints/step_00000200.pt", "run-x/checkpoints/latest.json"} <= adds
+    assert dels == {"run-x/checkpoints/step_00000000.pt"}
+    store.push(run, None)  # metrics-only push: still one commit, no deletions
+    assert len(store.api.commits) == 2 and all(
+        type(o).__name__ == "CommitOperationAdd" for o in store.api.commits[1]
+    )
+
+
+def test_resume_on_a_different_gpu_count_warns(tmp_path):
+    """Review F-04: a 1-GPU Colab run resumed on 2-GPU Kaggle doubles the effective batch and
+    reinterprets the data position; the run goes on (it is resumable) but must say so."""
+    import json as _json
+
+    cfg = tiny_cfg()
+    res = Trainer(cfg, output_root=tmp_path, stop_after_steps=4, echo=False).fit()
+    meta_p = tmp_path / res.run_id / "meta.json"
+    meta = _json.loads(meta_p.read_text())
+    meta["segments"][-1]["world_size"] = 2  # pretend the first segment ran on 2 GPUs
+    meta_p.write_text(_json.dumps(meta))
+    with pytest.warns(RuntimeWarning, match="world size 2 -> 1"):
+        Trainer(cfg, output_root=tmp_path, stop_after_steps=6, echo=False).fit()

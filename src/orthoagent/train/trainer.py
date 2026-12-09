@@ -22,6 +22,7 @@ import platform
 import signal
 import threading
 import time
+import warnings
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -398,6 +399,15 @@ class Trainer:
             yaml.safe_dump(self.cfg.model_dump(mode="json"), sort_keys=False),
         )
         meta = read_meta(run_dir) or {"run_id": rid, "config_hash": chash, "segments": []}
+        prev = meta["segments"][-1].get("world_size") if meta["segments"] else None
+        if prev is not None and prev != self.dist.world:
+            warnings.warn(
+                f"resuming {rid} with world size {prev} -> {self.dist.world}: the effective batch "
+                f"changes by x{self.dist.world / prev:g} and the data order is re-split; the "
+                "result is not comparable to an uninterrupted run (meta.json records both)",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         gpu = torch.cuda.get_device_name(self.device) if self.device.type == "cuda" else None
         meta["segments"].append(
             {
