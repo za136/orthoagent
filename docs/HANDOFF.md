@@ -30,8 +30,8 @@ what is unverified. History goes in git and DECISIONS.md.
   - T-034/T-035 (D-019): student = Gemma 4 E4B-it (MedGemma safetensors are gated). QLoRA with
     tool-output masking: `scripts/sft/train_gemma4_qlora.py`; end to end (train, GGUF, eval of
     SFT and base Gemma 4 with `--stages xray,knee,combined`): `scripts/colab/sft_e2e.sh`.
-    **Running** on Colab L4 `oa-sft` (2026-12-09 12:30: step 450/650, then GGUF + eval of SFT and
-    base: several hours of L4); LoRA checkpoints go to
+    **Training done** (650/650, 2026-12-09); at session end the L4 `oa-sft` was converting to
+    q4_k_m GGUF, then runs the eval of SFT and base (several hours of L4); LoRA checkpoints go to
     `Zainul123/orthoagent-gemma4-e4b-sft-lora` (resumes after a lost VM), GGUF to `...-gguf`.
 - **Module B, knee (T-040…T-046).**
   - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
@@ -50,7 +50,9 @@ what is unverified. History goes in git and DECISIONS.md.
     `eval-knee-agent --combined`); the rule teacher passes everything.
 - **GPU jobs:** T4 `oa-knee-eval` (knee eval + bench) and L4 `oa-sft` (sft_e2e), each with a laptop
   `ctl.sh autostop` watcher that releases the VM on FINISHED/FAILED/STALLED. No chain scripts
-  are running; still to launch by hand: MedGemma nothink on L4 (after `oa-sft`). KL r18 and
+  are running (laptop PIDs at session end: 56129 oa-sft, 58375 oa-knee-eval; logs in the
+  session scratchpad). They die if the laptop suspends: then run `colab sessions`, and stop or
+  relaunch by hand. Still to launch by hand: MedGemma nothink on L4 (after `oa-sft`). KL r18 and
   YOLO are done.
 
 - **T-022 (started, session 6):** GRAZPEDWRI-DX layout + CC BY 4.0 verified; `data/grazpedwri.py`
