@@ -35,7 +35,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 |---|---|---|---|
 | T-020 | FracAtlas: download → Kaggle Dataset + HF dataset mirror; adapter `data/fracatlas.py` (verify the real folder layout first); fixed train/val/test split file | adapter test on a fake layout; split committed in `configs/splits/` | ✅ HF mirror (Kaggle Dataset skipped: Colab is the GPU) |
 | T-021 | Fracture classifier on FracAtlas (resnet18 → convnext_tiny), ImageNet-pretrained | val AUROC reported; error analysis by body region in `docs/experiments/` | ✅ test AUROC r18 0.889 / convnext 0.899 |
-| T-022 | GRAZPEDWRI-DX adapter; pretrain on wrist (20k) → fine-tune on FracAtlas | measured gain (or not) vs T-021 | ⬜ |
+| T-022 | GRAZPEDWRI-DX adapter; pretrain on wrist (20k) → fine-tune on FracAtlas | measured gain (or not) vs T-021 | 🟡 layout verified, index + patient split done (`data/grazpedwri.py`); next: 16 GB image download, uint8 cache, `model.init_from` |
 | T-023 | Own detector: CenterNet-style heatmap head on a pretrained backbone (written by us), mAP@0.5 eval | mAP reported; compared against an off-the-shelf YOLO baseline trained on the same split | ✅ CenterNet test AP50 0.275 (fractured-only 0.321) vs YOLO11s 0.321 (0.332), T-023.md |
 | T-024 | Fracture-region segmentation (U-Net head) on FracAtlas masks | Dice reported | ✅ test Dice 0.31 (bimodal: 23/63 > 0.5, 32/63 = 0) |
 | T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | ✅ grounded 1.0; sens 0.79 / spec 0.89 (fused) |

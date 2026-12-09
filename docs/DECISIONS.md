@@ -259,7 +259,8 @@ Anything trained on it inherits the non-commercial restriction.
 the knee 3D U-Net (`knee-seg3d-*` runs), anything that uses its outputs as training data, SFT v2
 (`Zainul123/orthoagent-sft/v2`, it contains OAIZIB-derived thickness trajectories), and the
 student fine-tuned on it (`orthoagent-gemma4-e4b-sft-lora`, `...-gguf`). Commercially usable
-(CC BY 4.0, with attribution): FracAtlas models, the KL classifier, SFT v1. The student base
+(CC BY 4.0, with attribution): FracAtlas models, the KL classifier, SFT v1, and GRAZPEDWRI-DX
+(T-022). The student base
 model's own licence applies on top. Dataset cards (`data/*/README.md`) carry the licence. A new
 dataset adds its licence there and here.
 

@@ -23,8 +23,10 @@ agent: detect → (if fracture) measure → report{findings[evidence], impressio
 | **GRAZPEDWRI-DX** | 20,327 paediatric wrist radiographs (AP + lateral), 6,091 patients | boxes for fracture and other findings | detector pretraining (T-022) |
 
 Sources: FracAtlas (Scientific Data 2023, figshare 10.6084/m9.figshare.22363012).
-GRAZPEDWRI-DX (Scientific Data 2022, figshare 14825193). Verify the real folder layout before
-writing adapters. Never trust memory for layouts.
+GRAZPEDWRI-DX (Scientific Data 2022, figshare 14825193; dataset CC BY 4.0 per the paper; layout
+verified 2026-12-09, see `data/grazpedwri.py`: 20,327 images, 6,091 patients aged 0.2-19, 67%
+fractured, YOLO class 3 = fracture). Verify the real folder layout before writing adapters.
+Never trust memory for layouts.
 
 ### Split discipline
 - A fixed split file per dataset goes in `configs/splits/<dataset>.json` and is never
