@@ -35,8 +35,11 @@ what is unverified. History goes in git and DECISIONS.md.
     `Zainul123/orthoagent-gemma4-e4b-sft-lora` (resumes after a lost VM), GGUF to `...-gguf`.
 - **Module B, knee (T-040…T-046).**
   - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
-    `knee-seg3d-unet-3e9415e0` **training** on Colab T4 `oa-knee` (16000 steps; step 14300 at
-    2026-12-09 12:30, ~45 min left; step 2000 val Dice: fem cart 0.79, med tib 0.41, lat tib 0.55).
+    `knee-seg3d-unet-3e9415e0` **finished** 16000/16000 (2026-12-09 12:33). Val Dice at 16000:
+    cartilage 0.861 (fem 0.879, med tib 0.833, lat tib 0.871), bone 0.984. Test eval + knee
+    agent model row + T-042 bench **running** on T4 `oa-knee-eval` (`scripts/colab/knee_eval.sh`;
+    a 3D volume takes >9 min on the laptop CPU, so never eval it there) -> Hub
+    `orthoagent-runs/knee_eval/knee-seg3d-unet-3e9415e0/` and `bench/`.
   - Knee agent (T-045): `segment_knee`, `cartilage_thickness`, and `kl_grade` (knee X-rays),
     `KneeReport`, `KneeRuleBackend`, `orthoagent knee-agent` / `eval-knee-agent`. With manual
     labels: grounded 1.0, thickness error 0.
@@ -45,10 +48,10 @@ what is unverified. History goes in git and DECISIONS.md.
     `configs/knee/kl_r18.yaml` **queued** on T4 after the U-Net.
   - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
     `eval-knee-agent --combined`); the rule teacher passes everything.
-- **GPU jobs:** T4 `oa-knee` (U-Net) and L4 `oa-sft` (sft_e2e), each with a laptop
+- **GPU jobs:** T4 `oa-knee-eval` (knee eval + bench) and L4 `oa-sft` (sft_e2e), each with a laptop
   `ctl.sh autostop` watcher that releases the VM on FINISHED/FAILED/STALLED. No chain scripts
-  are running (lost with a laptop suspend); still to launch by hand: T-042 bench
-  (`scripts/colab/bench3d.sh`) on T4, MedGemma nothink on L4. KL r18 and YOLO are done.
+  are running; still to launch by hand: MedGemma nothink on L4 (after `oa-sft`). KL r18 and
+  YOLO are done.
 
 - **T-022 (started, session 6):** GRAZPEDWRI-DX layout + CC BY 4.0 verified; `data/grazpedwri.py`
   (index, seeded patient split: 17247 train / 3080 val images), `model.init_from` (fine-tune from
@@ -71,9 +74,9 @@ what is unverified. History goes in git and DECISIONS.md.
 1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
    gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
    `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
-2. When the U-Net finishes: pull the run, `orthoagent eval-knee --run runs/knee-seg3d-unet-3e9415e0
-   --split test` → `docs/experiments/T-041.md`; `eval-knee-agent --segmenter runs/...` for the
-   model row of the knee agent grid.
+2. When `oa-knee-eval` finishes: download `knee_eval/knee-seg3d-unet-3e9415e0/` (seg-val/test,
+   agent-test summaries) → `docs/experiments/T-041.md` and the T-045 model row; `bench/` →
+   `docs/experiments/T-042.md`.
 3. When KL finishes: `eval-model --split test` (and `auto_test`) → `docs/experiments/T-044.md`;
    `knee-agent --kl-grader runs/knee-kl-r18-79cd8080`.
 4. YOLO results (`orthoagent-runs/baselines/`) → T-023.md; bench (`orthoagent-runs/bench/`) →
