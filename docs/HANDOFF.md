@@ -33,9 +33,11 @@ what is unverified. History goes in git and DECISIONS.md.
     **Training done** (650/650, 2026-12-09; loss ~1e-5 from step 100: templated teacher, IDEAS
     G-9). Unsloth's GGUF export failed; session 7 replaced it (D-022, `scripts/sft/export_gguf.py`:
     PEFT merge + llama.cpp b13056 convert/quantize). `...-gguf` now holds
-    `gemma4-e4b-sft-Q4_K_M.gguf` (5.1 GB) + `export.json`. Eval of SFT then base (nothink,
-    xray/knee/combined, 20 per scenario) **running** on L4 `oa-sft` since 14:30
-    (`sft_e2e.sh REPO 0 ...` = skip training).
+    `gemma4-e4b-sft-Q4_K_M.gguf` (5.1 GB) + `export.json`. **SFT eval done** (nothink,
+    xray/knee/combined, 20 per scenario; Hub `llm_eval/gemma4-e4b-sft/`): grounded 0.97 under the
+    combined prompt it was trained on, 0.81 under the X-ray-only prompt (unknown_case 7/20 there).
+    The VM died during the base eval (16:10); relaunched as L4 `oa-llm`: base Gemma 4, then
+    MedGemma nothink, both xray/knee/combined (`scripts/colab/seq.sh` queues them).
 - **Module B, knee (T-040…T-046).**
   - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
     `knee-seg3d-unet-3e9415e0`: **test cartilage Dice 0.859, bone 0.98; thickness +0.1 mm biased**
@@ -49,9 +51,8 @@ what is unverified. History goes in git and DECISIONS.md.
     `knee-kl-r18-79cd8080` done: test QWK 0.811 (docs/experiments/T-044.md).
   - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
     `eval-knee-agent --combined`); the rule teacher passes everything.
-- **GPU jobs:** L4 `oa-sft` (SFT + base eval) with a laptop `ctl.sh autostop` watcher (releases the VM on FINISHED/FAILED/STALLED; dies
-  if the laptop suspends: then `colab sessions`, stop or relaunch by hand). Still to launch:
-  MedGemma nothink on an L4 after `oa-sft`.
+- **GPU jobs:** L4 `oa-llm` (base Gemma 4 + MedGemma nothink evals) with a laptop `ctl.sh autostop` watcher (releases the VM on FINISHED/FAILED/STALLED; dies
+  if the laptop suspends: then `colab sessions`, stop or relaunch by hand).
 
 - **T-022 (started, session 6):** GRAZPEDWRI-DX layout + CC BY 4.0 verified; `data/grazpedwri.py`
   (index, seeded patient split: 17247 train / 3080 val images), `model.init_from` (fine-tune from
@@ -74,15 +75,14 @@ what is unverified. History goes in git and DECISIONS.md.
 1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
    gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
    `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
-3. T-022: approve and launch the GRAZPEDWRI-DX cache build on a Colab VM (see State), then the
+2. T-022: approve and launch the GRAZPEDWRI-DX cache build on a Colab VM (see State), then the
    pretrain → FracAtlas fine-tune ablation.
-4. Relaunch MedGemma nothink on an L4 once `oa-sft` has released it.
-5. PR `feat/t03x-llm-agent` → `main`, then `fix/review-hardening` → `main`.
+3. PR `feat/t03x-llm-agent` → `main`, then `fix/review-hardening` → `main`.
 
 ## Open questions for the human
 - T-022: OK to download the 16 GB GRAZPEDWRI-DX images on a Colab VM and push a uint8 cache to
   the private Hub dataset repo?
-- The SFT/base Gemma eval takes several L4 hours; stop it early (`ctl.sh stop oa-sft`) if the
+- The SFT/base Gemma eval takes several L4 hours; stop it early (`ctl.sh stop oa-llm`) if the
   compute units are needed elsewhere.
 - MedGemma 2 safetensors are gated (HAI-DEF terms). If you accept them on
   huggingface.co/google/medgemma-2-E4B-it, `train_gemma4_qlora.py --model google/medgemma-2-E4B-it`
