@@ -84,15 +84,29 @@ class KneeReport(BaseModel):
 R = TypeVar("R", bound=BaseModel)
 
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+# Reasoning some servers leave in `content` (llama-server/Ollama usually split it off).
+_THINK = re.compile(r"<(think|thinking|reasoning)>.*?</\1>", re.DOTALL | re.IGNORECASE)
+
+
+def _validate(data: object, models: tuple) -> BaseModel | None:
+    for m in models:
+        try:
+            return m.model_validate(data)
+        except ValidationError:
+            continue
+    return None
 
 
 def parse_report(text: str | None, model: type[R] | tuple = FractureReport) -> R | None:  # type: ignore[assignment]
-    """Extract a report (default FractureReport) from model text: a ```json block, or the
-    outermost {...}. `model` may be a tuple of contracts (T-046): the first that validates wins."""
+    """Extract a report (default FractureReport) from model text: reasoning blocks are dropped,
+    then a ```json block (the last one first), the outermost {...}, and finally every {...} from
+    the end, so a draft report written before the final one never wins. `model` may be a tuple
+    of contracts (T-046): the first that validates wins."""
     models = model if isinstance(model, tuple) else (model,)
     if not text:
         return None
-    candidates = [m.group(1) for m in _JSON_BLOCK.finditer(text)]
+    text = _THINK.sub(" ", text)
+    candidates = [m.group(1) for m in _JSON_BLOCK.finditer(text)][::-1]
     if "{" in text and "}" in text:
         candidates.append(text[text.index("{") : text.rindex("}") + 1])
     for c in candidates:
@@ -100,9 +114,14 @@ def parse_report(text: str | None, model: type[R] | tuple = FractureReport) -> R
             data = json.loads(c)
         except json.JSONDecodeError:
             continue
-        for m in models:
-            try:
-                return m.model_validate(data)
-            except ValidationError:
-                continue
+        if (rep := _validate(data, models)) is not None:
+            return rep  # type: ignore[return-value]
+    dec = json.JSONDecoder()
+    for start in reversed([i for i, ch in enumerate(text) if ch == "{"]):
+        try:
+            data, _ = dec.raw_decode(text, start)
+        except json.JSONDecodeError:
+            continue
+        if (rep := _validate(data, models)) is not None:
+            return rep  # type: ignore[return-value]
     return None

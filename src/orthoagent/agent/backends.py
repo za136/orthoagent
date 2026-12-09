@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+import urllib.error
 import urllib.request
 from typing import Any, Protocol
 
@@ -286,6 +288,16 @@ class RouterRuleBackend:
         return (self._knee if knee else self._xray).chat(messages, tools)
 
 
+def _transient(e: Exception) -> bool:
+    """Worth retrying: a dropped connection, a busy/loading server (429/5xx). Not a timeout:
+    retrying a generation that took timeout_s doubles the cost and rarely helps."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code == 429 or e.code >= 500
+    if isinstance(e, TimeoutError):
+        return False
+    return isinstance(e, (urllib.error.URLError, ConnectionError))
+
+
 class OpenAICompatBackend:
     """POST {base_url}/chat/completions. Example base_url: http://localhost:11434/v1 (Ollama)."""
 
@@ -298,10 +310,13 @@ class OpenAICompatBackend:
         timeout_s: float = 300.0,
         temperature: float = 0.0,
         max_tokens: int = 2048,  # caps runaway generations (reasoning models can ramble)
+        retries: int = 3,
+        retry_wait_s: float = 5.0,
     ) -> None:
         self.base_url, self.model = base_url.rstrip("/"), model
         self.api_key, self.timeout_s, self.temperature = api_key, timeout_s, temperature
         self.max_tokens = max_tokens
+        self.retries, self.retry_wait_s = retries, retry_wait_s
         self.name = f"openai-compat:{model}"
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
@@ -320,8 +335,7 @@ class OpenAICompatBackend:
             method="POST",
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"},
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            msg = json.loads(resp.read())["choices"][0]["message"]
+        msg = json.loads(self._post(req))["choices"][0]["message"]
         calls = []
         for i, tc in enumerate(msg.get("tool_calls") or []):
             raw = tc["function"].get("arguments") or {}
@@ -333,3 +347,14 @@ class OpenAICompatBackend:
                 ToolCall(id=tc.get("id") or f"c{i}", name=tc["function"]["name"], arguments=args)
             )
         return AssistantTurn(content=msg.get("content"), tool_calls=calls)
+
+    def _post(self, req: urllib.request.Request) -> bytes:
+        for attempt in range(self.retries + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                    return resp.read()
+            except Exception as e:
+                if attempt == self.retries or not _transient(e):
+                    raise
+                time.sleep(self.retry_wait_s * 2**attempt)
+        raise AssertionError("unreachable")

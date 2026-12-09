@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from orthoagent.agent.backends import AssistantTurn, RuleBackend, ScriptedBackend, ToolCall
 from orthoagent.agent.grounding import check_report, is_rounding_of
 from orthoagent.agent.loop import run_agent
@@ -162,6 +164,52 @@ def test_identifier_digits_are_not_claims_but_ranges_are():
     assert [v.detail.split()[2] for v in check_report(rep, {})] == ["1.5", "2.0", "-3"]
 
 
+def _ok(output: dict):
+    from orthoagent.tools.registry import ToolResult
+
+    return ToolResult(call_id="a", tool="t", args={}, ok=True, output=output)
+
+
+def test_finding_without_evidence_is_rejected():
+    """Review F-01: a finding that cites nothing ("no fracture", evidence []) is an unsupported
+    clinical claim even when it contains no number."""
+    rep = FractureReport(
+        case_id="c",
+        findings=[{"region": "x", "fracture_present": False, "evidence": []}],
+        impression="No fracture.",
+    )
+    assert [v.code for v in check_report(rep, {})] == ["NO_EVIDENCE"]
+    assert check_report(rep.model_copy(update={"findings": []}), {}) == []  # "cannot assess"
+
+
+def test_units_in_the_impression_bind_to_unit_keys():
+    """Review F-01: a number may only carry a unit if a tool returned it under a key with that
+    unit's suffix (angulation_deg, mean_mm, distance_px). An uncalibrated distance has no _mm
+    value, so "40 mm" (really 40 px) and "23.5 mm" (really degrees) are both caught."""
+    res = {
+        "a": _ok(
+            {
+                "case_id": "c",
+                "angulation_deg": 23.47,
+                "probability": 0.91,
+                "distance_px": 40.0,
+                "distance_mm": None,
+                "status": "UNCALIBRATED",
+            }
+        )
+    }
+
+    def codes(text: str) -> list[str]:
+        rep = FractureReport(case_id="c", findings=[], impression=text)
+        return [v.code for v in check_report(rep, res)]
+
+    assert codes("Angulation 23.5 degrees, 23° or 23.5 deg; gap 40 px, p 0.91.") == []
+    assert codes("Gap 40 mm.") == ["UNIT_MISMATCH"]
+    assert codes("Displacement 23.5 mm.") == ["UNIT_MISMATCH"]
+    assert codes("Angulation 0.91 degrees.") == ["UNIT_MISMATCH"]
+    assert codes("Gap 4.0 cm.") == ["UNGROUNDED_NUMBER"]  # not a tool number: one violation
+
+
 def test_rounding_rule():
     assert is_rounding_of(23.5, 23.47) and is_rounding_of(23, 23.47)
     assert not is_rounding_of(24, 23.47)
@@ -172,6 +220,46 @@ def test_parse_report_variants():
     assert parse_report(json.dumps(body)).case_id == "c"
     assert parse_report("Here:\n```json\n" + json.dumps(body) + "\n```").case_id == "c"
     assert parse_report("no json here") is None
+
+
+def test_parse_report_ignores_reasoning_drafts():
+    """Review F-05: reasoning models may put a draft report (or stray braces) before the final
+    one in `content`. The final answer is the last valid report, never the draft."""
+    draft = {"case_id": "draft", "findings": [], "impression": "draft"}
+    final = {"case_id": "c", "findings": [], "impression": "ok"}
+    think = "<think>maybe " + json.dumps(draft) + " hmm {not json}</think>\n"
+    assert parse_report(think + json.dumps(final)).case_id == "c"
+    assert parse_report(think + "```json\n" + json.dumps(final) + "\n```").case_id == "c"
+    # no tags, a draft and a final: the outermost-brace span is invalid JSON, take the last
+    assert parse_report("Draft " + json.dumps(draft) + " final " + json.dumps(final)).case_id == "c"
+
+
+def test_openai_backend_retries_transient_failures(monkeypatch):
+    """Review F-05: a dropped connection or a 503 while llama-server loads must not kill an
+    eval case; a timeout is not retried (it would double a slow generation)."""
+    import io
+    import urllib.error
+
+    from orthoagent.agent import backends
+
+    ok = json.dumps({"choices": [{"message": {"content": "done"}}]}).encode()
+    errors = [urllib.error.URLError("reset"), urllib.error.HTTPError("u", 503, "busy", {}, None)]
+
+    def fake_urlopen(req, timeout):
+        if errors:
+            raise errors.pop(0)
+        return io.BytesIO(ok)
+
+    monkeypatch.setattr(backends.urllib.request, "urlopen", fake_urlopen)
+    b = backends.OpenAICompatBackend("http://x/v1", "m", retry_wait_s=0)
+    assert b.chat([], []).content == "done" and errors == []
+
+    def timeout(req, timeout):
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(backends.urllib.request, "urlopen", timeout)
+    with pytest.raises(TimeoutError):
+        b.chat([], [])
 
 
 def test_single_evidence_string_is_a_one_item_list():
@@ -199,6 +287,26 @@ def test_rule_baseline_eval_is_perfect_with_oracles():
     res = evaluate_agent(RuleBackend(), reg, store, n=30)
     assert res["grounded_rate"] == 1.0 and res["detection_accuracy"] == 1.0
     assert res["angulation_coverage"] == 1.0 and res["angulation_mae_deg"] < 1.0
+
+
+def test_eval_reads_every_finding_not_only_the_first():
+    """Review F-01: a report may list several regions (FracAtlas has up to several fractures
+    per image). The image is fractured if ANY finding says so; its angulation is the first one
+    stated on a fractured finding."""
+    from orthoagent.evals.agent_eval import image_level
+
+    rep = FractureReport(
+        case_id="c",
+        findings=[
+            {"region": "ulna", "fracture_present": False, "evidence": ["a"]},
+            {"region": "radius", "fracture_present": True, "angulation_deg": 12.0, "evidence": "a"},
+        ],
+        impression="x",
+    )
+    assert image_level(rep) == (True, 12.0)
+    assert image_level(rep.model_copy(update={"findings": rep.findings[:1]})) == (False, None)
+    assert image_level(rep.model_copy(update={"findings": []})) == (None, None)
+    assert image_level(None) == (None, None)
 
 
 def test_report_on_another_case_than_asked_is_caught():

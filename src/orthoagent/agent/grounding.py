@@ -3,6 +3,8 @@
 This is the anti-hallucination core of every orthoagent agent. The LLM may choose which tools
 to call and how to phrase things; it may not invent a number. Rules:
 
+    NO_EVIDENCE           a finding cites no tool call at all ("no fracture" from nowhere);
+                          a report with no findings is allowed (it says it cannot assess)
     UNKNOWN_EVIDENCE      a finding cites a call_id that does not exist
     FAILED_EVIDENCE       a finding cites a tool call that returned an error
     UNGROUNDED_FIELD      a numeric finding field (any of them) is not a rounding of a number
@@ -11,6 +13,9 @@ to call and how to phrase things; it may not invent a number. Rules:
                           THOSE keys (angulation_deg cannot be "grounded" by probability 0.0)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
+    UNIT_MISMATCH         a number in the text carries a unit (mm, cm, deg/°, px) but no tool
+                          returned it under a key with that unit's suffix (_mm, _deg, ...): an
+                          uncalibrated pixel distance or an angle cannot become "mm"
     CASE_MISMATCH         the report is about another case than the one the user asked for
                           (e.g. a misspelt id silently "corrected" to an existing other study)
     WRONG_CASE            the report is about a different case than any tool looked at
@@ -34,6 +39,10 @@ from orthoagent.tools.registry import ToolResult
 # 9003175_1'), not claims; a hyphen between numbers is a range ('1.5-2.0') and both ends count.
 # The report's own case ids are also blanked out of the text before scanning.
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_]-)-?\d+(?:\.\d+)?(?!\w|\.\d|-[A-Za-z_])")
+# A unit right after a number -> the tool-key suffix that number must come from.
+_UNIT = re.compile(r"\s?(°|deg(?:rees?)?\b|mm\b|millimet(?:er|re)s?\b|cm\b|px\b|pixels?\b)", re.I)
+_UNIT_SUFFIX = {"°": "_deg", "deg": "_deg", "mm": "_mm", "mil": "_mm", "cm": "_cm", "px": "_px",
+                "pix": "_px"}  # fmt: skip
 
 
 class Violation(BaseModel):
@@ -71,6 +80,27 @@ def _values_under(obj: Any, keys: set[str]) -> Iterable[float]:
     elif isinstance(obj, (list, tuple)):
         for v in obj:
             yield from _values_under(v, keys)
+
+
+def _values_with_suffix(obj: Any, suffix: str) -> Iterable[float]:
+    """Numbers stored under any key ending in `suffix` (unit naming convention of our tools)."""
+    if isinstance(obj, Mapping):
+        for k, v in obj.items():
+            if isinstance(k, str) and k.endswith(suffix):
+                yield from _numbers(v)
+            else:
+                yield from _values_with_suffix(v, suffix)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _values_with_suffix(v, suffix)
+
+
+def _unit_suffix(text: str, end: int) -> str | None:
+    m = _UNIT.match(text, end)
+    if not m:
+        return None
+    u = m.group(1).lower()
+    return next(s for k, s in _UNIT_SUFFIX.items() if u.startswith(k))
 
 
 def _source_keys(finding: BaseModel, field: str) -> set[str] | None:
@@ -114,6 +144,8 @@ def check_report(
 
     for i, f in enumerate(report.findings):
         cited: list[dict] = []
+        if not f.evidence:
+            v.append(Violation(code="NO_EVIDENCE", detail=f"finding {i} cites no tool call"))
         for cid in f.evidence:
             r = results.get(cid)
             if r is None:
@@ -162,6 +194,18 @@ def check_report(
                 Violation(
                     code="UNGROUNDED_NUMBER",
                     detail=f"impression states {m.group()} which no tool returned",
+                )
+            )
+            continue
+        suffix = _unit_suffix(text, m.end())
+        if suffix and not any(
+            is_rounding_of(val, s) for s in _values_with_suffix(ok_outputs, suffix)
+        ):
+            v.append(
+                Violation(
+                    code="UNIT_MISMATCH",
+                    detail=f"impression states {text[m.start() : m.end() + 12].strip()!r}; "
+                    f"no tool returned {m.group()} under a *{suffix} key",
                 )
             )
     return v
