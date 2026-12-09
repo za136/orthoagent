@@ -45,7 +45,7 @@ what is unverified. History goes in git and DECISIONS.md.
     labels: grounded 1.0, thickness error 0.
   - KL (T-044, D-018): Chen 2018 data, cache `data/kneekl-224` (Hub `.../kneekl-224`).
     `auto_test` = the same test patients with automatic crops (not an independent test set).
-    `configs/knee/kl_r18.yaml` **queued** on T4 after the U-Net.
+    `knee-kl-r18-79cd8080` done: test QWK 0.811 (docs/experiments/T-044.md).
   - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
     `eval-knee-agent --combined`); the rule teacher passes everything.
 - **GPU jobs:** T4 `oa-knee-eval` (knee eval + bench) and L4 `oa-sft` (sft_e2e), each with a laptop
@@ -64,8 +64,8 @@ what is unverified. History goes in git and DECISIONS.md.
   (expect any gain on hand/wrist only).
 
 ## Unverified / known issues
-- `train_gemma4_qlora.py` has not run yet (needs a GPU + Unsloth); the masking is tested on the
-  real Gemma 4 tokenizer. Unsloth's `save_pretrained_gguf` for Gemma 4 is untested here.
+- `train_gemma4_qlora.py` trained 650/650 on the L4 (2026-12-09); whether Unsloth's GGUF export
+  for Gemma 4 succeeds was still running at session end (sft_e2e exits "no q4 GGUF produced" if not).
 - The strict gate flags an impression that quotes the user's (wrong) number to refute it
   ("differs from the previous report of 41.5 degrees"). Kept strict on purpose; see T-031.
 - Kaggle T4x2 DDP still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
@@ -79,13 +79,16 @@ what is unverified. History goes in git and DECISIONS.md.
 2. When `oa-knee-eval` finishes: download `knee_eval/knee-seg3d-unet-3e9415e0/` (seg-val/test,
    agent-test summaries) → `docs/experiments/T-041.md` and the T-045 model row; `bench/` →
    `docs/experiments/T-042.md`.
-3. When KL finishes: `eval-model --split test` (and `auto_test`) → `docs/experiments/T-044.md`;
-   `knee-agent --kl-grader runs/knee-kl-r18-79cd8080`.
-4. YOLO results (`orthoagent-runs/baselines/`) → T-023.md; bench (`orthoagent-runs/bench/`) →
-   `docs/experiments/T-042.md`.
+3. T-022: approve and launch the GRAZPEDWRI-DX cache build on a Colab VM (see State), then the
+   pretrain → FracAtlas fine-tune ablation.
+4. Relaunch MedGemma nothink on an L4 once `oa-sft` has released it.
 5. PR `feat/t03x-llm-agent` → `main`, then `fix/review-hardening` → `main`.
 
 ## Open questions for the human
+- T-022: OK to download the 16 GB GRAZPEDWRI-DX images on a Colab VM and push a uint8 cache to
+  the private Hub dataset repo?
+- The SFT/base Gemma eval takes several L4 hours; stop it early (`ctl.sh stop oa-sft`) if the
+  compute units are needed elsewhere.
 - MedGemma 2 safetensors are gated (HAI-DEF terms). If you accept them on
   huggingface.co/google/medgemma-2-E4B-it, `train_gemma4_qlora.py --model google/medgemma-2-E4B-it`
   fine-tunes MedGemma itself (D-019).
