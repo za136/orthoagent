@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-09 (session 6)._ Keep this short: current state, next task,
+_Last updated: 2026-12-09 (session 7)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
@@ -30,16 +30,18 @@ what is unverified. History goes in git and DECISIONS.md.
   - T-034/T-035 (D-019): student = Gemma 4 E4B-it (MedGemma safetensors are gated). QLoRA with
     tool-output masking: `scripts/sft/train_gemma4_qlora.py`; end to end (train, GGUF, eval of
     SFT and base Gemma 4 with `--stages xray,knee,combined`): `scripts/colab/sft_e2e.sh`.
-    **Training done** (650/650, 2026-12-09); at session end the L4 `oa-sft` was converting to
-    q4_k_m GGUF, then runs the eval of SFT and base (several hours of L4); LoRA checkpoints go to
-    `Zainul123/orthoagent-gemma4-e4b-sft-lora` (resumes after a lost VM), GGUF to `...-gguf`.
+    **Training done** (650/650, 2026-12-09; loss ~1e-5 from step 100: templated teacher, IDEAS
+    G-9). Unsloth's GGUF export failed; session 7 replaced it (D-022, `scripts/sft/export_gguf.py`:
+    PEFT merge + llama.cpp b13056 convert/quantize). `...-gguf` now holds
+    `gemma4-e4b-sft-Q4_K_M.gguf` (5.1 GB) + `export.json`. Eval of SFT then base (nothink,
+    xray/knee/combined, 20 per scenario) **running** on L4 `oa-sft` since 14:30
+    (`sft_e2e.sh REPO 0 ...` = skip training).
 - **Module B, knee (T-040…T-046).**
   - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
-    `knee-seg3d-unet-3e9415e0` **finished** 16000/16000 (2026-12-09 12:33). Val Dice at 16000:
-    cartilage 0.861 (fem 0.879, med tib 0.833, lat tib 0.871), bone 0.984. Test eval + knee
-    agent model row + T-042 bench **running** on T4 `oa-knee-eval` (`scripts/colab/knee_eval.sh`;
-    a 3D volume takes >9 min on the laptop CPU, so never eval it there) -> Hub
-    `orthoagent-runs/knee_eval/knee-seg3d-unet-3e9415e0/` and `bench/`.
+    `knee-seg3d-unet-3e9415e0`: **test cartilage Dice 0.859, bone 0.98; thickness +0.1 mm biased**
+    (docs/experiments/T-041.md, IDEAS B-x3). Knee agent model row (eval-knee-agent on test with
+    this segmenter) + T-042 bench **running** on T4 `oa-knee-eval` -> Hub
+    `orthoagent-runs/knee_eval/knee-seg3d-unet-3e9415e0/agent-test.json` and `bench/`.
   - Knee agent (T-045): `segment_knee`, `cartilage_thickness`, and `kl_grade` (knee X-rays),
     `KneeReport`, `KneeRuleBackend`, `orthoagent knee-agent` / `eval-knee-agent`. With manual
     labels: grounded 1.0, thickness error 0.
@@ -48,12 +50,10 @@ what is unverified. History goes in git and DECISIONS.md.
     `knee-kl-r18-79cd8080` done: test QWK 0.811 (docs/experiments/T-044.md).
   - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
     `eval-knee-agent --combined`); the rule teacher passes everything.
-- **GPU jobs:** T4 `oa-knee-eval` (knee eval + bench) and L4 `oa-sft` (sft_e2e), each with a laptop
-  `ctl.sh autostop` watcher that releases the VM on FINISHED/FAILED/STALLED. No chain scripts
-  are running (laptop PIDs at session end: 56129 oa-sft, 58375 oa-knee-eval; logs in the
-  session scratchpad). They die if the laptop suspends: then run `colab sessions`, and stop or
-  relaunch by hand. Still to launch by hand: MedGemma nothink on L4 (after `oa-sft`). KL r18 and
-  YOLO are done.
+- **GPU jobs:** T4 `oa-knee-eval` (knee agent row + bench) and L4 `oa-sft` (SFT + base eval),
+  each with a laptop `ctl.sh autostop` watcher (releases the VM on FINISHED/FAILED/STALLED; dies
+  if the laptop suspends: then `colab sessions`, stop or relaunch by hand). Still to launch:
+  MedGemma nothink on an L4 after `oa-sft`.
 
 - **T-022 (started, session 6):** GRAZPEDWRI-DX layout + CC BY 4.0 verified; `data/grazpedwri.py`
   (index, seeded patient split: 17247 train / 3080 val images), `model.init_from` (fine-tune from
@@ -64,8 +64,8 @@ what is unverified. History goes in git and DECISIONS.md.
   (expect any gain on hand/wrist only).
 
 ## Unverified / known issues
-- `train_gemma4_qlora.py` trained 650/650 on the L4 (2026-12-09); whether Unsloth's GGUF export
-  for Gemma 4 succeeds was still running at session end (sft_e2e exits "no q4 GGUF produced" if not).
+- The SFT GGUF has not been smoke-tested outside the eval itself: if every SFT row fails, check
+  `server-gemma4-e4b-sft-nothink.log` in the Hub llm_eval dir first (chat template, load).
 - The strict gate flags an impression that quotes the user's (wrong) number to refute it
   ("differs from the previous report of 41.5 degrees"). Kept strict on purpose; see T-031.
 - Kaggle T4x2 DDP still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
@@ -76,9 +76,8 @@ what is unverified. History goes in git and DECISIONS.md.
 1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
    gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
    `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
-2. When `oa-knee-eval` finishes: download `knee_eval/knee-seg3d-unet-3e9415e0/` (seg-val/test,
-   agent-test summaries) → `docs/experiments/T-041.md` and the T-045 model row; `bench/` →
-   `docs/experiments/T-042.md`.
+2. When `oa-knee-eval` finishes: `agent-test.json` -> T-045 model row (SPEC + the "As a tool"
+   section of docs/experiments/T-041.md); `bench/` -> `docs/experiments/T-042.md`.
 3. T-022: approve and launch the GRAZPEDWRI-DX cache build on a Colab VM (see State), then the
    pretrain → FracAtlas fine-tune ablation.
 4. Relaunch MedGemma nothink on an L4 once `oa-sft` has released it.

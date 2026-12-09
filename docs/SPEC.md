@@ -49,7 +49,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ✅ 7 scenarios |
 | T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ✅ 4000 (private `Zainul123/orthoagent-sft/v1`) |
 | T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | 🟡 scripts/sft/train_gemma4_qlora.py, scripts/colab/sft_e2e.sh; student Gemma 4 E4B (D-019) |
-| T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | ⬜ |
+| T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | 🔄 q4_k_m GGUF exported (scripts/sft/export_gguf.py, D-022); unquantized comparison not run |
 | T-036 | External review hardening (2026-12-09, D-020): gate NO_EVIDENCE + UNIT_MISMATCH, eval over all findings, draft-proof parsing, HTTP retry; one-commit Hub push; stalled-job autostop; FracAtlas near-duplicate audit | regression test per fix; SFT data and stored LLM results unchanged under the stricter gate | ✅ FracAtlas dups don't inflate AUROC (T-036.md) |
 
 ## Phase 2: Module B, knee bone + cartilage
@@ -57,7 +57,7 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
 | T-040 | OAI-ZIB (OAIZIB-CM on HF): adapter for 3D NIfTI, spacing-aware, patch sampler | adapter test on a tiny fake volume | ✅ |
-| T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | 🔄 code + config done, not trained |
+| T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | ✅ test Dice: cartilage 0.859 (FC 0.880, MTC 0.841, LTC 0.855), bone 0.98; thickness bias +0.1 mm (docs/experiments/T-041.md) |
 | T-042 | 3D GPU lessons: AMP, gradient checkpointing, batch/patch trade-offs, memory profiling | `docs/experiments/T-042.md` with peak-memory table | ⬜ |
 | T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ✅ |
 | T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ✅ test QWK 0.811, acc 0.661, AUROC KL≥2 0.920 (docs/experiments/T-044.md); `kl_grade` tool |
