@@ -202,3 +202,67 @@ MedGemma 2 base as the medical-pretraining reference.
 
 **Revisit** if the owner accepts the HAI-DEF terms: the same script trains MedGemma 2
 (`--model`), with no other changes.
+
+## D-020: triage of the external architecture review (2026-12-09)
+
+**Context.** An outside review (Gemini, passed on by the owner; audited at the session-4 commit 2af793b)
+raised five findings. Several were already fixed by session 5; each claim was checked against
+the current code before acting. This entry records what we took, what we rejected and why, so
+the points are not relitigated.
+
+**Taken (T-036, each with a regression test).**
+- Gate: `NO_EVIDENCE` (a finding must cite a tool call; an empty report = "cannot assess" stays
+  allowed) and `UNIT_MISMATCH` (a number followed by mm/cm/deg/px must come from a tool key with
+  that suffix). This generalises the proposed "no mm when UNCALIBRATED" rule. The proposed
+  "require detect_fracture" was not taken: it is module-specific (knee agents never call it),
+  and NO_EVIDENCE + CONTRADICTS_TOOL cover the hole. All 5001 SFT v2 rows and the stored
+  MedGemma results pass unchanged.
+- Eval and scenarios score the image over ALL findings (fractured if any says so), not
+  `findings[0]`.
+- `parse_report` drops `<think>` blocks and prefers the LAST valid report (a draft written first
+  never wins); `OpenAICompatBackend` retries dropped connections and 429/5xx with backoff, not
+  timeouts.
+- `HubStore.push` = one atomic Hub commit (checkpoint + latest.json + pruning deletions). The
+  old order (pointer first, one commit per file) survived only through the highest-step fallback.
+- Colab `peek` reports STALLED after 60 min without a log write; `autostop` releases the VM.
+- A warning when a run resumes with another GPU count (meta.json already recorded it).
+- FracAtlas near-duplicate audit (docs/experiments/T-036.md): leakage real, numbers not inflated.
+
+**Rejected or already done.**
+- Flat number pool for fields: already field-bound since D-017 (`from` keys).
+- `kill()` deadlock: `kill()` already appends `OA_EXIT 137`. The real gap was a HUNG job, now STALLED.
+- `best.pt` by val metric: D-013 reports the LAST checkpoint on purpose (the FracAtlas val set is
+  small; best-on-val picking is optimistic). Revisit only if val curves show late degradation.
+- Class-weighted / focal loss: we report AUROC and sensitivity at 90% specificity, and the
+  threshold is chosen on val (Youden), so "82% accuracy by predicting negative" cannot hide.
+  It is a modelling knob for an experiment config, not a fix.
+- Persistent DataLoader workers: the loader is rebuilt per epoch BECAUSE augmentation is a pure
+  function of (seed, epoch, index) and set_epoch must reach the workers' dataset copy. A worker
+  respawn per epoch costs about a second.
+- Augmentation hook, letterboxing, GRAZPEDWRI as a controlled ablation: already in place
+  (datasets.py set_epoch, D-013 cache, SPEC T-022 "measured gain (or not)").
+- `channels_last` in evaluate(): affects speed only, and the val pass is small.
+- Run lease (P-7): kept in IDEAS. Kaggle is no longer our GPU path (Colab, D-011), which removes
+  the delayed-kernel scenario that motivated it.
+- rclone client_id: we do not use rclone. `weights_only=False`: the runs repo is private and the
+  loader comment already says never to load untrusted checkpoints.
+
+**Revisit if** a new reviewer finding hits code this entry calls "already done": re-check the code, not this list.
+
+## D-021: licence boundary: what is non-commercial
+
+**Context.** Our sources have different licences: FracAtlas, Chen 2018 KL and our synthetic
+data are CC BY 4.0, but OAIZIB-CM (knee MRI segmentation labels) is **CC BY-NC 4.0**.
+Anything trained on it inherits the non-commercial restriction.
+
+**Decision.** These artifacts are NON-COMMERCIAL and must not be used in paid client work:
+the knee 3D U-Net (`knee-seg3d-*` runs), anything that uses its outputs as training data, SFT v2
+(`Zainul123/orthoagent-sft/v2`, it contains OAIZIB-derived thickness trajectories), and the
+student fine-tuned on it (`orthoagent-gemma4-e4b-sft-lora`, `...-gguf`). Commercially usable
+(CC BY 4.0, with attribution): FracAtlas models, the KL classifier, SFT v1. The student base
+model's own licence applies on top. Dataset cards (`data/*/README.md`) carry the licence. A new
+dataset adds its licence there and here.
+
+**Revisit if** a commercial use is planned: replace OAIZIB-CM (e.g. own labels or a permissive
+knee MRI set) and rebuild SFT data from the permissive sources only (an "SFT v2-commercial" is a
+`sft-mix` run without the knee MRI part).

@@ -18,6 +18,9 @@ Add anything you discover while working, with one line on why it matters.
 - **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
   starts while Colab trains) from writing the same run id on the HF Hub. A lease file in the
   run dir (host + heartbeat time, refuse to start if fresh) would make that an explicit error.
+- **P-11 Unit binding in more places:** UNIT_MISMATCH (D-020) covers mm/cm/deg/px. Percentages
+  ("87%" from probability 0.87) are rejected today as ungrounded; if models keep writing them,
+  allow x100 only for keys named probability/pct_*.
 - **P-9 Harder synthetic task:** resnet18 reaches loss ~1e-5 / AUROC 1.0 by step 500 on
   `cls_synth_gpu`; fine for the cloud seam, useless for comparing models or settings (T-013 measures
   throughput, so OK there). Add noise/subtle fractures before using it to compare models.
@@ -27,6 +30,10 @@ Add anything you discover while working, with one line on why it matters.
   pre-resized uint8 arrays; do augmentation on the GPU. Measure with `orthoagent bench`.
 
 ## Module A extensions
+- **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
+  groups across our splits) and 3 duplicate groups with conflicting labels. A new split must hash
+  first, keep each group in one split, and drop label-conflicting groups. The current split stays
+  (D-020: AUROC unchanged without the leaked test images).
 - **A-x1 Uncertainty:** test-time augmentation or MC dropout → the tool returns a confidence
   interval, and the agent says "uncertain" when it is wide.
 - **A-x2 Explainability tool:** Grad-CAM heatmap as a tool output (an image id plus a
