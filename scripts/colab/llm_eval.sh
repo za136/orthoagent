@@ -17,7 +17,7 @@ while [[ ${1:-} == --stages || ${1:-} == --modes ]]; do
   if [[ $1 == --stages ]]; then STAGES=$2; else MODES=$2; fi; shift 2
 done
 has() { [[ ",$STAGES," == *",$1,"* ]]; }
-B=b13056  # llama.cpp release; Colab driver 580 / CUDA 13 runs the cuda-12.8 build (2026-12-07)
+HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=/content/llm_eval; mkdir -p "$OUT"
 # Results live on the VM only until pushed: push after every step (a VM was lost on 2026-12-08).
 RESULTS_REPO=${OA_RESULTS_REPO:-Zainul123/orthoagent-runs}
@@ -25,16 +25,8 @@ push() {
   python -c "from huggingface_hub import upload_folder as u; u(repo_id='$RESULTS_REPO', folder_path='$OUT', path_in_repo='llm_eval/$TAG', commit_message='llm_eval $TAG')" \
     || echo "WARN: push to $RESULTS_REPO failed (results still in $OUT)"
 }
+bash "$HERE/llama_install.sh"
 cd /content
-if [[ ! -f /content/llama/.ok-$B ]]; then
-  for f in "llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz" "cudart-llama-$B-bin-ubuntu-cuda-12.8-x64.tar.gz"; do
-    wget -q "https://github.com/ggml-org/llama.cpp/releases/download/$B/$f"
-    mkdir -p /content/llama-x && tar xzf "$f" -C /content/llama-x
-  done
-  # keep symlinks (libllama-common.so.1 -> ...): copying regular files only broke the loader
-  mkdir -p /content/llama && find /content/llama-x \( -type f -o -type l \) -exec cp -P {} /content/llama/ \;
-  touch "/content/llama/.ok-$B"
-fi
 if [[ -d "$REPO" ]]; then MODEL="$REPO/$FILE"; else
   python -c "from huggingface_hub import hf_hub_download as d; print(d('$REPO','$FILE',local_dir='/content/models'))"
   MODEL=/content/models/$FILE

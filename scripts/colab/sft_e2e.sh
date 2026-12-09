@@ -3,8 +3,9 @@
 # export a q4_k_m GGUF, then evaluate base vs fine-tuned with scripts/colab/llm_eval.sh.
 #   scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-sft --gpu L4 \
 #     --train-args "scripts/colab/sft_e2e.sh Zainul123/orthoagent-gemma4-e4b-sft 650 --per-scenario 20"
-# Training resumes from the Hub after a lost VM (see train_gemma4_qlora.py); eval results are
-# pushed by llm_eval.sh. Set SKIP_BASE=1 to skip the base-model eval.
+# Training resumes from the Hub after a lost VM (see train_gemma4_qlora.py); STEPS=0 skips it
+# and exports the Hub's <OUT_REPO>-lora/final/. The GGUF goes to <OUT_REPO>-gguf; eval results
+# are pushed by llm_eval.sh. Set SKIP_BASE=1 to skip the base-model eval.
 set -euo pipefail
 export PYTHONUNBUFFERED=1  # loss lines reach the log as they happen (peek)
 OUT_REPO=$1; STEPS=$2; shift 2
@@ -15,9 +16,9 @@ pip install -q --no-deps unsloth_zoo bitsandbytes accelerate peft trl triton uns
 pip install -q --no-deps transformers==5.5.0 "tokenizers>=0.22.0,<=0.23.0"
 pip install -q "huggingface_hub>=1.5.0,<2.0"
 pip install -q --no-deps --upgrade timm
-python scripts/sft/train_gemma4_qlora.py --out-repo "$OUT_REPO" --max-steps "$STEPS"
-GG=$(ls -S /content/sft/gguf/*.gguf /content/sft/*.gguf 2>/dev/null | grep -vi mmproj | grep -i q4 | head -1)
-[[ -n "$GG" ]] || { echo "no q4 GGUF produced"; ls -R /content/sft | head -50; exit 1; }
+[[ "$STEPS" == 0 ]] || python scripts/sft/train_gemma4_qlora.py --out-repo "$OUT_REPO" --max-steps "$STEPS"
+python scripts/sft/export_gguf.py --lora-repo "$OUT_REPO-lora" --out-repo "$OUT_REPO-gguf"
+GG=$(ls /content/sft/gguf/*Q4_K_M.gguf | head -1)
 echo "FINE-TUNED GGUF: $GG"
 bash scripts/colab/llm_eval.sh "$(dirname "$GG")" "$(basename "$GG")" gemma4-e4b-sft "$@"
 [[ -n "${SKIP_BASE:-}" ]] || bash scripts/colab/llm_eval.sh unsloth/gemma-4-E4B-it-GGUF \

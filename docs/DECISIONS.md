@@ -267,3 +267,22 @@ dataset adds its licence there and here.
 **Revisit if** a commercial use is planned: replace OAIZIB-CM (e.g. own labels or a permissive
 knee MRI set) and rebuild SFT data from the permissive sources only (an "SFT v2-commercial" is a
 `sft-mix` run without the knee MRI part).
+
+## D-022: GGUF export without Unsloth (PEFT merge + pinned llama.cpp)
+
+**Context.** T-034 trained 650/650 steps on the L4 (2026-12-09) and pushed the adapter to
+`orthoagent-gemma4-e4b-sft-lora/final/`, then Unsloth's `save_pretrained_gguf` failed (it builds
+llama.cpp from source at an unpinned version; the log was lost with the VM). The GGUF repo stayed
+empty, so no eval ran.
+
+**Decision.** `scripts/sft/export_gguf.py` does the export as a separate step that resumes from
+the Hub: PEFT merges `final/` into the bf16 base (`unsloth/gemma-4-E4B-it`, the 16-bit twin of the
+4-bit base trained on) on the CPU, then convert_hf_to_gguf.py from the source of the SAME llama.cpp
+release that serves the eval (b13056, `scripts/colab/llama_install.sh`), then that release's
+`llama-quantize` to Q4_K_M. It refuses to export unless every lora_B in the adapter file reached
+the model nonzero: a key PEFT fails to map stays at its zero init and would silently export the
+base model under the SFT name (checked on the meta device locally: 294/294 modules map). Provenance
+(adapter commit sha, base, llama.cpp tag) goes to `export.json` next to the GGUF.
+`sft_e2e.sh REPO 0 ...` skips training and exports + evaluates the Hub adapter.
+
+**Revisit if** the LoRA is retrained on a non-Gemma base: convert_hf_to_gguf must support it.
