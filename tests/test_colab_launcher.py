@@ -143,3 +143,11 @@ def test_kill_marks_the_log_finished(remote, tmp_path):
     assert proc.wait(timeout=5) == -9
     assert remote.status(log.read_text()) == ("FAILED", remote.KILLED_RC)
     remote.kill(str(pid_file), str(log))  # already dead: still fine
+
+
+def test_llm_eval_pushes_only_its_own_tag():
+    """2026-12-09: llm_eval.sh shares /content/llm_eval between the SFT and base runs of one VM,
+    and pushed the whole folder, so SFT results landed in llm_eval/gemma4-e4b-base/ too."""
+    text = (Path(__file__).parents[1] / "scripts/colab/llm_eval.sh").read_text()
+    push = text.split("push() {")[1].split("}")[0]
+    assert "allow_patterns" in push and "$TAG-*" in push

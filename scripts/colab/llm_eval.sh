@@ -5,7 +5,8 @@
 # Launched by: scripts/colab/launch.sh CONFIG --cmd shell --session oa-llm \
 #     --train-args "scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf base"
 # Results: /content/llm_eval/<TAG>-<think|nothink>-<dataset>.{jsonl,json} + rule-fracatlas.json;
-# also pushed to the HF Hub: <OA_RESULTS_REPO>/llm_eval/<TAG>/ after every step.
+# also pushed to the HF Hub: <OA_RESULTS_REPO>/llm_eval/<TAG>/ after every step (only this TAG's
+# files: one VM may run several tags into the same $OUT).
 # MODEL_REPO may be a local directory (a GGUF we exported in T-035) instead of an HF repo.
 set -euo pipefail
 PORT=${OA_LLM_PORT:-8188}  # Colab's own node server already listens on 8080
@@ -22,7 +23,7 @@ OUT=/content/llm_eval; mkdir -p "$OUT"
 # Results live on the VM only until pushed: push after every step (a VM was lost on 2026-12-08).
 RESULTS_REPO=${OA_RESULTS_REPO:-Zainul123/orthoagent-runs}
 push() {
-  python -c "from huggingface_hub import upload_folder as u; u(repo_id='$RESULTS_REPO', folder_path='$OUT', path_in_repo='llm_eval/$TAG', commit_message='llm_eval $TAG')" \
+  python -c "from huggingface_hub import upload_folder as u; u(repo_id='$RESULTS_REPO', folder_path='$OUT', path_in_repo='llm_eval/$TAG', commit_message='llm_eval $TAG', allow_patterns=['$TAG-*', 'server-$TAG-*', 'rule-*'])" \
     || echo "WARN: push to $RESULTS_REPO failed (results still in $OUT)"
 }
 bash "$HERE/llama_install.sh"
