@@ -86,6 +86,21 @@ colab stop -s oa-run                  # ALWAYS: idle VMs burn compute units
   session with the same config → `resumed_from` = last Hub checkpoint.
 - Colab Secrets (`userdata.get`) need the browser UI; with the CLI use the upload above.
 
+### Living with lost VMs (learned 2026-12-08/09)
+- **The laptop is the session's keep-alive.** When it suspends, Colab CLI sessions die within
+  ~20 minutes (seen twice: a U-Net and an SFT run stopped ~20 min after the laptop slept). VMs
+  also died once with the laptop awake. Plan every GPU job to be killed at any time:
+  - training resumes from the Hub (`core/store.py`; the SFT script uses `hub_strategy=checkpoint`);
+  - eval scripts push results after every step (`llm_eval.sh`, `bench3d.sh`, the YOLO baseline);
+  - after a wake, check `colab sessions` and the Hub, then relaunch the same command.
+- **Queue jobs** with a laptop-side chain: wait for the previous job's `ctl.sh autostop SESSION`
+  watcher PID to exit, then `launch.sh` the next one (one session per GPU type at a time). The
+  chains sleep with the laptop too and wake up to dead sessions: kill them and relaunch by hand.
+- **Capacity:** A100 and G4 answered HTTP 503 all day on 2026-12-08, and H100 is not entitled
+  on this account. L4 (24 GB, bf16) is the big-job GPU, T4 the default.
+- `ctl.sh autostop SESSION [MIN]` stops the VM once the job reports FINISHED/FAILED, or after 6
+  unanswered polls.
+
 ## Launch on Colab in the browser (T4 / L4 / A100)
 
 New notebook → Runtime → Change runtime type → GPU. One cell:
