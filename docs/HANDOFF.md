@@ -50,6 +50,14 @@ what is unverified. History goes in git and DECISIONS.md.
   are running (lost with a laptop suspend); still to launch by hand: T-042 bench
   (`scripts/colab/bench3d.sh`) on T4, MedGemma nothink on L4. KL r18 and YOLO are done.
 
+- **T-022 (started, session 6):** GRAZPEDWRI-DX layout + CC BY 4.0 verified; `data/grazpedwri.py`
+  (index, seeded patient split: 17247 train / 3080 val images), `model.init_from` (fine-tune from
+  another run). Metadata in `data/raw/grazpedwri/` (dataset.csv, folder_structure.zip). Next:
+  a `prep-grazpedwri` uint8 448 letterboxed cache built ON a Colab VM (4 zips, 16 GB; check
+  bit depth of the PNGs first) → Hub `orthoagent-data/grazpedwri-448`; configs: classifier
+  pretrain on GRAZ, then `fa_cls_r18` + `init_from` vs the T-021 baseline, per-region AUROC
+  (expect any gain on hand/wrist only).
+
 ## Unverified / known issues
 - `train_gemma4_qlora.py` has not run yet (needs a GPU + Unsloth); the masking is tested on the
   real Gemma 4 tokenizer. Unsloth's `save_pretrained_gguf` for Gemma 4 is untested here.
