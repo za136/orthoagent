@@ -58,6 +58,9 @@ class ModelConfig(_Strict):
     dropout: float = Field(0.0, ge=0.0, lt=1.0)
     base_channels: int = Field(16, ge=4)  # unet3d width at full resolution
     checkpointing: bool = False  # unet3d gradient checkpointing (T-042)
+    # T-022: start from another run's last checkpoint (run id, pulled from the Hub if needed, or
+    # a .pt path). Layers with another shape (e.g. the head) keep their fresh init.
+    init_from: str | None = None
 
 
 class TrainConfig(_Strict):
@@ -108,7 +111,7 @@ _NOT_HASHED_NESTED = {"data": {"hub_dataset"}}
 _HASH_IF_SET = {
     "train": {"channels_last": False, "compile": False},
     "data": {"augment": False, "eval_split": "val", "patch_size": None, "fg_prob": 0.67},
-    "model": {"base_channels": 16, "checkpointing": False},
+    "model": {"base_channels": 16, "checkpointing": False, "init_from": None},
 }
 
 

@@ -10,6 +10,7 @@ import pytest
 import torch
 
 from orthoagent.core.checkpoint import CheckpointManager
+from orthoagent.core.config import config_hash
 from orthoagent.core.metrics import read_metrics
 from orthoagent.core.rng import capture_rng, restore_rng
 from orthoagent.core.store import read_meta
@@ -289,3 +290,35 @@ def test_resume_on_a_different_gpu_count_warns(tmp_path):
     meta_p.write_text(_json.dumps(meta))
     with pytest.warns(RuntimeWarning, match="world size 2 -> 1"):
         Trainer(cfg, output_root=tmp_path, stop_after_steps=6, echo=False).fit()
+
+
+def test_init_from_copies_matching_weights_and_skips_the_rest():
+    """T-022: a fine-tune starts from another run's weights; layers whose shape differs (a head
+    with another class count) keep their fresh init and are reported, never silently mixed."""
+    import torch.nn as nn
+
+    from orthoagent.train.trainer import load_matching
+
+    src = nn.Sequential(nn.Linear(4, 8), nn.Linear(8, 3))
+    dst = nn.Sequential(nn.Linear(4, 8), nn.Linear(8, 2))
+    head_before = dst[1].weight.clone()
+    loaded, skipped = load_matching(dst, src.state_dict())
+    assert torch.equal(dst[0].weight, src[0].weight) and torch.equal(dst[1].weight, head_before)
+    assert loaded == ["0.bias", "0.weight"] and skipped == ["1.bias", "1.weight"]
+    with pytest.raises(ValueError, match="no layer"):
+        load_matching(nn.Linear(5, 5), src.state_dict())
+
+
+def test_training_can_start_from_another_run(tmp_path):
+    a = Trainer(tiny_cfg(), output_root=tmp_path, echo=False).fit()
+    base = tiny_cfg()
+    cfg = base.model_copy(
+        update={"name": "ft", "model": base.model.model_copy(update={"init_from": a.run_id})}
+    )
+    assert config_hash(cfg) != config_hash(base)
+    res = Trainer(cfg, output_root=tmp_path, stop_after_steps=2, echo=False).fit()
+    seg = read_meta(res.run_dir)["segments"][0]
+    assert seg["init_from"] == f"{a.run_id}@step {a.step}"
+    # resuming the fine-tune uses its own checkpoint, not the init source again
+    res2 = Trainer(cfg, output_root=tmp_path, echo=False).fit()
+    assert "init_from" not in read_meta(res2.run_dir)["segments"][1]

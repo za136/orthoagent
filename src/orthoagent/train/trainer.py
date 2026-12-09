@@ -110,6 +110,17 @@ def build_train_model(
     return model
 
 
+def load_matching(model: nn.Module, state: dict[str, torch.Tensor]) -> tuple[list[str], list[str]]:
+    """Copy every tensor of `state` whose key and shape match `model`; -> (loaded, skipped) keys
+    of the model. Raises if nothing matches (a different architecture, not a fine-tune)."""
+    own = model.state_dict()
+    loaded = sorted(k for k, v in state.items() if k in own and own[k].shape == v.shape)
+    if not loaded:
+        raise ValueError("init_from: no layer of the source checkpoint matches this model")
+    model.load_state_dict({k: state[k] for k in loaded}, strict=False)
+    return loaded, sorted(set(own) - set(loaded))
+
+
 def batch_to(
     batch: dict[str, torch.Tensor], device: torch.device, *, channels_last: bool
 ) -> dict[str, torch.Tensor]:
@@ -235,9 +246,17 @@ class Trainer:
                 scaler.load_state_dict(state["scaler"])
             step = resumed_from = int(state["step"])
             rng_state = state["rng"]
+        init_note = None
+        if latest is None and cfg.model.init_from:
+            src = self._init_source(cfg.model.init_from, store)
+            init_state = CheckpointManager.load(src, map_location=self.device)
+            loaded, skipped = load_matching(raw, init_state["model"])
+            init_note = f"{init_state['run_id']}@step {init_state['step']}"
+            if self.echo and self.dist.is_main:
+                print(f"init_from {init_note}: {len(loaded)} tensors loaded, skipped {skipped}")
 
         if self.dist.is_main:
-            self._write_run_files(run_dir, rid, chash, step)
+            self._write_run_files(run_dir, rid, chash, step, init_note)
         metrics = MetricsLogger(
             run_dir / "metrics.jsonl", enabled=self.dist.is_main, echo=self.echo
         )
@@ -392,7 +411,24 @@ class Trainer:
             store.push(run_dir, path)
         self._barrier()
 
-    def _write_run_files(self, run_dir: Path, rid: str, chash: str, start_step: int) -> None:
+    def _init_source(self, init_from: str, store) -> Path:
+        """A .pt path, or a run id: its latest checkpoint under output_root, pulled first if it
+        is not there (rank 0 pulls, everyone waits, everyone loads)."""
+        if init_from.endswith(".pt"):
+            return Path(init_from)
+        src_dir = self.output_root / init_from
+        mgr = CheckpointManager(src_dir / "checkpoints")
+        if self.dist.is_main and mgr.latest() is None:
+            store.pull(src_dir)
+        self._barrier()
+        found = mgr.latest()
+        if found is None:
+            raise FileNotFoundError(f"init_from {init_from}: no checkpoint locally or in the store")
+        return found
+
+    def _write_run_files(
+        self, run_dir: Path, rid: str, chash: str, start_step: int, init_note: str | None = None
+    ) -> None:
         run_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_text(
             run_dir / "config.yaml",
@@ -421,6 +457,7 @@ class Trainer:
                 "channels_last": self.cfg.train.channels_last,
                 "compile": self.cfg.train.compile,
                 "torch": torch.__version__,
+                **({"init_from": init_note} if init_note else {}),
             }
         )
         atomic_write_json(run_dir / "meta.json", meta)
