@@ -3,7 +3,9 @@
     model     our U-Net (models/dense.py SegNet) with one sigmoid channel per
               fracture_axes.CHANNELS entry: radius proximal/distal, ulna proximal/distal
     target    each labelled fragment axis drawn as a ~5 px wide line (data/datasets.AxisDataset)
-    loss      BCE + soft Dice per channel (lines are ~1% of pixels: Dice keeps them from vanishing)
+    loss      BCE + soft Dice per channel (lines are ~1% of pixels: Dice keeps them from vanishing);
+              with data.axis_unlabelled "unknown", a batch "weight" [B, C] leaves out the
+              channels of bones whose "no line" is not known (A-x15)
     metric    the paper's: per bone, the acute angle between the PCA axes of the cleaned proximal
               and distal masks vs the label angle; per image the mean |error| over its labelled
               bones. Coverage = labelled bones that got an angle at all (the paper's mean skips
@@ -50,17 +52,26 @@ class AxisTask:
         return SegNet(backbone, self.cfg.model.pretrained, classes=len(CHANNELS))
 
     @staticmethod
-    def _loss(logits: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    def _loss(
+        logits: torch.Tensor, mask: torch.Tensor, weight: torch.Tensor | None = None
+    ) -> torch.Tensor:
         logits = logits.float()
-        bce = F.binary_cross_entropy_with_logits(logits, mask)
         p = logits.sigmoid()
-        inter = (p * mask).sum(dim=(0, 2, 3))
-        denom = p.sum(dim=(0, 2, 3)) + mask.sum(dim=(0, 2, 3))
+        if weight is None:  # the T-026 runs: every channel supervised
+            bce = F.binary_cross_entropy_with_logits(logits, mask)
+            inter = (p * mask).sum(dim=(0, 2, 3))
+            denom = p.sum(dim=(0, 2, 3)) + mask.sum(dim=(0, 2, 3))
+        else:  # weight [B, C]: 0 = this image's channel is unknown, left out of both terms
+            w = weight.float()[:, :, None, None]
+            per_px = F.binary_cross_entropy_with_logits(logits, mask, reduction="none")
+            bce = (per_px * w).sum() / (w.sum() * logits.shape[2] * logits.shape[3]).clamp_min(1)
+            inter = (p * mask * w).sum(dim=(0, 2, 3))
+            denom = (p * w).sum(dim=(0, 2, 3)) + (mask * w).sum(dim=(0, 2, 3))
         soft_dice = 1 - ((2 * inter + 1) / (denom + 1)).mean()
         return bce + soft_dice
 
     def loss(self, model: nn.Module, batch: dict[str, torch.Tensor]) -> torch.Tensor:
-        return self._loss(model(batch["image"]), batch["mask"])
+        return self._loss(model(batch["image"]), batch["mask"], batch.get("weight"))
 
     @torch.no_grad()
     def evaluate(
@@ -77,7 +88,8 @@ class AxisTask:
             x, m = batch["image"].to(device), batch["mask"].to(device)
             with autocast:
                 logits = model(x)
-            losses.append(float(self._loss(logits, m)))
+            w = batch["weight"].to(device) if "weight" in batch else None
+            losses.append(float(self._loss(logits, m, w)))
             prob = logits.float().sigmoid().cpu().numpy()
             gt = m.cpu().numpy() > 0.5
             for i in range(len(prob)):

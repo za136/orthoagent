@@ -26,7 +26,8 @@ from orthoagent.data.augment import (
     warp,
 )
 from orthoagent.data.fracatlas import REGIONS, FracAtlasCache, ensure_cache
-from orthoagent.data.fracture_axes import BONES, FragmentAxis, bone_angles, line_masks
+from orthoagent.data.fracture_axes import BONES, CHANNELS, FragmentAxis, bone_angles, line_masks
+from orthoagent.data.grazpedwri import ao_bones
 from orthoagent.data.kneekl import KneeKLCache
 from orthoagent.data.kneekl import ensure_cache as ensure_kneekl
 from orthoagent.data.synthetic import render_sample
@@ -160,7 +161,10 @@ class AxisDataset(Dataset):
     fracture_axes.CHANNELS entry, drawn AFTER the augmentation warp (from the warped axis end
     points, so lines stay radius px wide). mode "val" = the images of `fold`, "train" = the rest.
     "angles" = label angulation per bone (BONES order; NaN = no label), from the cached axes:
-    an acute angle between lines is unchanged by rotation, scaling and flips."""
+    an acute angle between lines is unchanged by rotation, scaling and flips.
+    unlabelled (A-x15): a bone without axes is a negative ("negative", the T-026 runs), or, when
+    GRAZ's AO code names it fractured, unknown: "weight" [len(CHANNELS)] is then 0 on its
+    channels (the loss ignores them) and 1 elsewhere."""
 
     def __init__(
         self,
@@ -172,9 +176,13 @@ class AxisDataset(Dataset):
         seed: int,
         augment: bool,
         radius: float | None = None,
+        unlabelled: str = "negative",
     ) -> None:
         if mode not in ("train", "val"):
             raise ValueError(f"mode must be train|val, got {mode!r}")
+        if unlabelled not in ("negative", "unknown"):
+            raise ValueError(f"unlabelled must be negative|unknown, got {unlabelled!r}")
+        self.unlabelled = unlabelled
         self.cache, self.size, self.seed, self.augment = cache, image_size, seed, augment
         # 2.5 px half-width at 448 (lines ~5 px wide, like the paper's dilated 1-px lines)
         self.radius = radius if radius is not None else 2.5 * image_size / 448
@@ -184,6 +192,11 @@ class AxisDataset(Dataset):
             if it.get("axes") and it.get("axis_fold") is not None
             and (it["axis_fold"] == fold) == (mode == "val")
         ]  # fmt: skip
+        if unlabelled == "unknown" and any("ao" not in cache.items[n] for n in self.rows):
+            raise ValueError(
+                "unlabelled='unknown' needs the AO code per item; this cache has none "
+                "(patch it: data.grazpedwri.add_ao_codes)"
+            )
         self.epoch = 0
 
     def set_epoch(self, epoch: int) -> None:
@@ -218,11 +231,16 @@ class AxisDataset(Dataset):
 
         moved = [FragmentAxis(f.bone, f.location, move(f.p0), move(f.p1)) for f in frags]
         angles = bone_angles(frags)
-        return {
+        out = {
             "image": img,
             "mask": torch.from_numpy(line_masks(moved, self.size, self.radius).astype(np.float32)),
             "angles": torch.tensor([angles.get(b, float("nan")) for b in BONES]),
         }
+        if self.unlabelled == "unknown":
+            labelled, named = {f.bone for f in frags}, ao_bones(item["ao"])
+            unknown = named - labelled
+            out["weight"] = torch.tensor([0.0 if b in unknown else 1.0 for b, _ in CHANNELS])
+        return out
 
 
 def build_axis_datasets(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
@@ -231,7 +249,7 @@ def build_axis_datasets(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
     if not data.root:
         raise ValueError("data.root is required (the GRAZPEDWRI-DX cache with axes)")
     cache = FracAtlasCache(ensure_cache(data.root, data.hub_dataset))
-    common = dict(image_size=data.image_size, seed=seed)
+    common = dict(image_size=data.image_size, seed=seed, unlabelled=data.axis_unlabelled)
     return (
         AxisDataset(cache, data.fold, "train", augment=data.augment, **common),
         AxisDataset(cache, data.fold, "val", augment=False, **common),

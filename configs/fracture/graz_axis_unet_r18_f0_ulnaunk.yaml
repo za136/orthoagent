@@ -1,0 +1,36 @@
+# A-x15 (T-026 follow-up), dev fold 0 only (D-023): the baseline graz_axis_unet_r18_f0.yaml with
+# one change. A bone without axes whose GRAZ AO code names it fractured is "unknown", not "no
+# line": its channels are left out of the loss. On the 167 labelled wrists, the AO code names an
+# ulna fracture on 139, but only 42 have ulna axes: 99 ulnae were trained as "no line" (86 of
+# them in fold 0's training folds). Compare with graz-axis-unet-r18-f0-05842730 (ulna 5/11).
+name: graz-axis-unet-r18-f0-ulnaunk
+task: axis
+seed: 0
+data:
+  name: grazpedwri
+  root: data/grazpedwri-448
+  hub_dataset: Zainul123/orthoagent-data/grazpedwri-448
+  image_size: 448
+  augment: true
+  fold: 0
+  axis_unlabelled: unknown
+model:
+  name: unet_resnet18
+  pretrained: true
+train:
+  max_steps: 3000
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 200
+  max_grad_norm: 5.0
+  precision: fp16
+  eval_every_steps: 250
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

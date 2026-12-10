@@ -106,7 +106,7 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
 - SKELEX runs at 224 px against our 448 px (not like-for-like). ViT-L at 16 × 2 accumulation on
   a T4 is untested for memory.
 - T-026 misses 20 of 30 ulnae on folds 1-4, mostly frontal views. Likely cause: sparse ulna
-  labels, with 101 fractured ulnae left unlabelled (IDEAS A-x15). Any fix is tuned on fold 0
+  labels, with 99 fractured ulnae left unlabelled (IDEAS A-x15). Any fix is tuned on fold 0
   only. A rerun of folds 1-4 is then a second look and must be reported as one.
 
 ## Next task (after the jobs above)

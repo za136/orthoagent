@@ -15,13 +15,20 @@ HEADER = (
 )
 
 
+def fake_ao(p, k):
+    """Paediatric AO codes like the real column's: radius and ulna (k 0), radius only or both
+    bones by patient (k 1), none (k 2)."""
+    return ["23r-M/3.1; 23u-E/7", "23-M/3.1" if p % 2 else "23r-M/3.1", ""][k % 3]
+
+
 def fake_csv(path, n_patients=40, per_patient=3):
     rows = []
     for p in range(1, n_patients + 1):
         for k in range(per_patient):
             frac = "1" if (p + k) % 3 == 0 else ""
             stem = f"{p:04d}_{1000 + k}_01_WRI-L{k % 2 + 1}_M010"
-            rows.append(f"{stem},{p},1,{1000 + k},M,10.5,L,{k % 2 + 1},1,,,,,{frac},,0.144,X\n")
+            ao = fake_ao(p, k)
+            rows.append(f"{stem},{p},1,{1000 + k},M,10.5,L,{k % 2 + 1},1,{ao},,,,{frac},,0.144,X\n")
     path.write_text(HEADER + "".join(rows), encoding="utf-8")
 
 
@@ -32,6 +39,38 @@ def test_read_index_parses_labels_and_patients(tmp_path):
     assert items[0]["patient"] == 1 and items[0]["age"] == 10.5
     assert sum(it["fractured"] for it in items) == 4  # empty fracture_visible = not fractured
     assert items[0]["projection"] == 1 and items[0]["pixel_spacing_mm"] == 0.144
+    assert items[0]["ao"] == "23r-M/3.1; 23u-E/7" and items[2]["ao"] is None  # empty = None
+
+
+def test_ao_bones_reads_the_paediatric_ao_codes():
+    """AO PCCF: bone 2 (forearm), segment 1-3, then r(adius) / u(lna); no letter = both bones.
+    Codes of other bones (7x = hand) name neither."""
+    from orthoagent.data.grazpedwri import ao_bones
+
+    assert ao_bones("23r-M/3.1") == {"radius"}
+    assert ao_bones("23-M/3.1") == {"radius", "ulna"}
+    assert ao_bones("23r-M/3.1; 23u-E/7") == {"radius", "ulna"}
+    assert ao_bones("22u-D/4.1") == {"ulna"}
+    assert ao_bones("72B(b)") == set() and ao_bones(None) == set() and ao_bones("") == set()
+
+
+def test_add_ao_codes_patches_an_existing_cache_index(tmp_path):
+    """The AO code joined the cache after the T-026 cache was built: patch index.json from
+    dataset.csv instead of decoding 16 GB of PNGs again."""
+    import json
+
+    from orthoagent.data.grazpedwri import add_ao_codes
+
+    root = fake_axis_cache(tmp_path)
+    index = json.loads((root / "index.json").read_text())
+    want = {it["id"]: it["ao"] for it in index["items"]}
+    assert any(want.values())  # prepare() writes it now
+    for it in index["items"]:
+        del it["ao"]
+    (root / "index.json").write_text(json.dumps(index))
+    assert add_ao_codes(root, tmp_path / "raw" / "dataset.csv") == len(want)
+    patched = json.loads((root / "index.json").read_text())
+    assert {it["id"]: it["ao"] for it in patched["items"]} == want
 
 
 def test_patient_split_never_splits_a_patient_and_is_seeded(tmp_path):

@@ -30,6 +30,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -59,9 +60,40 @@ def read_index(csv_path: str | Path) -> list[dict]:
                 "projection": int(r["projection"]) if r["projection"] else None,
                 "metal": r["metal"].strip() == "1",
                 "pixel_spacing_mm": float(r["pixel_spacing"]) if r["pixel_spacing"] else None,
+                "ao": (r.get("ao_classification") or "").strip() or None,
             }
             for r in csv.DictReader(f)
         ]
+
+
+# AO paediatric (PCCF) codes: bone 2 = forearm, segment 1-3, then r(adius) or u(lna); no letter
+# means both bones, e.g. "23r-M/3.1; 23u-E/7" or "23-M/3.1". Other bones (7x = hand) never match.
+_AO_FOREARM = re.compile(r"(?<![0-9])2[123]([ru]?)-")
+
+
+def ao_bones(code: str | None) -> set[str]:
+    """The forearm bones a GRAZPEDWRI-DX AO code names as fractured (A-x15)."""
+    out: set[str] = set()
+    for m in _AO_FOREARM.finditer(code or ""):
+        out |= {"r": {"radius"}, "u": {"ulna"}}.get(m.group(1), {"radius", "ulna"})
+    return out
+
+
+def add_ao_codes(cache_dir: str | Path, csv_path: str | Path) -> int:
+    """Patch the AO code into an existing cache's index.json (the field came after the T-026
+    cache was built; rebuilding means decoding ~16 GB of PNGs). Returns the items patched."""
+    from orthoagent.core.fsutil import atomic_write_text
+
+    path = Path(cache_dir) / "index.json"
+    index = json.loads(path.read_text())
+    ao = {it["id"]: it["ao"] for it in read_index(csv_path)}
+    missing = [it["id"] for it in index["items"] if it["id"] not in ao]
+    if missing:
+        raise ValueError(f"{len(missing)} cache items not in {csv_path}, e.g. {missing[:3]}")
+    for it in index["items"]:
+        it["ao"] = ao[it["id"]]
+    atomic_write_text(path, json.dumps(index))
+    return len(index["items"])
 
 
 def patient_split(items: list[dict], *, val_frac: float = 0.15, seed: int = 0) -> dict[str, str]:
@@ -199,6 +231,7 @@ def prepare(
                 "projection": it["projection"],
                 "pixel_spacing_mm": spacing,
                 "mm_per_px": spacing / scale if spacing else None,
+                "ao": it["ao"],
             }
             if it["id"] in axes:
                 rec["axes"] = [

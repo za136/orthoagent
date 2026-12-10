@@ -59,6 +59,54 @@ def test_angle_errors_are_zero_for_perfect_masks_and_count_coverage():
     assert err2["ulna"] is None
 
 
+def test_axis_dataset_can_leave_named_but_unlabelled_bones_unsupervised(tmp_path):
+    """A-x15: GRAZ's AO code names an ulna fracture on most labelled wrists whose ulna has no
+    axes, so "no line" there is not known. unlabelled="unknown" gives those channels weight 0;
+    the default keeps them as negatives (and adds no key: old runs are unchanged)."""
+    import json
+
+    from orthoagent.data.datasets import AxisDataset
+    from orthoagent.data.fracatlas import FracAtlasCache
+    from orthoagent.data.grazpedwri import ao_bones
+
+    root = fake_axis_cache(tmp_path)
+    cache = FracAtlasCache(root)
+    kw = dict(fold=2, mode="train", image_size=64, seed=0, augment=False)
+    ds = AxisDataset(cache, unlabelled="unknown", **kw)
+    seen = set()
+    for i, n in enumerate(ds.rows):
+        item = cache.items[n]
+        labelled = {a["bone"] for a in item["axes"]}
+        named = ao_bones(item["ao"])
+        want = [0.0 if b not in labelled and b in named else 1.0 for b, _ in CHANNELS]
+        assert ds[i]["weight"].tolist() == want
+        seen.add(tuple(want))
+    assert (1.0, 1.0, 0.0, 0.0) in seen and (1.0, 1.0, 1.0, 1.0) in seen  # both cases occur
+    assert "weight" not in AxisDataset(cache, **kw)[0]
+    index = json.loads((root / "index.json").read_text())  # a cache from before the AO field
+    for it in index["items"]:
+        it.pop("ao", None)
+    (root / "index.json").write_text(json.dumps(index))
+    with pytest.raises(ValueError, match="AO"):
+        AxisDataset(FracAtlasCache(root), unlabelled="unknown", **kw)
+
+
+def test_axis_loss_ignores_channels_of_weight_zero():
+    from orthoagent.train.tasks_axis import AxisTask
+
+    g = torch.Generator().manual_seed(0)
+    logits = torch.randn(2, len(CHANNELS), 8, 8, generator=g)
+    mask = (torch.rand(2, len(CHANNELS), 8, 8, generator=g) > 0.8).float()
+    ones = torch.ones(2, len(CHANNELS))
+    assert torch.allclose(AxisTask._loss(logits, mask, ones), AxisTask._loss(logits, mask))
+    w = ones.clone()
+    w[0, 2:] = 0  # image 0's ulna channels: unknown
+    moved = logits.clone()
+    moved[0, 2:] += 5.0
+    assert torch.allclose(AxisTask._loss(moved, mask, w), AxisTask._loss(logits, mask, w))
+    assert not torch.allclose(AxisTask._loss(moved, mask), AxisTask._loss(logits, mask))
+
+
 @pytest.mark.parametrize("fold", [1])
 def test_axis_task_trains_evaluates_and_resumes_exactly(tmp_path, fold):
     from orthoagent.core.checkpoint import CheckpointManager

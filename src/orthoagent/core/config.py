@@ -40,6 +40,9 @@ class DataConfig(_Strict):
     fg_prob: float = Field(0.67, ge=0.0, le=1.0)  # oaizib: share of cartilage-centred patches
     # task axis (T-026): the held-out cross-validation fold of the D-023 labels (0-4)
     fold: int | None = Field(None, ge=0, le=4)
+    # task axis (A-x15): a bone without axes is a negative, or unknown when GRAZ's AO code
+    # names it fractured (its channels are left out of the loss)
+    axis_unlabelled: Literal["negative", "unknown"] = "negative"
 
 
 class ModelConfig(_Strict):
@@ -119,6 +122,7 @@ _HASH_IF_SET = {
         "patch_size": None,
         "fg_prob": 0.67,
         "fold": None,
+        "axis_unlabelled": "negative",
     },
     "model": {"base_channels": 16, "checkpointing": False, "init_from": None},
 }

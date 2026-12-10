@@ -73,13 +73,14 @@ Add anything you discover while working, with one line on why it matters.
   - Not mainly lateral views. Fold 0 hinted that (5 of its 6 misses; both ulna channels peak at
     0.00 there). But on folds 1-4, 16 of the 20 misses are frontal views: 9 of 25 frontal ulnae
     are found, 1 of 5 lateral.
-  - Likely cause: the labels. Only 42 of the 169 labelled wrists have ulna axes, against 169
-    radius axes. Yet GRAZPEDWRI-DX's AO code names an ulna fracture on 141 of them, and 101 of
+  - Likely cause: the labels. Only 42 of the 167 labelled wrists have ulna axes, against 167
+    radius axes. Yet GRAZPEDWRI-DX's AO code names an ulna fracture on 139 of them, and 99 of
     those have no ulna axes. So training mostly tells the ulna channels "no line", often on a
     fractured ulna.
-  - Ideas, cheapest first: (1) on those 101 images, mask the ulna channels' loss (unknown, not
-    negative); (2) oversample or pos-weight ulna-labelled images; (3) the view as an input
-    channel; (4) a separate ulna model.
+  - Ideas, cheapest first: (1) on those 99 images, leave the ulna channels out of the loss
+    (unknown, not negative): `data.axis_unlabelled: unknown`, config
+    `graz_axis_unet_r18_f0_ulnaunk.yaml`; (2) oversample or pos-weight ulna-labelled images;
+    (3) the view as an input channel; (4) a separate ulna model.
   - Tune on fold 0 only (D-023); a rerun of folds 1-4 is then a second look and is reported as
     one.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
