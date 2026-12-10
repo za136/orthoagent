@@ -561,8 +561,13 @@ the open questions were where to sample and how to keep the round from touching 
   v3's. Also rft1 vs base, under T-034's rule.
 - **Not sampled:** the knee agent (`eval-knee-agent` has no sampling mode). SFT v2 was already
   20/20 on knee cells under both prompts.
-- **Run only if** v3 falls short of the teacher (D-025). Knobs: `SCENARIOS` (default all),
-  `PER_SCENARIO` 20, `REPEATS` 4.
+- **Run only if** v3 falls short of the teacher (D-025). "Falls short" = a D-031 regression vs
+  the rule teacher in some X-ray cell: 17/20 or fewer where the teacher has 20/20. If every cell
+  is 18/20 or better, v3 matches the teacher within noise, and T-039 is skipped. The pooled
+  criterion is not used here: the teacher's pooled rate is 1.0, so it would demand a perfect
+  student.
+- **Sample** only the scenarios with such a cell (`SCENARIOS=...`, under both prompts and both
+  datasets). Other knobs: `PER_SCENARIO` 20, `REPEATS` 4.
 
 **Revisit if** a weak cell's sample pass rate is near 0: there is nothing to keep, and RFT
 cannot fix that cell. Up-weight teacher data for it instead (as v3 did for unknown_case).
