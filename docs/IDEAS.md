@@ -69,7 +69,7 @@ Add anything you discover while working, with one line on why it matters.
   a bone from citing another bone's angle. Still open: bone attribution inside the impression
   text (the gate checks its numbers and units, not which bone a sentence names).
 - **A-x15 ulna coverage on lateral views (D-026).** Fold 0 misses 6/11 ulnae, and the reported
-  folds 1-2 miss 9/11 (every radius is found). On the fold-0 misses the model gives probability
+  folds 1-4 miss 20/30 (every radius is found; T-026 is otherwise ahead of the paper). On the fold-0 misses the model gives probability
   0.00 for both ulna channels, and 5 of the 6 are lateral views.
   Options: pos-weight or Dice weight for ulna channels, the view as an input channel, or a
   separate ulna model. Measure on fold 0 only.

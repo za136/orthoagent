@@ -16,15 +16,16 @@ what is unverified. History goes in git and DECISIONS.md.
     cannot certify it (D-027).
   - **T-022 answered:** GRAZ wrist pretraining gives no gain on FracAtlas test (0.882 vs 0.889,
     paired DeLong p = 0.69). ImageNet init stays (D-029). The SKELEX reference row is queued.
-  - **T-026 🔄** GRAZ cache with the Lübeck fragment axes (private Hub
+  - **T-026 ✅** GRAZ cache with the Lübeck fragment axes (private Hub
     `orthoagent-data/grazpedwri-448`) and a 4-channel line U-Net with the paper's
     post-processing (D-026).
     - Fold 0 (dev): 2.75° mean / 1.44° median. Coverage: radius 27/27, ulna 5/11.
     - The agent with the U-Net is grounded 27/27.
     - The gate now checks bone attribution: REGION_MISMATCH (D-028).
-    - Folds 1-3 done; fold 4 is training. Paired with the paper's own per-image errors on the same
-      99 images, folds 1-3: 3.22° / 2.06° vs 3.99° / 3.16° (mean / median), Wilcoxon p = 0.007.
-      Ulna coverage is poor: 4/19 (A-x15). Details in T-026.md.
+    - Folds 1-4 (reported): 3.51° / 2.20° (mean / median) on all 140 images. Paired with the
+      paper's own per-image errors on the 132 images both measured: 3.28° / 2.18° vs 4.10° / 3.05°,
+      Wilcoxon p = 0.004, CI of the mean difference −1.50 … −0.12°. Ulna coverage is poor:
+      10/30 (A-x15). Details in T-026.md.
   - **T-038 🔄** SFT v3 is trained (private `orthoagent-gemma4-e4b-sft-v3-lora`, `final/`) and
     exported (private `...-sft-v3-gguf`). Its eval under every prompt is running.
   - New tools: `compare-auroc` (paired DeLong), `eval-axis` with several runs (pooled folds),
@@ -61,7 +62,8 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
   (no Hub checkpoints: a lost VM restarts from scratch)
 
 ## When each job lands
-1. **T-026 folds 1-4.** Pull each run, score all four, pool:
+1. **T-026 folds 1-4 (done 2026-12-10; kept as the recipe for a rerun).** Pull each run, score
+   all four, pool:
    ```bash
    for r in graz-axis-unet-r18-f1-b90edfe1 graz-axis-unet-r18-f2-107819cf graz-axis-unet-r18-f3-5d77f121 graz-axis-unet-r18-f4-bff0cb56; do
      uv run python -c "from pathlib import Path; from orthoagent.core.store import HubStore; HubStore('Zainul123/orthoagent-runs').pull(Path('runs/$r'))"; done
