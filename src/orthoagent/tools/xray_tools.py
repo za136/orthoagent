@@ -275,13 +275,17 @@ def build_xray_registry(
         box = out.get("box_xyxy")
         if box is not None:  # report boxes in original image pixels
             box = [round(v, 1) for v in case.to_original(box)]
-        return {
+        res = {
             "case_id": p.case_id,
             "fracture_present": bool(out["fracture_present"]),
             "probability": round(float(out["probability"]), 4),
             "box_xyxy": box,
             "source": predictor.name,
         }
+        if "raw_probability" in out:  # T-049: a calibrated model keeps its raw score visible
+            res["raw_probability"] = round(float(out["raw_probability"]), 4)
+            res["calibration"] = out["calibration"]
+        return res
 
     def measure_angulation(p: CaseParams) -> dict:
         if not getattr(segmenter, "available", True):

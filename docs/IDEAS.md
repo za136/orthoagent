@@ -54,8 +54,9 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x8 Detect → segment cascade (from T-024):** the U-Net misses half the fractures entirely
   but outlines the rest well (Dice 0.63). Segment crops around CenterNet boxes at higher resolution,
   with a focal-Tversky loss.
-- **A-x9 Calibration:** convnext's val-Youden threshold is 0.0001 (overconfident). Fit a
-  temperature on val per model before fusing (D-016) or reporting probabilities; report ECE.
+- **A-x9 Calibration. Single classifiers done 2026-12-10 (T-049, D-030):** temperature on val;
+  test ECE r18 0.063→0.034, convnext 0.069→0.022. Still open: the D-016 ensemble's fused score
+  (Platt or isotonic on val) and the 5-class knee KL grader (multi-class temperature).
 - **A-x12 Conformal prediction sets (from FRAC-MAS, PRIOR_ART.md):** calibrate on val so that a
   tool returns a set of labels with guaranteed coverage; the agent says "uncertain" when the set
   is {fracture, no fracture}. A principled version of A-x1.

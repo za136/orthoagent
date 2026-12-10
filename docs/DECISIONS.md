@@ -463,3 +463,25 @@ on FracAtlas: each one is another look at the same 63 test fractures.
 
 **Revisit if** a larger backbone or joint (not sequential) training is planned. SKELEX (T-022's
 research row) shows what a large MSK-pretrained encoder can do on this test set.
+
+## D-030: detect_fracture reports a calibrated probability; decisions stay on the raw score
+
+**Context.** Our classifiers are overconfident (T-049). The resnet18 gave 271 of 359 FracAtlas
+test images p < 0.01, and 12 of them were fractured. The agent quotes `probability` in reports,
+so it must mean what it says.
+
+**Decision.**
+- One temperature per classifier run, fitted on val (NLL), in `configs/calibration/<run_id>.json`.
+  It is applied automatically when that run serves `detect_fracture` (`--calibration none`
+  turns it off).
+- The tool reports the calibrated `probability`, and also `raw_probability` and the
+  `calibration` block. `fracture_present` is decided on the raw score, so `--threshold` keeps
+  its meaning and every decision, sensitivity and AUROC number so far is unchanged. The
+  ensemble (D-016) still fuses raw scores.
+- An uncalibrated predictor's output is byte-identical to before. The oracle tools behind every
+  SFT dataset and LLM eval are therefore unaffected, and no tool description changed (served
+  schemas still match the v3 data).
+
+**Result.** Test ECE: r18 0.063 → 0.034, convnext 0.069 → 0.022. NLL is about halved.
+
+**Not covered.** The fused ensemble score and the KL grader (IDEAS A-x9).

@@ -22,6 +22,7 @@ eval-model   score a trained run on a split: per-image JSONL + summary by region
 mcp          T-037: the tools + the grounding gate (check_report) for any MCP client (stdio)
 eval-axis    T-026 fragment-axis angle error of an axis run on its D-023 fold (+ coverage)
 compare-auroc DeLong paired AUROC test of two eval-model JSONLs (same split), by group
+calibrate-classifier T-049 temperature for a classifier run, fitted on val (ECE, NLL)
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ def _predictor(args: argparse.Namespace):
         from orthoagent.tools.predictors import ModelFracturePredictor
 
         classifier = ModelFracturePredictor(args.checkpoint, threshold=args.threshold)
+        classifier.calibration = _model_calibration(args, classifier.run_id)  # T-049
         predictor = classifier
         cfgs.append(classifier.cfg)
     if getattr(args, "detector", None):
@@ -378,7 +380,7 @@ def _knee(args: argparse.Namespace):
         from orthoagent.tools.predictors import ModelKneeSegmenter
 
         seg = ModelKneeSegmenter(args.segmenter, device=args.device)
-        seg.calibration = _thickness_calibration(args, seg.run_id)
+        seg.calibration = _model_calibration(args, seg.run_id)
     else:
         seg = OracleKneeSegmenter()
     backend = (
@@ -389,8 +391,9 @@ def _knee(args: argparse.Namespace):
     return store, _with_kl(args, build_knee_registry(store, seg)), backend
 
 
-def _thickness_calibration(args: argparse.Namespace, run_id: str) -> dict | None:
-    """T-048: --calibration PATH, or 'none', or configs/calibration/<run_id>.json if it exists."""
+def _model_calibration(args: argparse.Namespace, run_id: str) -> dict | None:
+    """A model run's calibration (T-048 knee thickness offsets, T-049 classifier temperature):
+    --calibration PATH, or 'none', or configs/calibration/<run_id>.json if it exists."""
     choice = getattr(args, "calibration", None)
     if choice == "none":
         return None
@@ -426,6 +429,40 @@ def cmd_calibrate_thickness(args: argparse.Namespace) -> int:
         Path(args.out).write_text(json.dumps(cal, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     if args.summary:
+        Path(args.summary).write_text(json.dumps(report, indent=2) + "\n")
+    return 0
+
+
+def cmd_calibrate_classifier(args: argparse.Namespace) -> int:
+    """T-049: fit a classifier run's temperature on val eval-model rows; metrics before/after."""
+    import numpy as np
+
+    from orthoagent.evals.calibration import (
+        calibration_metrics,
+        fit_classifier_calibration,
+        temperature_scale,
+    )
+
+    def rows(path: str) -> list[dict]:
+        return [json.loads(x) for x in Path(path).read_text().splitlines() if x.strip()]
+
+    val = rows(args.val)
+    cal = fit_classifier_calibration(val, run_id=args.run_id, split="val")
+    report: dict = {"calibration": cal}
+    for name, rs in (("val", val), ("test", rows(args.test) if args.test else None)):
+        if rs is not None:
+            p = np.array([r["score"] for r in rs])
+            y = np.array([r["label"] for r in rs])
+            report[name] = {
+                "raw": calibration_metrics(p, y),
+                "calibrated": calibration_metrics(temperature_scale(p, cal["temperature"]), y),
+            }
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(cal, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         Path(args.summary).write_text(json.dumps(report, indent=2) + "\n")
     return 0
 
@@ -912,6 +949,14 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--summary", default=None)
     ct.set_defaults(fn=cmd_calibrate_thickness)
 
+    cc = sub.add_parser("calibrate-classifier", help="T-049: classifier temperature fitted on val")
+    cc.add_argument("--val", required=True, help="eval-model --out JSONL on val")
+    cc.add_argument("--test", default=None, help="same on test: metrics only, never fitted")
+    cc.add_argument("--run-id", required=True)
+    cc.add_argument("--out", default=None, help="write the calibration (configs/calibration/)")
+    cc.add_argument("--summary", default=None)
+    cc.set_defaults(fn=cmd_calibrate_classifier)
+
     ca = sub.add_parser("compare-auroc", help="DeLong paired AUROC test of two eval-model runs")
     ca.add_argument("--a", required=True, help="eval-model --out JSONL of model A")
     ca.add_argument("--b", required=True, help="same split, model B")
@@ -1049,7 +1094,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--seed", type=int, default=0)
         # knee side, for --combined / ask (T-046)
         q.add_argument("--segmenter", default=None, help="3D U-Net run (default: manual labels)")
-        q.add_argument("--calibration", default=None, help="T-048 thickness calibration or none")
+        q.add_argument("--calibration", default=None, help="model calibration JSON or none")
         q.add_argument("--device", default="cpu")
         q.add_argument("--knee-root", default="data/oaizib-u8")
         q.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
@@ -1076,7 +1121,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument(
             "--segmenter", default=None, help="3D U-Net run dir (default: manual labels)"
         )
-        q.add_argument("--calibration", default=None, help="T-048 thickness calibration or none")
+        q.add_argument("--calibration", default=None, help="model calibration JSON or none")
         q.add_argument("--device", default="cpu")
         q.add_argument("--data-root", default="data/oaizib-u8")
         q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")

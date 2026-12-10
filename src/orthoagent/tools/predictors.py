@@ -45,8 +45,18 @@ def _check_size(case: Case, want: int) -> None:
 
 
 class ModelFracturePredictor:
+    """Our classifier run as detect_fracture's predictor. With a T-049 calibration (a
+    temperature fitted on val, configs/calibration/<run_id>.json) the reported probability is
+    calibrated and the raw one is kept next to it. The decision and `probability()` (what the
+    D-016 ensemble fuses) stay on the raw score, so thresholds keep their meaning."""
+
     def __init__(
-        self, run_or_ckpt: str | Path, *, threshold: float = 0.5, device: str = "cpu"
+        self,
+        run_or_ckpt: str | Path,
+        *,
+        threshold: float = 0.5,
+        device: str = "cpu",
+        calibration: dict | None = None,
     ) -> None:
         from orthoagent.models.classifier import build_classifier
 
@@ -57,17 +67,46 @@ class ModelFracturePredictor:
         self.model = build_classifier(arch).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.threshold, self.device, self._torch = threshold, device, torch
+        self.run_id = state["run_id"]
+        self.calibration = calibration
 
-    def probability(self, case: Case) -> float:
+    @property
+    def calibration(self) -> dict | None:
+        return self._calibration
+
+    @calibration.setter
+    def calibration(self, cal: dict | None) -> None:
+        if cal is not None and (cal.get("run_id") != self.run_id or "temperature" not in cal):
+            raise ValueError(f"calibration calibrates {cal.get('run_id')}, not {self.run_id}")
+        self._calibration = cal
+
+    def _logits(self, case: Case):
         _check_size(case, self.cfg.data.image_size)
         torch = self._torch
         with torch.no_grad():
             x = torch.from_numpy(case.image)[None, None].to(self.device)
-            return float(self.model(x).softmax(-1)[0, 1])
+            return self.model(x)
+
+    def probability(self, case: Case) -> float:
+        """The raw softmax probability, as trained."""
+        return float(self._logits(case).softmax(-1)[0, 1])
 
     def predict(self, case: Case) -> dict:
-        prob = self.probability(case)
-        return {"fracture_present": prob >= self.threshold, "probability": prob, "box_xyxy": None}
+        logits = self._logits(case)
+        prob = float(logits.softmax(-1)[0, 1])
+        out = {"fracture_present": prob >= self.threshold, "probability": prob, "box_xyxy": None}
+        if self._calibration is not None:
+            cal, t = self._calibration, float(self._calibration["temperature"])
+            out["probability"] = float((logits / t).softmax(-1)[0, 1])
+            out["raw_probability"] = prob
+            out["calibration"] = {
+                "method": "temperature",
+                "temperature": t,
+                "fitted_on": cal.get("fitted_on"),
+                "n": cal.get("n"),
+                "applies_to": "probability",
+            }
+        return out
 
 
 class DetectorFracturePredictor:

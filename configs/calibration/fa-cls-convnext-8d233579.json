@@ -1,0 +1,7 @@
+{
+  "run_id": "fa-cls-convnext-8d233579",
+  "fitted_on": "val",
+  "n": 465,
+  "method": "temperature",
+  "temperature": 4.5822
+}
