@@ -218,3 +218,39 @@ def test_passing_runs_become_sft_examples(tmp_path):
         assert e["messages"][0]["role"] == "system"
     with pytest.raises(ValueError, match="with-tools"):
         examples_from_runs([{**rows[1], "tools": None}])
+
+
+def test_sft_from_runs_mixes_the_samples_into_the_base_data(tmp_path):
+    """A ReST-EM round restarts from the base model on teacher data + filtered samples: the
+    base dataset's splits are kept whole, the new examples are split into val/train, and the
+    training set is shuffled."""
+    from orthoagent.cli import main
+
+    ids = STORE.case_ids("train", 10)
+    rows = tmp_path / "rows.jsonl"
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids, scenarios=("standard", "injection"),
+        per_scenario=5, out_jsonl=rows, prompts="train", with_tools=True,
+    )  # fmt: skip
+    base = tmp_path / "v3"
+    base.mkdir()
+    for split, n in (("train", 30), ("val", 3)):
+        ex = [{"messages": [], "tools": [], "meta": {"base": f"{split}{i}"}} for i in range(n)]
+        (base / f"{split}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ex))
+    out = tmp_path / "rft1"
+    argv = ["sft-from-runs", "--rows", str(rows), "--out", str(out), "--base-data", str(base)]
+    assert main([*argv, "--val-frac", "0.2"]) == 0
+    split = {
+        s: [json.loads(x) for x in (out / f"{s}.jsonl").read_text().splitlines()]
+        for s in ("train", "val")
+    }
+    stats = json.loads((out / "stats.json").read_text())
+    assert stats["n"] == 10 and stats["base"] == {"train": 30, "val": 3}
+    assert (stats["train"], stats["val"]) == (38, 5)  # 2 of the 10 new examples go to val
+    assert sorted(e["meta"]["base"] for e in split["train"] if "base" in e["meta"]) == sorted(
+        f"train{i}" for i in range(30)
+    )
+    assert sum("base" in e["meta"] for e in split["val"]) == 3
+    assert sum(e["meta"].get("source") == "rft" for e in split["val"]) == 2
+    assert [e["meta"].get("base") for e in split["train"][:30]] != [f"train{i}" for i in range(30)]
+    assert "license: cc-by-nc-4.0" in (out / "README.md").read_text()

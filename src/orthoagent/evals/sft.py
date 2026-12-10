@@ -131,14 +131,34 @@ def write_dataset(
     card: str | None = None,
 ):
     """train.jsonl / val.jsonl / stats.json / README.md (dataset card) under out_dir."""
+    n_val = max(1, int(len(examples) * val_frac))
+    write_splits({"val": examples[:n_val], "train": examples[n_val:]}, stats, out_dir, card=card)
+
+
+def write_splits(
+    splits: dict[str, list[dict]], stats: dict, out_dir: str | Path, *, card: str | None = None
+):
+    """Each split as <name>.jsonl, plus stats.json and README.md (the dataset card)."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    n_val = max(1, int(len(examples) * val_frac))
-    for name, part in (("val", examples[:n_val]), ("train", examples[n_val:])):
+    for name, part in splits.items():
         (out / f"{name}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in part))
     (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
     card = card or DATASET_CARD
     (out / "README.md").write_text(card.format(stats=json.dumps(stats, indent=2)))
+
+
+def mix_with_base(
+    new: list[dict], base: dict[str, list[dict]], *, val_frac: float, seed: int = 0
+) -> dict[str, list[dict]]:
+    """T-039 (ReST-EM: each round restarts from the base model): the base dataset's splits whole,
+    plus the new examples split val_frac / rest; the training set shuffled."""
+    rng = np.random.default_rng(seed)
+    new = [new[int(i)] for i in rng.permutation(len(new))]
+    n_val = int(len(new) * val_frac)
+    train = list(base["train"]) + new[n_val:]
+    train = [train[int(i)] for i in rng.permutation(len(train))]
+    return {"val": list(base["val"]) + new[:n_val], "train": train}
 
 
 DATASET_CARD = """---

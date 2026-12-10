@@ -178,3 +178,18 @@ def test_llm_eval_pushes_only_its_own_tag():
     text = (Path(__file__).parents[1] / "scripts/colab/llm_eval.sh").read_text()
     push = text.split("push() {")[1].split("}")[0]
     assert "allow_patterns" in push and "$TAG-*" in push
+
+
+def test_rft_round_samples_train_cases_with_train_prompts_only():
+    """T-039: the round samples the student on TRAIN cases with the train-only prompt pools
+    (eval cases or prompts in the training data would void the eval), and waits on its sampling
+    cells only (a bare `wait` would also wait for llama-server and the heartbeat, for ever)."""
+    import re
+
+    text = (Path(__file__).parents[1] / "scripts/colab/rft.sh").read_text()
+    sampling = text[text.index("python -m orthoagent.cli eval-scenarios \"${LLM[@]}\"") :]
+    sampling = sampling[: sampling.index("pids+=")]
+    for flag in ("--split train", "--prompts train", "--with-tools", "--repeats", "--temperature"):
+        assert flag in sampling or flag in text.split("LLM=(")[1].split(")")[0], flag
+    assert "--base-data" in text and "SKIP_BASE=1" in text
+    assert re.search(r"^\s*wait\s*$", text, re.M) is None

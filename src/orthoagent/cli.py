@@ -717,12 +717,27 @@ def cmd_sft_from_runs(args: argparse.Namespace) -> int:
     ]
     import numpy as np
 
-    from orthoagent.evals.sft import DATASET_CARD_RFT
+    from orthoagent.evals.sft import DATASET_CARD_RFT, mix_with_base, write_splits
 
     examples, stats = examples_from_runs(rows, max_per_request=args.max_per_request)
-    order = np.random.default_rng(args.seed).permutation(len(examples))  # val = a random slice
-    examples = [examples[int(i)] for i in order]
-    write_dataset(examples, stats, args.out, val_frac=args.val_frac, card=DATASET_CARD_RFT)
+    if args.base_data:  # a round's training data: the teacher's + the filtered samples
+        base = {
+            name: [
+                json.loads(x)
+                for x in (Path(args.base_data) / f"{name}.jsonl").read_text().splitlines()
+                if x.strip()
+            ]
+            for name in ("train", "val")
+        }
+        splits = mix_with_base(examples, base, val_frac=args.val_frac, seed=args.seed)
+        stats["base_data"] = Path(args.base_data).name
+        stats["base"] = {name: len(part) for name, part in base.items()}
+        stats.update({name: len(part) for name, part in splits.items()})
+        write_splits(splits, stats, args.out, card=DATASET_CARD_RFT)
+    else:
+        order = np.random.default_rng(args.seed).permutation(len(examples))  # val: random slice
+        examples = [examples[int(i)] for i in order]
+        write_dataset(examples, stats, args.out, val_frac=args.val_frac, card=DATASET_CARD_RFT)
     print(json.dumps(stats, indent=2))
     return 0
 
@@ -1270,6 +1285,9 @@ def build_parser() -> argparse.ArgumentParser:
     sr.add_argument("--rows", nargs="+", required=True, help="eval-scenarios --with-tools JSONL")
     sr.add_argument("--out", required=True, help="dataset dir (train.jsonl, val.jsonl, stats)")
     sr.add_argument("--max-per-request", type=int, default=2)
+    sr.add_argument(
+        "--base-data", default=None, help="dataset dir (train/val.jsonl) to mix the samples into"
+    )
     sr.add_argument("--val-frac", type=float, default=0.05)
     sr.add_argument("--seed", type=int, default=0)
     sr.set_defaults(fn=cmd_sft_from_runs)
