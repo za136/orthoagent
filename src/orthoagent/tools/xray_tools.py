@@ -21,7 +21,13 @@ from typing import Protocol
 import numpy as np
 from pydantic import BaseModel, Field
 
-from orthoagent.data.fracture_axes import FragmentAxis, bone_angles, line_masks, predicted_bones
+from orthoagent.data.fracture_axes import (
+    BONES,
+    FragmentAxis,
+    bone_angles,
+    line_masks,
+    predicted_bones,
+)
 from orthoagent.data.synthetic import SynthSample, render_sample
 from orthoagent.tools.geometry import angulation_from_masks
 from orthoagent.tools.registry import Tool, ToolRegistry
@@ -121,12 +127,17 @@ class FracAtlasCaseStore:
             FragmentAxis(a["bone"], a["location"], tuple(a["p0"]), tuple(a["p1"]))
             for a in it.get("axes") or []
         )
+        angles = bone_angles(list(axes)) if axes else None
         truth = RealTruth(
             fracture_present=bool(it["fractured"]),
             boxes_xyxy=tuple(tuple(b) for b in it["boxes_xyxy"]),
             region=it["region"],
+            # the headline angle, as measure_angulation picks it: first labelled bone
+            angulation_deg=next((angles[b] for b in BONES if b in angles), None)
+            if angles
+            else None,
             axes=axes,
-            bone_angles=bone_angles(list(axes)) if axes else None,
+            bone_angles=angles,
         )
         image = self.cache.image(n).astype(np.float32) / 255.0
         return Case(case_id, image, truth, scale=it["scale"], pad_xy=tuple(it["pad_xy"]))

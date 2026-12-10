@@ -807,9 +807,15 @@ def cmd_eval_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.agent_eval import evaluate_agent
 
     store, reg = _registry(args)
+    ids = None
+    if getattr(args, "axis_fold", None) is not None:  # T-026: the D-023 cases of one fold
+        if args.dataset != "grazpedwri":
+            raise SystemExit("--axis-fold needs --dataset grazpedwri")
+        ids = store.axis_case_ids(args.axis_fold)
     res = evaluate_agent(
-        _backend(args), reg, store, n=args.n or None, split=args.split, out_jsonl=args.out
-    )
+        _backend(args), reg, store, n=args.n or None, split=args.split, case_ids=ids,
+        out_jsonl=args.out,
+    )  # fmt: skip
     print(json.dumps(res, indent=2))
     return 0
 
@@ -1047,6 +1053,10 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--n", type=int, default=50, help="cases (0 = the whole split)")
     e.add_argument("--split", default="test")
     e.add_argument("--out", default=None, help="per-case JSONL output")
+    e.add_argument(
+        "--axis-fold", type=int, default=None,
+        help="grazpedwri: score the D-023 fragment-axis cases of this fold (T-026)",
+    )  # fmt: skip
     agent_args(e)
     e.set_defaults(fn=cmd_eval_agent)
 

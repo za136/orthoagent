@@ -115,3 +115,17 @@ def test_cli_eval_axis_and_agent_on_graz_with_the_label_oracle(tmp_path, capsys)
     assert main(["agent", "--case", cid, "--dataset", "grazpedwri", "--data-root", str(root),
                  "--axis-model", "oracle"]) == 0  # fmt: skip
     assert cid in capsys.readouterr().out
+
+
+def test_agent_eval_on_graz_scores_the_headline_angle(store):
+    from orthoagent.agent.backends import RuleBackend
+    from orthoagent.evals.agent_eval import evaluate_agent
+    from orthoagent.tools.xray_tools import OracleAxisSegmenter, build_xray_registry
+
+    cid = store.axis_case_ids()[0]
+    t = store.get(cid).truth
+    assert t.angulation_deg == t.bone_angles["radius"]  # headline = first labelled bone
+    reg = build_xray_registry(store, _Positive(), OracleAxisSegmenter())
+    res = evaluate_agent(RuleBackend(), reg, store, case_ids=store.axis_case_ids())
+    assert res["grounded_rate"] == 1.0 and res["angulation_coverage"] == 1.0
+    assert res["angulation_mae_deg"] < 1.5
