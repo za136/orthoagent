@@ -58,7 +58,10 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
    uv run orthoagent eval-axis --run runs/graz-axis-unet-r18-f[1-4]-* --out runs/t026-folds1-4.jsonl \
      --summary docs/experiments/T-026/folds1-4.json
    ```
-   Fill the T-026.md table (per fold + pooled, against 4.10° / 3.05°), then tick SPEC T-026.
+   Then pair with the paper's own per-image errors (aggregates only; needs the pinned checkout
+   in `data/raw/rbpe`, see `fracture_axes.fetch_pinned`):
+   `uv run python scripts/analysis/t026_vs_paper.py --rows runs/t026-folds1-4.jsonl --out docs/experiments/T-026/vs-paper.json`.
+   Fill the T-026.md table (folds 1-2 are already in), then tick SPEC T-026.
 2. **SKELEX.** `snapshot_download('Zainul123/orthoagent-runs', allow_patterns='baselines/skelex-fracatlas/*', local_dir='runs/hub')`,
    then `uv run orthoagent compare-auroc --a runs/hub/baselines/skelex-fracatlas/fa-cls-skelex-e6fda8fe/test.jsonl --b docs/experiments/T-021/r18-test.jsonl --names skelex imagenet-r18 --out docs/experiments/T-022/skelex-vs-r18-delong.json`.
    Fill the T-022.md row, then tick SPEC T-022 ✅.

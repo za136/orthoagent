@@ -67,8 +67,9 @@ Add anything you discover while working, with one line on why it matters.
   writes one finding per measured bone, and the gate's REGION_MISMATCH stops a finding that names
   a bone from citing another bone's angle. Still open: bone attribution inside the impression
   text (the gate checks its numbers and units, not which bone a sentence names).
-- **A-x15 ulna coverage on lateral views (D-026).** Fold 0 misses 6/11 ulnae. On those images
-  the model gives probability 0.00 for both ulna channels, and 5 of the 6 are lateral views.
+- **A-x15 ulna coverage on lateral views (D-026).** Fold 0 misses 6/11 ulnae, and the reported
+  folds 1-2 miss 9/11 (every radius is found). On the fold-0 misses the model gives probability
+  0.00 for both ulna channels, and 5 of the 6 are lateral views.
   Options: pos-weight or Dice weight for ulna channels, the view as an input channel, or a
   separate ulna model. Measure on fold 0 only.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
