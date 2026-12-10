@@ -144,3 +144,97 @@ def test_cli_calibrate_classifier_fits_kl_rows_on_their_logits(tmp_path):
     assert json.loads(out.read_text())["temperature"] == pytest.approx(2.5, rel=0.2)
     s = json.loads(summary.read_text())
     assert s["test"]["calibrated"]["ece"] < s["test"]["raw"]["ece"]
+
+
+# ---------------------------------------------------------------- D-016 ensemble (T-049)
+def test_platt_recovers_slope_and_intercept():
+    from orthoagent.evals.calibration import fit_platt, platt_scale
+
+    rng = np.random.default_rng(6)
+    z = rng.normal(-2, 2, 20000)
+    y = rng.random(20000) < 1 / (1 + np.exp(-(0.6 * z + 1.0)))
+    a, b = fit_platt(1 / (1 + np.exp(-z)), y)
+    assert a == pytest.approx(0.6, abs=0.05) and b == pytest.approx(1.0, abs=0.1)
+    assert platt_scale([0.5], a, b)[0] == pytest.approx(1 / (1 + np.exp(-b)))
+
+
+def test_youden_matches_the_training_helper():
+    pytest.importorskip("torch")
+    from orthoagent.evals.calibration import youden_threshold
+    from orthoagent.train.evaluate import youden_threshold as train_youden
+
+    rng = np.random.default_rng(8)
+    y = rng.random(500) < 0.2
+    s = np.where(y, rng.beta(2, 3, 500), rng.beta(1, 20, 500))
+    assert youden_threshold(s, y) == train_youden(s, y)
+
+
+class _Member:
+    def __init__(self, p, run_id, threshold=0.5):
+        self.p, self.run_id, self.threshold, self.name = p, run_id, threshold, run_id
+
+    def probability(self, case):
+        return self.p
+
+    def boxes(self, case, k=1):
+        return [([1.0, 2.0, 3.0, 4.0], self.p)]
+
+
+def test_ensemble_reports_platt_probability_and_decides_on_the_raw_fused_score():
+    from orthoagent.evals.calibration import platt_scale
+    from orthoagent.tools.predictors import EnsemblePredictor
+
+    cal = {"run_id": "cls+det", "method": "platt", "a": 1.2, "b": 1.5, "threshold": 0.084,
+           "fitted_on": "val", "n": 465}  # fmt: skip
+    ens = EnsemblePredictor(_Member(0.02, "cls"), _Member(0.18, "det"), calibration=cal)
+    assert ens.run_id == "cls+det"
+    out = ens.predict(None)
+    assert out["raw_probability"] == pytest.approx(0.10)
+    assert out["probability"] == pytest.approx(platt_scale([0.10], 1.2, 1.5)[0])
+    assert out["fracture_present"] is True  # 0.10 >= the file's operating point 0.084
+    assert out["calibration"]["method"] == "platt" and out["calibration"]["threshold"] == 0.084
+    # an explicit threshold wins over the file's
+    strict = EnsemblePredictor(
+        _Member(0.02, "cls"), _Member(0.18, "det"), threshold=0.5, calibration=cal
+    )
+    assert strict.predict(None)["fracture_present"] is False
+    # without a calibration the output is D-016's, unchanged
+    plain = EnsemblePredictor(_Member(0.02, "cls", threshold=0.084), _Member(0.18, "det"))
+    assert plain.predict(None) == {
+        "fracture_present": True,
+        "probability": pytest.approx(0.10),
+        "box_xyxy": [1.0, 2.0, 3.0, 4.0],
+    }
+    with pytest.raises(ValueError, match="calibrates"):
+        EnsemblePredictor(_Member(0.02, "cls"), _Member(0.18, "x"), calibration=cal)
+
+
+def test_cli_calibrate_ensemble_fits_platt_and_the_val_operating_point(tmp_path):
+    from orthoagent.cli import main
+
+    rng = np.random.default_rng(7)
+    paths = {}
+    for split in ("val", "test"):
+        n = 800
+        y = rng.random(n) < 0.2
+        scores = {
+            "cls": np.where(y, rng.beta(2, 3, n), rng.beta(1, 30, n)),
+            "det": np.where(y, rng.beta(3, 3, n), rng.beta(1, 15, n)),
+        }
+        for name, s in scores.items():
+            paths[name, split] = tmp_path / f"{name}-{split}.jsonl"
+            paths[name, split].write_text("".join(
+                json.dumps({"id": f"{split}{i}", "label": int(y[i]), "score": float(s[i])}) + "\n"
+                for i in range(n)))  # fmt: skip
+    out, summary = tmp_path / "ens.json", tmp_path / "s.json"
+    argv = ["calibrate-ensemble", "--cls-val", str(paths["cls", "val"]),
+            "--det-val", str(paths["det", "val"]), "--cls-test", str(paths["cls", "test"]),
+            "--det-test", str(paths["det", "test"]), "--run-id", "c+d", "--out", str(out),
+            "--summary", str(summary)]  # fmt: skip
+    assert main(argv) == 0
+    cal = json.loads(out.read_text())
+    assert cal["method"] == "platt" and cal["run_id"] == "c+d" and 0 < cal["threshold"] < 0.5
+    assert cal["fitted_on"] == "val" and cal["n"] == 800
+    s = json.loads(summary.read_text())
+    assert s["test"]["calibrated"]["ece"] < s["test"]["raw"]["ece"]
+    assert {"sensitivity", "specificity"} <= set(s["test"]["operating_point"])

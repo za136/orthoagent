@@ -16,6 +16,7 @@ Thresholds are operating points chosen on VAL (`orthoagent eval-model` prints th
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -134,6 +135,7 @@ class DetectorFracturePredictor:
         self.model = CenterNet(backbone).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.threshold, self.device, self._torch = threshold, device, torch
+        self.run_id = state["run_id"]
 
     def boxes(self, case: Case, k: int = 5) -> list[tuple[list[float], float]]:
         """Top-k (box_xyxy in model px, score), best first."""
@@ -160,24 +162,73 @@ class EnsemblePredictor:
     """Fused score = mean(classifier probability, detector peak score); the detector says where.
 
     D-016: on FracAtlas val the mean beats both members (AUROC 0.910 vs 0.881 / 0.892), with no
-    tuned weights. `threshold` applies to the fused score; it defaults to the classifier's.
+    tuned weights. The fused score is not a probability (its operating point is 0.084). With a
+    T-049 calibration (configs/calibration/<cls run>+<det run>.json, fitted on val) the reported
+    probability is Platt-scaled, `raw_probability` keeps the fused score, and the decision stays
+    on the fused score at the file's val operating point. `threshold` overrides that point;
+    without either, the classifier's threshold applies.
     """
 
-    def __init__(self, classifier, detector, *, threshold: float | None = None):
+    def __init__(
+        self,
+        classifier,
+        detector,
+        *,
+        threshold: float | None = None,
+        calibration: dict | None = None,
+    ):
         self.classifier, self.detector = classifier, detector
-        self.threshold = classifier.threshold if threshold is None else threshold
         self.name = f"{classifier.name}+{detector.name}"
+        self.run_id = "+".join(getattr(m, "run_id", m.name) for m in (classifier, detector))
+        self._threshold, self.calibration = threshold, calibration
+
+    @property
+    def calibration(self) -> dict | None:
+        return self._calibration
+
+    @calibration.setter
+    def calibration(self, cal: dict | None) -> None:
+        if cal is not None and (
+            cal.get("run_id") != self.run_id or cal.get("method") != "platt"
+            or not {"a", "b"} <= set(cal)
+        ):  # fmt: skip
+            raise ValueError(f"calibration calibrates {cal.get('run_id')}, not {self.run_id}")
+        self._calibration = cal
+
+    @property
+    def threshold(self) -> float:
+        if self._threshold is not None:
+            return self._threshold
+        if self._calibration is not None and "threshold" in self._calibration:
+            return float(self._calibration["threshold"])
+        return self.classifier.threshold
 
     def predict(self, case: Case) -> dict:
         p_cls = self.classifier.probability(case)
         box, p_det = self.detector.boxes(case, k=1)[0]
         prob = (p_cls + p_det) / 2
         present = prob >= self.threshold
-        return {
+        out = {
             "fracture_present": present,
             "probability": prob,
             "box_xyxy": box if present else None,
         }
+        if self._calibration is not None:
+            cal = self._calibration
+            q = min(max(prob, 1e-12), 1 - 1e-12)  # the clip of evals.calibration._logit
+            z = math.log(q / (1 - q))
+            out["probability"] = 1 / (1 + math.exp(-(float(cal["a"]) * z + float(cal["b"]))))
+            out["raw_probability"] = prob
+            out["calibration"] = {
+                "method": "platt",
+                "a": float(cal["a"]),
+                "b": float(cal["b"]),
+                "threshold": self.threshold,
+                "fitted_on": cal.get("fitted_on"),
+                "n": cal.get("n"),
+                "applies_to": "probability",
+            }
+        return out
 
 
 class ModelKneeSegmenter:

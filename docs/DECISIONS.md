@@ -511,3 +511,27 @@ better but fails 2% of the time: it keeps fifteen 20/20 cells perfect with proba
 **Check.** On the existing results SFT v2 is still REJECTED vs base, for its real failure: X-ray
 prompt, synthetic unknown_case 7/20 vs 20/20. The rule tolerates noise, not regressions. Fixed
 on 2026-12-10, while SFT v3 was still queued, so no result shaped it.
+
+## D-032: the D-016 ensemble carries a val-fitted calibration file: Platt probability and its operating point
+
+**Context.** D-016 fuses classifier and detector by the mean score and decides at 0.084 (Youden on
+val). That threshold lived only in commands (`--threshold 0.0840`). Leaving it out meant 0.5 on
+the fused score (val sensitivity 0.82 → 0.63), and every MCP client or agent call had to know
+this. The fused score is also reported as `probability`, but it is not one: a "probability" of
+0.10 is a flagged fracture, and such images are fractures about 28% of the time.
+
+**Decision (T-049, `calibrate-ensemble`).** `configs/calibration/<cls run>+<det run>.json` is
+fitted on val. It holds:
+- Platt (a, b) for the reported probability. Two parameters, because the fused score is
+  off-centre, which a temperature cannot fix.
+- The Youden operating point on the raw fused score, which is the decision's default.
+
+`detect_fracture` reports the calibrated probability, `raw_probability` (the fused score) and the
+calibration block. The decision stays on the raw fused score (D-030). An explicit `--threshold`
+still overrides. Without a file, behaviour is unchanged.
+
+**Check.** The fitted threshold is 0.084, D-016's. T-025's test row is reproduced exactly
+without `--threshold`. Test ECE 0.055 → 0.030.
+
+**Revisit if** the ensemble's members change: a new run pair needs its own file.
+

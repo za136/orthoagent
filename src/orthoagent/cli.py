@@ -23,6 +23,7 @@ mcp          T-037: the tools + the grounding gate (check_report) for any MCP cl
 eval-axis    T-026 fragment-axis angle error of an axis run on its D-023 fold (+ coverage)
 compare-auroc DeLong paired AUROC test of two eval-model JSONLs (same split), by group
 calibrate-classifier T-049 temperature for a classifier run, fitted on val (ECE, NLL)
+calibrate-ensemble   T-049 Platt + operating point for the D-016 ensemble, fitted on val
 """
 
 from __future__ import annotations
@@ -42,18 +43,25 @@ def _predictor(args: argparse.Namespace):
 
     predictor, cfgs = OracleFracturePredictor(), []
     classifier = None
+    threshold = getattr(args, "threshold", None)  # None: the model's default operating point
     if getattr(args, "checkpoint", None):
         from orthoagent.tools.predictors import ModelFracturePredictor
 
-        classifier = ModelFracturePredictor(args.checkpoint, threshold=args.threshold)
-        classifier.calibration = _model_calibration(args, classifier.run_id)  # T-049
+        classifier = ModelFracturePredictor(
+            args.checkpoint, threshold=0.5 if threshold is None else threshold
+        )
+        if not getattr(args, "detector", None):  # in the ensemble its raw score is fused
+            classifier.calibration = _model_calibration(args, classifier.run_id)  # T-049
         predictor = classifier
         cfgs.append(classifier.cfg)
     if getattr(args, "detector", None):
         from orthoagent.tools.predictors import DetectorFracturePredictor, EnsemblePredictor
 
         detector = DetectorFracturePredictor(args.detector, threshold=args.det_threshold)
-        predictor = EnsemblePredictor(classifier, detector) if classifier else detector
+        predictor = detector
+        if classifier:  # D-016, calibrated with its val operating point when a file exists
+            predictor = EnsemblePredictor(classifier, detector, threshold=threshold)
+            predictor.calibration = _model_calibration(args, predictor.run_id)  # T-049
         cfgs.append(detector.cfg)
     args._pred = (predictor, cfgs)
     return args._pred
@@ -447,6 +455,29 @@ def cmd_calibrate_classifier(args: argparse.Namespace) -> int:
     for name, rs in (("val", val), ("test", rows(args.test) if args.test else None)):
         if rs is not None:
             report[name] = report_metrics(rs, cal["temperature"])
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(cal, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(json.dumps(report, indent=2) + "\n")
+    return 0
+
+
+def cmd_calibrate_ensemble(args: argparse.Namespace) -> int:
+    """T-049: the D-016 ensemble's calibration: Platt on the fused val score, plus the val
+    operating point (Youden) for its decision; metrics on val and, if given, test."""
+    from orthoagent.evals.calibration import ensemble_report, fit_ensemble_calibration
+
+    def rows(path: str) -> list[dict]:
+        return [json.loads(x) for x in Path(path).read_text().splitlines() if x.strip()]
+
+    cv, dv = rows(args.cls_val), rows(args.det_val)
+    cal = fit_ensemble_calibration(cv, dv, run_id=args.run_id, split="val")
+    report: dict = {"calibration": cal, "val": ensemble_report(cv, dv, cal)}
+    if args.cls_test and args.det_test:
+        report["test"] = ensemble_report(rows(args.cls_test), rows(args.det_test), cal)
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(cal, indent=2) + "\n")
@@ -948,6 +979,18 @@ def main(argv: list[str] | None = None) -> int:
     cc.add_argument("--summary", default=None)
     cc.set_defaults(fn=cmd_calibrate_classifier)
 
+    ce = sub.add_parser(
+        "calibrate-ensemble", help="T-049: D-016 ensemble Platt calibration + val operating point"
+    )
+    ce.add_argument("--cls-val", required=True, help="eval-model --out JSONL, classifier, val")
+    ce.add_argument("--det-val", required=True, help="the same for the detector")
+    ce.add_argument("--cls-test", default=None, help="classifier on test: metrics only")
+    ce.add_argument("--det-test", default=None, help="detector on test: metrics only")
+    ce.add_argument("--run-id", required=True, help="<classifier run id>+<detector run id>")
+    ce.add_argument("--out", default=None, help="write the calibration (configs/calibration/)")
+    ce.add_argument("--summary", default=None)
+    ce.set_defaults(fn=cmd_calibrate_ensemble)
+
     ca = sub.add_parser("compare-auroc", help="DeLong paired AUROC test of two eval-model runs")
     ca.add_argument("--a", required=True, help="eval-model --out JSONL of model A")
     ca.add_argument("--b", required=True, help="same split, model B")
@@ -1068,7 +1111,11 @@ def main(argv: list[str] | None = None) -> int:
             default=None,
             help="run dir or .pt of a trained classifier (replaces the oracle)",
         )
-        q.add_argument("--threshold", type=float, default=0.5, help="classifier threshold")
+        q.add_argument(
+            "--threshold", type=float, default=None,
+            help="decision threshold: classifier alone default 0.5; ensemble default the val "
+            "operating point of its calibration file (else 0.5)",
+        )  # fmt: skip
         q.add_argument("--detector", default=None, help="run dir of a trained CenterNet")
         q.add_argument("--det-threshold", type=float, default=0.3, help="detector threshold")
         q.add_argument(

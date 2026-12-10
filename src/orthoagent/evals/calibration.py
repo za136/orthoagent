@@ -157,3 +157,104 @@ def report_metrics(rows: Sequence[dict[str, Any]], t: float) -> dict[str, Any]:
         "raw": calibration_metrics(p, y),
         "calibrated": calibration_metrics(temperature_scale(p, t), y),
     }
+
+
+# ------------------------------------------------- the D-016 ensemble's fused score (T-049)
+def fit_platt(p: Any, y: Any, iters: int = 100) -> tuple[float, float]:
+    """Platt scaling: the (a, b) maximising the likelihood of sigmoid(a * logit(p) + b), by
+    Newton's method (a two-feature logistic regression: convex). Two parameters, not one: the
+    fused score is not centred like a probability (its operating point is 0.084)."""
+    z, yy = _logit(p), np.asarray(y, dtype=float)
+
+    def nll(a: float, b: float) -> float:
+        t = a * z + b  # -log-likelihood of sigmoid(t), stable for large |t|
+        return float(np.mean(np.logaddexp(0.0, t) - yy * t))
+
+    a, b = 1.0, 0.0
+    for _ in range(iters):
+        q = 1 / (1 + np.exp(-(a * z + b)))
+        g = np.array([np.sum((q - yy) * z), np.sum(q - yy)])
+        w = q * (1 - q)
+        h = np.array([[np.sum(w * z * z), np.sum(w * z)], [np.sum(w * z), np.sum(w)]])
+        step = np.linalg.solve(h + 1e-9 * np.eye(2), g)
+        f0, lr = nll(a, b), 1.0
+        while lr > 1e-6 and nll(a - lr * step[0], b - lr * step[1]) > f0:
+            lr /= 2  # damped Newton: never step uphill
+        a, b = a - lr * step[0], b - lr * step[1]
+        if np.abs(lr * step).max() < 1e-10:
+            break
+    return float(a), float(b)
+
+
+def platt_scale(p: Any, a: float, b: float) -> np.ndarray:
+    return 1 / (1 + np.exp(-(a * _logit(p) + b)))
+
+
+def youden_threshold(scores: Any, labels: Any) -> float:
+    """The score maximising sensitivity + specificity - 1 (positive = score >= t). The same rule
+    as train.evaluate.youden_threshold, which evals/ may not import (torch, layers)."""
+    s, y = np.asarray(scores, dtype=float), np.asarray(labels).astype(bool)
+    best, thr = -1.0, 0.5
+    for t in np.unique(s):
+        pred = s >= t
+        j = pred[y].mean() + (~pred[~y]).mean() - 1
+        if j > best:
+            best, thr = j, float(t)
+    return thr
+
+
+def fuse_rows(
+    cls_rows: Sequence[dict[str, Any]], det_rows: Sequence[dict[str, Any]]
+) -> tuple[np.ndarray, np.ndarray]:
+    """(fused score = mean of classifier and detector scores, labels), joined on image id."""
+    det = {r["id"]: r for r in det_rows}
+    if {r["id"] for r in cls_rows} != set(det):
+        raise ValueError("classifier and detector rows cover different images")
+    fused, y = [], []
+    for r in cls_rows:
+        d = det[r["id"]]
+        if d["label"] != r["label"]:
+            raise ValueError(f"{r['id']}: labels differ between the two files")
+        fused.append((r["score"] + d["score"]) / 2)
+        y.append(r["label"])
+    return np.array(fused), np.array(y)
+
+
+def fit_ensemble_calibration(
+    cls_rows: Sequence[dict[str, Any]],
+    det_rows: Sequence[dict[str, Any]],
+    *,
+    run_id: str,
+    split: str,
+) -> dict[str, Any]:
+    """The D-016 ensemble's calibration file: Platt (a, b) for the reported probability and the
+    Youden operating point on the raw fused score, both fitted on `split` (val)."""
+    fused, y = fuse_rows(cls_rows, det_rows)
+    a, b = fit_platt(fused, y)
+    return {
+        "run_id": run_id,
+        "fitted_on": split,
+        "n": int(len(y)),
+        "method": "platt",
+        "a": round(a, 4),
+        "b": round(b, 4),
+        "threshold": round(youden_threshold(fused, y), 4),
+    }
+
+
+def ensemble_report(
+    cls_rows: Sequence[dict[str, Any]], det_rows: Sequence[dict[str, Any]], cal: dict[str, Any]
+) -> dict[str, Any]:
+    """Raw vs calibrated probability metrics, and sensitivity/specificity at the threshold."""
+    fused, y = fuse_rows(cls_rows, det_rows)
+    pred = fused >= cal["threshold"]
+    yb = y.astype(bool)
+    return {
+        "raw": calibration_metrics(fused, y),
+        "calibrated": calibration_metrics(platt_scale(fused, cal["a"], cal["b"]), y),
+        "operating_point": {
+            "threshold": cal["threshold"],
+            "sensitivity": float(pred[yb].mean()),
+            "specificity": float((~pred[~yb]).mean()),
+        },
+    }
