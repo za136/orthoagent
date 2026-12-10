@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-10 ~12:00 CET (session 8)._ Keep this short: current state, next task,
+_Last updated: 2026-12-10 ~15:10 CET (session 8)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
@@ -22,9 +22,11 @@ what is unverified. History goes in git and DECISIONS.md.
     - Fold 0 (dev): 2.75° mean / 1.44° median. Coverage: radius 27/27, ulna 5/11.
     - The agent with the U-Net is grounded 27/27.
     - The gate now checks bone attribution: REGION_MISMATCH (D-028).
-    - Folds 1-4 are training.
-  - **T-038 🔄** SFT v3 data (2,000 re-gated examples across the three prompts) is on the Hub at
-    `orthoagent-sft/v3`. The QLoRA run plus the eval are queued.
+    - Folds 1-3 done; fold 4 is training. Paired with the paper's own per-image errors on the same
+      99 images, folds 1-3: 3.22° / 2.06° vs 3.99° / 3.16° (mean / median), Wilcoxon p = 0.007.
+      Ulna coverage is poor: 4/19 (A-x15). Details in T-026.md.
+  - **T-038 🔄** SFT v3 is trained (private `orthoagent-gemma4-e4b-sft-v3-lora`, `final/`) and
+    exported (private `...-sft-v3-gguf`). Its eval under every prompt is running.
   - New tools: `compare-auroc` (paired DeLong), `eval-axis` with several runs (pooled folds),
     `calibrate-thickness`, `eval-agent --axis-fold`.
 - **The GitHub repo is PUBLIC.** Lübeck-derived per-image data (label angles, the list of
@@ -32,23 +34,31 @@ what is unverified. History goes in git and DECISIONS.md.
   (D-023). SKELEX weights never leave the VM (D-024).
 
 ## GPU jobs in flight
-These are laptop background chains (`after.sh` in the session scratchpad). They die if the
-laptop suspends or the Claude session ends. Check with `colab sessions` and
-`scripts/colab/ctl.sh peek <session>`. **Always `ctl.sh stop` an idle session.**
+These are laptop background chains (`lane.sh` and `ctl.sh autostop` in the session scratchpad).
+They die if the laptop suspends or the Claude session ends, and Colab then reclaims the VM about
+20 minutes later. Check with `colab sessions` and `scripts/colab/ctl.sh peek <session>`.
+**Always `ctl.sh stop` an idle session.**
 
 | session | GPU | job | then |
 |---|---|---|---|
-| `oa-llm` | L4 | T-031/T-034 evals: base Gemma 4 `combined`, MedGemma 2 E4B `xray,knee,combined` (`scripts/colab/seq.sh`) | `oa-sft3` starts after it |
-| `oa-sft3` | L4 | `scripts/colab/sft_v3.sh`: SFT v3, 250 steps → GGUF → eval under every prompt, tag `gemma4-e4b-sft-v3` | — |
-| `oa-t4b` | T4 | T-026 folds 1-4 (`graz_axis_unet_r18_f{1..4}.yaml`), started 11:43 | `oa-skelex` starts after it |
-| `oa-skelex` | T4 | `scripts/baselines/skelex_fracatlas.sh` (T-022 SKELEX row, metrics only) | — |
+| `oa-llm2` | L4 | `seq.sh`: SFT v3 eval (tag `gemma4-e4b-sft-v3`, nothink, X-ray / knee / combined), then MedGemma 2 nothink (fracatlas, knee, combined) | — |
+| `oa-t4c` | T4 | T-026 fold 4 (resumes at step 1000) | `oa-skelex2` starts after it |
+| `oa-skelex2` | T4 | `scripts/baselines/skelex_fracatlas.sh` (T-022 SKELEX row, metrics only) | — |
+
+**All four VMs were lost on 2026-12-10, around 12:50 and 14:00.** The cause is in
+`~/.config/colab-cli/colab.log`. A session's proxy token lasts about 1 hour. With `--public-api`,
+the CLI refreshes it through `GET /v1beta/runtimes`, which returns 403 on this account. Every exec
+then failed, and Colab reclaimed the unattended VMs. Fixed in `ctl.sh`: it refreshes through
+the legacy listing before each exec (adb0fad). `launch.sh` now survives a dropped job-start exec
+(b392ef7). `llm_eval.sh` skips cells already on the Hub.
 
 If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.sh autostop <session> 5`:
-- `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --gpu L4 --session oa-sft3 --cmd shell --train-args "scripts/colab/sft_v3.sh"`
-  (the config only names the commit; the job resumes from Hub checkpoints)
-- `scripts/colab/launch.sh configs/fracture/graz_axis_unet_r18_f1.yaml,configs/fracture/graz_axis_unet_r18_f2.yaml,configs/fracture/graz_axis_unet_r18_f3.yaml,configs/fracture/graz_axis_unet_r18_f4.yaml --gpu T4 --session oa-t4b`
-- `scripts/colab/launch.sh configs/fracture/fa_cls_skelex.yaml --gpu T4 --session oa-skelex --cmd shell --train-args "scripts/baselines/skelex_fracatlas.sh"`
-  (no Hub checkpoints: a lost VM restarts from scratch; if ViT-L runs out of memory on the T4, use L4)
+- `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --gpu L4 --session oa-llm2 --cmd shell --train-args "scripts/colab/seq.sh 'scripts/colab/llm_eval.sh Zainul123/orthoagent-gemma4-e4b-sft-v3-gguf gemma4-e4b-sft-Q4_K_M.gguf gemma4-e4b-sft-v3 --stages xray,knee,combined --modes nothink --per-scenario 20' 'scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf medgemma2-e4b-q4 --stages xray,knee,combined --modes nothink --per-scenario 20'"`
+  (the config only names the commit; finished cells are skipped)
+- `scripts/colab/launch.sh configs/fracture/graz_axis_unet_r18_f4.yaml --gpu T4 --session oa-t4c`
+  (resumes from the Hub checkpoint)
+- `scripts/colab/launch.sh configs/fracture/fa_cls_skelex.yaml --gpu T4 --session oa-skelex2 --cmd shell --train-args "scripts/baselines/skelex_fracatlas.sh"`
+  (no Hub checkpoints: a lost VM restarts from scratch)
 
 ## When each job lands
 1. **T-026 folds 1-4.** Pull each run, score all four, pool:
