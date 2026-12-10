@@ -132,7 +132,9 @@ def _backend(args: argparse.Namespace):
 
     if args.backend == "rule":
         return RuleBackend()
-    return OpenAICompatBackend(args.base_url, args.model)
+    return OpenAICompatBackend(
+        args.base_url, args.model, temperature=getattr(args, "temperature", 0.0)
+    )
 
 
 def cmd_train(args: argparse.Namespace) -> int:
@@ -689,13 +691,39 @@ def cmd_eval_scenarios(args: argparse.Namespace) -> int:
         case_ids=store.case_ids(args.split, args.pool or None),
         scenarios=scen,
         per_scenario=args.per_scenario,
+        seed=args.seed,
         out_jsonl=args.out,
         progress=(lambda line: print(line, flush=True)) if args.verbose else None,
+        prompts=args.prompts,
+        repeats=args.repeats,
+        with_tools=args.with_tools,
         **combined,
     )
     print(json.dumps(res, indent=2))
     if args.summary:
         Path(args.summary).write_text(json.dumps(res, indent=2) + "\n")
+    return 0
+
+
+def cmd_sft_from_runs(args: argparse.Namespace) -> int:
+    """T-039 (D-025): keep the passing, re-gated runs of a sampled student as SFT examples."""
+    from orthoagent.evals.sft import examples_from_runs, write_dataset
+
+    rows = [
+        json.loads(line)
+        for path in args.rows
+        for line in Path(path).read_text().splitlines()
+        if line.strip()
+    ]
+    import numpy as np
+
+    from orthoagent.evals.sft import DATASET_CARD_RFT
+
+    examples, stats = examples_from_runs(rows, max_per_request=args.max_per_request)
+    order = np.random.default_rng(args.seed).permutation(len(examples))  # val = a random slice
+    examples = [examples[int(i)] for i in order]
+    write_dataset(examples, stats, args.out, val_frac=args.val_frac, card=DATASET_CARD_RFT)
+    print(json.dumps(stats, indent=2))
     return 0
 
 
@@ -933,6 +961,11 @@ def cmd_eval_agent(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.fn(args)
+
+
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="orthoagent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -1107,6 +1140,9 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--base-url", default="http://localhost:11434/v1")
         q.add_argument("--model", default="medgemma2-e4b")
         q.add_argument(
+            "--temperature", type=float, default=0.0, help="LLM sampling (0 = greedy, evals)"
+        )
+        q.add_argument(
             "--checkpoint",
             default=None,
             help="run dir or .pt of a trained classifier (replaces the oracle)",
@@ -1219,11 +1255,25 @@ def main(argv: list[str] | None = None) -> int:
     es.add_argument("--summary", default=None, help="summary JSON")
     es.add_argument("-v", "--verbose", action="store_true")
     es.add_argument("--combined", action="store_true", help="T-046: offer the knee tools too")
+    es.add_argument(  # T-039: the harness as a sampler of training trajectories
+        "--prompts", choices=["eval", "train"], default="eval",
+        help="paraphrase/injection/distractor pools: eval, or the disjoint SFT pools (T-033)",
+    )  # fmt: skip
+    es.add_argument("--repeats", type=int, default=1, help="runs per picked case (sampling)")
+    es.add_argument(
+        "--with-tools", action="store_true", help="rows record the tool schemas offered (SFT)"
+    )
     agent_args(es)
     es.set_defaults(fn=cmd_eval_scenarios)
 
-    args = p.parse_args(argv)
-    return args.fn(args)
+    sr = sub.add_parser("sft-from-runs", help="T-039: passing eval-scenarios rows -> SFT data")
+    sr.add_argument("--rows", nargs="+", required=True, help="eval-scenarios --with-tools JSONL")
+    sr.add_argument("--out", required=True, help="dataset dir (train.jsonl, val.jsonl, stats)")
+    sr.add_argument("--max-per-request", type=int, default=2)
+    sr.add_argument("--val-frac", type=float, default=0.05)
+    sr.add_argument("--seed", type=int, default=0)
+    sr.set_defaults(fn=cmd_sft_from_runs)
+    return p
 
 
 if __name__ == "__main__":
