@@ -560,6 +560,15 @@ def regate(example: dict) -> list:
     return check_report(report, results, find_case_id(user))
 
 
+def refresh_tools(example: dict, schemas: list[dict]) -> dict:
+    """The example's tools replaced, by name, with the current schemas (descriptions change as
+    tools grow; the student must be trained on what it will be served). Unknown names (train
+    distractors) are kept."""
+    cur = {t["function"]["name"]: t for t in schemas}
+    tools = [cur.get(t["function"]["name"], t) for t in example["tools"]]
+    return {**example, "tools": tools}
+
+
 def build_v3(
     xray: list[dict],
     knee: list[dict],
@@ -585,7 +594,7 @@ def build_v3(
     pick = rng.choice(len(pool), size=min(n, len(pool)), replace=False, p=w / w.sum())
     out, varied, reverted = [], Counter(), 0
     for i in pick:
-        e = pool[int(i)]
+        e = refresh_tools(pool[int(i)], schemas)
         if e["meta"]["dataset"] in XRAY_DATASETS:
             if rng.random() < p_combined:
                 e = recombine(e, combined_prompt, schemas)

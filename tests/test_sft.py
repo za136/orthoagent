@@ -174,3 +174,22 @@ def test_build_v3_poses_both_prompts_and_upweights_rare_behaviour():
     share = lambda xs: Counter(e["meta"]["scenario"] for e in xs)["unknown_case"] / len(xs)  # noqa: E731
     assert share(out) > share(pool)
     assert stats["varied"]["call_ids"] > 0 and stats["varied"]["impression"] > 0
+
+
+def test_build_v3_serves_the_current_tool_descriptions():
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+    from orthoagent.evals.sft import build_v3, refresh_tools
+
+    pool = _synth_examples(40, seed=7)
+    current = [
+        {**t, "function": {**t["function"], "description": t["function"]["description"] + " NEW"}}
+        for t in pool[0]["tools"]
+    ]
+    e = refresh_tools(pool[0], current)
+    assert all(t["function"]["description"].endswith(" NEW") for t in e["tools"])
+    assert not pool[0]["tools"][0]["function"]["description"].endswith(" NEW")
+    out, _ = build_v3(pool, [], n=20, combined_prompt=COMBINED_SYSTEM_PROMPT, schemas=current)
+    names = {"detect_fracture", "measure_angulation"}
+    for x in out:
+        assert all(t["function"]["description"].endswith(" NEW")
+                   for t in x["tools"] if t["function"]["name"] in names)  # fmt: skip
