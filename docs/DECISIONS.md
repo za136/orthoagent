@@ -423,3 +423,26 @@ volumes.
 
 **Revisit** with out-of-fold predictions on the train volumes (k-fold, GPU), which would cut the
 offset SE about 3x.
+
+## D-028: the gate checks bone attribution of angles (A-x14)
+
+**Context.** On wrist cases, measure_angulation returns one angle per bone (`bones: {radius,
+ulna}`, D-026). The gate grounded `angulation_deg` against any value under an `angulation_deg`
+key at any depth. So a finding labelled "ulna" could cite the radius's angle and pass: the number
+was real, the claim was wrong.
+
+**Decision.**
+- New gate rule **REGION_MISMATCH**. A finding's region may name a bone that a cited output
+  measures per bone: radius/radial, ulna/ulnar, or any other key of `bones`. Then its
+  `angulation_deg` must be a rounding of that bone's angle. A bone without fragments
+  (NO_FRAGMENTS) has no angle to cite.
+- A region that names no bone ("unspecified", "wrist") is still checked by value only, as before,
+  because it claims no attribution.
+- The rule teacher writes one finding per measured bone (region = bone) and lists each bone's
+  angle in the impression. Its output on every other case is byte-identical to before (checked on
+  41 synthetic trajectories), so SFT data v1-v3 stay reproducible.
+- No tool or report description changed, so the schemas we serve still match the v3 training
+  data (b7ddc8d).
+
+**Not covered.** The impression text: the gate checks its numbers and units, not which bone a
+sentence names.

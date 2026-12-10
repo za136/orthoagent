@@ -62,11 +62,10 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x13 Millimetres on wrists:** GRAZPEDWRI-DX gives `pixel_spacing` per image, so the planned
   `measure_displacement` can report mm there (scale by the cache's letterbox factor), and keep
   UNCALIBRATED on FracAtlas.
-- **A-x14 per-bone findings (T-026 follow-up).** GRAZ measure_angulation already returns radius
-  and ulna separately, but the report contract and rule teacher keep one finding per case
-  (headline = radius). Next: one finding per measured bone (region = bone), and a gate check that
-  a finding's region matches the bone of the angle it cites. Today any cited `angulation_deg`
-  grounds the field.
+- **A-x14 per-bone findings (T-026 follow-up). Done 2026-12-10 (D-028):** the rule teacher
+  writes one finding per measured bone, and the gate's REGION_MISMATCH stops a finding that names
+  a bone from citing another bone's angle. Still open: bone attribution inside the impression
+  text (the gate checks its numbers and units, not which bone a sentence names).
 - **A-x15 ulna coverage on lateral views (D-026).** Fold 0 misses 6/11 ulnae. On those images
   the model gives probability 0.00 for both ulna channels, and 5 of the 6 are lateral views.
   Options: pos-weight or Dice weight for ulna channels, the view as an input channel, or a

@@ -129,3 +129,70 @@ def test_agent_eval_on_graz_scores_the_headline_angle(store):
     res = evaluate_agent(RuleBackend(), reg, store, case_ids=store.axis_case_ids())
     assert res["grounded_rate"] == 1.0 and res["angulation_coverage"] == 1.0
     assert res["angulation_mae_deg"] < 1.5
+
+
+def _wrist_results(ulna: dict | None = None):
+    from orthoagent.tools.registry import ToolResult
+
+    cid = "graz-0003_0662359226_01_WRI-R1_M011"
+    bones = {"radius": {"status": "OK", "angulation_deg": 12.34},
+             "ulna": ulna or {"status": "OK", "angulation_deg": 4.56}}  # fmt: skip
+    det = {"case_id": cid, "fracture_present": True, "probability": 0.97}
+    ang = {"case_id": cid, "status": "OK", "angulation_deg": 12.34, "bone": "radius",
+           "bones": bones}  # fmt: skip
+    return cid, {
+        "d": ToolResult(call_id="d", tool="detect_fracture", args={}, ok=True, output=det),
+        "m": ToolResult(call_id="m", tool="measure_angulation", args={}, ok=True, output=ang),
+    }
+
+
+def _codes(cid, results, region, angle):
+    from orthoagent.agent.grounding import check_report
+    from orthoagent.agent.report import FractureReport
+
+    rep = FractureReport(case_id=cid, impression="Fracture.", findings=[
+        {"region": region, "fracture_present": True, "probability": 0.97,
+         "angulation_deg": angle, "evidence": ["d", "m"]}])  # fmt: skip
+    return [v.code for v in check_report(rep, results, cid)]
+
+
+@pytest.mark.parametrize(
+    ("region", "angle", "ok"),
+    [
+        ("radius", 12.3, True),
+        ("distal radius", 12.34, True),
+        ("Ulnar shaft", 4.6, True),
+        ("ulna", 12.3, False),  # the radius's angle attributed to the ulna
+        ("radius", 4.56, False),
+        ("unspecified", 4.56, True),  # no bone named: grounded by value, no attribution claimed
+        ("wrist", 12.34, True),
+    ],
+)
+def test_a_finding_naming_a_bone_must_cite_that_bones_angle(region, angle, ok):
+    cid, results = _wrist_results()
+    assert (_codes(cid, results, region, angle) == []) is ok
+    if not ok:
+        assert _codes(cid, results, region, angle) == ["REGION_MISMATCH"]
+
+
+def test_a_bone_without_fragments_has_no_angle_to_cite():
+    cid, results = _wrist_results(ulna={"status": "NO_FRAGMENTS"})
+    assert _codes(cid, results, "ulna", 12.34) == ["REGION_MISMATCH"]
+    assert _codes(cid, results, "radius", 12.34) == []
+
+
+def test_rule_agent_writes_one_finding_per_measured_bone(store):
+    from orthoagent.agent.backends import RuleBackend
+    from orthoagent.agent.loop import run_agent
+    from orthoagent.tools.xray_tools import OracleAxisSegmenter, build_xray_registry
+
+    reg = build_xray_registry(store, _Positive(), OracleAxisSegmenter())
+    for cid in store.axis_case_ids():
+        truth = store.get(cid).truth.bone_angles
+        run = run_agent(RuleBackend(), reg, f"Assess case {cid}.")
+        assert run.grounded, run.violations
+        regions = [f.region for f in run.report.findings]
+        assert regions == [b for b in ("radius", "ulna") if b in truth]
+        for f in run.report.findings:
+            assert f.angulation_deg == pytest.approx(truth[f.region], abs=1.5)
+            assert f"{f.region} {f.angulation_deg}" in run.report.impression
