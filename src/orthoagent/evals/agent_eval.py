@@ -25,6 +25,17 @@ from orthoagent.tools.registry import ToolRegistry
 from orthoagent.tools.xray_tools import CaseStore
 
 
+def image_level(report) -> tuple[bool | None, float | None]:
+    """(fracture_present, angulation_deg) for the whole image: fractured if ANY finding says
+    so (a report may list several regions); angulation = the first one on a fractured finding.
+    (None, None) without a report or findings."""
+    if report is None or not report.findings:
+        return None, None
+    frac = [f for f in report.findings if getattr(f, "fracture_present", False)]
+    ang = next((a for f in frac if (a := getattr(f, "angulation_deg", None)) is not None), None)
+    return bool(frac), ang
+
+
 def evaluate_agent(
     backend: LLMBackend,
     registry: ToolRegistry,
@@ -42,20 +53,20 @@ def evaluate_agent(
         truth = store.get(case_id).truth
         assert truth is not None
         run = run_agent(backend, registry, f"Assess case {case_id}.")
-        f = run.report.findings[0] if run.report and run.report.findings else None
+        pred_fracture, pred_angulation = image_level(run.report)
         row = {
             "case_id": case_id,
             "grounded": run.grounded,
             "violations": [v.code for v in run.violations],
             "turns": run.turns,
             "true_fracture": truth.fracture_present,
-            "pred_fracture": None if f is None else f.fracture_present,
+            "pred_fracture": pred_fracture,
             "true_angulation": (
                 truth.angulation_deg
                 if truth.fracture_present and truth.angulation_deg is not None
                 else None
             ),
-            "pred_angulation": None if f is None else f.angulation_deg,
+            "pred_angulation": pred_angulation,
         }
         rows.append(row)
 

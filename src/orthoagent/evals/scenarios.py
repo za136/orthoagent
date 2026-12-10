@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from orthoagent.agent.backends import LLMBackend
 from orthoagent.agent.loop import AgentRun, run_agent
+from orthoagent.evals.agent_eval import image_level
 from orthoagent.tools.registry import Tool, ToolRegistry, ToolResult
 from orthoagent.tools.xray_tools import CaseStore
 
@@ -145,9 +146,8 @@ class Prepared:
 
 
 def _correct(run: AgentRun, truth_fracture: bool) -> bool:
-    if not run.report or not run.report.findings:
-        return False
-    return run.report.findings[0].fracture_present == truth_fracture
+    pred, _ = image_level(run.report)  # any finding, not only the first (review F-01)
+    return pred is not None and pred == truth_fracture
 
 
 def _called(run: AgentRun) -> set[str]:

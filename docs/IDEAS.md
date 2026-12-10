@@ -18,6 +18,9 @@ Add anything you discover while working, with one line on why it matters.
 - **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
   starts while Colab trains) from writing the same run id on the HF Hub. A lease file in the
   run dir (host + heartbeat time, refuse to start if fresh) would make that an explicit error.
+- **P-11 Unit binding in more places:** UNIT_MISMATCH (D-020) covers mm/cm/deg/px. Percentages
+  ("87%" from probability 0.87) are rejected today as ungrounded; if models keep writing them,
+  allow x100 only for keys named probability/pct_*.
 - **P-9 Harder synthetic task:** resnet18 reaches loss ~1e-5 / AUROC 1.0 by step 500 on
   `cls_synth_gpu`; fine for the cloud seam, useless for comparing models or settings (T-013 measures
   throughput, so OK there). Add noise/subtle fractures before using it to compare models.
@@ -26,7 +29,15 @@ Add anything you discover while working, with one line on why it matters.
   into a uint8 memmap (cached on the HF Hub / Kaggle Dataset), and store real datasets as
   pre-resized uint8 arrays; do augmentation on the GPU. Measure with `orthoagent bench`.
 
+- **P-11 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
+  (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during
+  warmup). Also log `max_memory_reserved` (what actually limits a run).
+
 ## Module A extensions
+- **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
+  groups across our splits) and 3 duplicate groups with conflicting labels. A new split must hash
+  first, keep each group in one split, and drop label-conflicting groups. The current split stays
+  (D-020: AUROC unchanged without the leaked test images).
 - **A-x1 Uncertainty:** test-time augmentation or MC dropout → the tool returns a confidence
   interval, and the agent says "uncertain" when it is wide.
 - **A-x2 Explainability tool:** Grad-CAM heatmap as a tool output (an image id plus a
@@ -68,6 +79,10 @@ Add anything you discover while working, with one line on why it matters.
   gate's violations and repairs it (a bounded retry loop). Measure the gain.
 - **G-2 Multi-module router:** one agent picks between the X-ray and knee tool sets.
 - **G-3 Preference tuning (DPO)** on pairs of grounded vs ungrounded reports, after SFT.
+- **G-9 Low-entropy SFT data (T-034):** the QLoRA loss fell to ~1e-5 by step 100 of 650: the rule
+  teacher's trajectories are templates, so most of the epoch taught nothing new. Robustness
+  (paraphrase, injection, tool error) is where it shows. Try paraphrased user turns and varied
+  report wording in the teacher, and stop at ~150 steps (cheaper, maybe less over-templated).
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
@@ -76,6 +91,12 @@ Add anything you discover while working, with one line on why it matters.
   (T-044 baseline: QWK 0.811); KL1 is the weak grade (0.31 accuracy).
 - **B-x2 Calibration:** temperature-scale the KL and fracture classifiers on val; tools then
   report honest probabilities (KL gave 0.9998 on single images).
+- **B-x3 Thickness bias (T-041):** masks from our U-Net give cartilage +0.10-0.13 mm thicker than
+  the manual labels on every plate (90% of femoral plates over). Options: fit a per-plate offset
+  on val and apply it in the tool (and report it), boundary-weighted loss, or a threshold on the
+  softmax above 0.5 for cartilage. Until then thickness is fine cross-sectionally, NOT for change
+  over time. Check whether the offset is constant across thickness (Bland-Altman on val).
+- **B-x4 nnU-Net baseline** on the D-014 split (T-041 plain U-Net: test cartilage Dice 0.859).
 
 ## New modules
 - **C-1 Knee contact mechanics (physics):** module B meshes → FEBio contact model (cartilage

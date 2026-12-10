@@ -13,6 +13,7 @@ action and its inputs arrive as `colab exec --env` variables:
                                      or `shell`: run OA_TRAIN_ARGS as `bash <repo script> ...`
                                      (e.g. scripts/colab/llm_eval.sh, T-031); OA_CONFIG unused
     OA_TAIL                (peek)    log lines to show (default 15)
+    OA_STALL_MIN           (peek)    minutes without a log write that mean STALLED (default 60)
 The HF token arrives as the file /content/.hf_token (`colab upload`) and only ever reaches the
 training process's env: never argv, never printed.
 Tested by tests/test_colab_launcher.py (importing this file must stay side-effect free).
@@ -34,10 +35,19 @@ TOKEN_FILE = "/content/.hf_token"
 EXIT_RE = re.compile(r"^OA_EXIT (\d+)$", re.M)
 
 
-def status(log_text: str) -> tuple[str, int | None]:
-    """RUNNING until the launch wrapper's exit line appears; then FINISHED (0) or FAILED."""
+STALL_MIN = 60  # default: no log write for this long = hung (env OA_STALL_MIN overrides)
+
+
+def status(
+    log_text: str, age_s: float | None = None, stall_s: float = STALL_MIN * 60
+) -> tuple[str, int | None]:
+    """RUNNING until the launch wrapper's exit line appears; then FINISHED (0) or FAILED.
+    STALLED: no exit line and the log untouched for stall_s (age_s = seconds since the last
+    write): a hung job that would otherwise keep the VM, and its compute units, for ever."""
     m = EXIT_RE.findall(log_text)
     if not m:
+        if age_s is not None and age_s > stall_s:
+            return "STALLED", None
         return "RUNNING", None
     rc = int(m[-1])
     return ("FINISHED" if rc == 0 else "FAILED"), rc
@@ -123,9 +133,13 @@ def launch(sha: str, config: str, extra: str, subcmd: str = "train") -> None:
 
 
 def peek(tail: int) -> None:
+    import time
+
     text = Path(LOG).read_text() if os.path.exists(LOG) else ""
     print("\n".join(text.splitlines()[-tail:]))
-    state, rc = status(text)
+    age = time.time() - os.path.getmtime(LOG) if os.path.exists(LOG) else None
+    stall_s = float(os.environ.get("OA_STALL_MIN", STALL_MIN)) * 60
+    state, rc = status(text, age, stall_s)
     print(f"STATUS {state}" + ("" if rc is None else f" exit={rc}"), flush=True)
 
 

@@ -9,7 +9,7 @@ final report); tool RESULTS, which Gemma renders inside the model turn, are mask
 
 Preemption-safe like our trainer: checkpoints every --save-steps go to the private HF repo
 <out-repo>-lora (hub_strategy="checkpoint"); a fresh VM resumes from its last-checkpoint.
-Output: <work>/gguf/*.gguf (q4_k_m) uploaded to the private repo <out-repo>-gguf.
+Output: the adapter in <out-repo>-lora/final/; scripts/sft/export_gguf.py makes the GGUF.
 
     python scripts/sft/train_gemma4_qlora.py --data-repo Zainul123/orthoagent-sft --data-dir v1 \
         --out-repo Zainul123/orthoagent-gemma4-e4b-sft --max-steps 650
@@ -67,7 +67,6 @@ def main() -> None:
     ap.add_argument("--bs", type=int, default=2)
     ap.add_argument("--accum", type=int, default=4)
     ap.add_argument("--save-steps", type=int, default=50)
-    ap.add_argument("--quant", default="q4_k_m")
     args = ap.parse_args()
 
     from unsloth import FastModel  # noqa: I001 - unsloth must be imported before transformers
@@ -79,10 +78,9 @@ def main() -> None:
 
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    lora_repo, gguf_repo = f"{args.out_repo}-lora", f"{args.out_repo}-gguf"
+    lora_repo = f"{args.out_repo}-lora"
     api = HfApi()
-    for r in (lora_repo, gguf_repo):
-        api.create_repo(r, private=True, exist_ok=True)
+    api.create_repo(lora_repo, private=True, exist_ok=True)
 
     model, tokenizer = FastModel.from_pretrained(
         model_name=args.model,
@@ -175,13 +173,8 @@ def main() -> None:
     tokenizer.save_pretrained(str(work / "lora"))
     api.upload_folder(repo_id=lora_repo, folder_path=str(work / "lora"), path_in_repo="final")
 
-    model.save_pretrained_gguf(str(work / "gguf"), tokenizer, quantization_method=args.quant)
-    ggufs = sorted(glob.glob(str(work / "gguf" / "**" / "*.gguf"), recursive=True))
-    ggufs += sorted(glob.glob(str(work / "*.gguf")))
-    print("GGUF files:", ggufs)
-    for g in ggufs:
-        api.upload_file(path_or_fileobj=g, path_in_repo=Path(g).name, repo_id=gguf_repo)
-    print("SFT_DONE", json.dumps({"lora": lora_repo, "gguf": gguf_repo, "files": ggufs}))
+    # GGUF: scripts/sft/export_gguf.py (Unsloth's save_pretrained_gguf failed on 2026-12-09)
+    print("SFT_DONE", json.dumps({"lora": lora_repo, "final": "final/"}))
 
 
 if __name__ == "__main__":

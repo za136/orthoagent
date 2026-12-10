@@ -1,0 +1,21 @@
+{
+  "backend": "rule-knee",
+  "n": 103,
+  "grounded_rate": 1.0,
+  "coverage": {
+    "femoral_cartilage": 1.0,
+    "medial_tibial_cartilage": 1.0,
+    "lateral_tibial_cartilage": 1.0
+  },
+  "thickness_mae_mm": {
+    "femoral_cartilage": 0.138,
+    "medial_tibial_cartilage": 0.165,
+    "lateral_tibial_cartilage": 0.161
+  },
+  "thickness_bias_mm": {
+    "femoral_cartilage": 0.128,
+    "medial_tibial_cartilage": 0.099,
+    "lateral_tibial_cartilage": 0.105
+  },
+  "mean_turns": 3.0
+}

@@ -60,28 +60,35 @@ class HubStore:
         return True
 
     def push(self, run_dir: Path, checkpoint: Path | None) -> None:
+        """ONE Hub commit per call (atomic: all files land or none): the checkpoint, its
+        latest.json pointer, the small files, and the deletion of checkpoints that local pruning
+        removed. The remote run never points at a checkpoint it does not hold."""
+        from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+
         prefix = run_dir.name
+        ops: list = []
+        if checkpoint is not None:
+            ops.append(
+                CommitOperationAdd(
+                    path_in_repo=f"{prefix}/checkpoints/{checkpoint.name}",
+                    path_or_fileobj=str(checkpoint),
+                )
+            )
         for rel in _SMALL_FILES:
             local = run_dir / rel
             if local.exists():
-                self.api.upload_file(
-                    path_or_fileobj=str(local),
-                    path_in_repo=f"{prefix}/{rel}",
-                    repo_id=self.repo_id,
+                ops.append(
+                    CommitOperationAdd(path_in_repo=f"{prefix}/{rel}", path_or_fileobj=str(local))
                 )
-        if checkpoint is None:
-            return
-        self.api.upload_file(
-            path_or_fileobj=str(checkpoint),
-            path_in_repo=f"{prefix}/checkpoints/{checkpoint.name}",
-            repo_id=self.repo_id,
-        )
-        # Delete remote checkpoints that the local pruning already removed.
-        keep = {p.name for p in (run_dir / "checkpoints").glob("step_*.pt")}
-        for f in self.api.list_repo_files(self.repo_id):
-            name = f.rsplit("/", 1)[-1]
-            if f.startswith(f"{prefix}/checkpoints/step_") and name not in keep:
-                self.api.delete_file(f, repo_id=self.repo_id)
+        if checkpoint is not None:
+            keep = {p.name for p in (run_dir / "checkpoints").glob("step_*.pt")}
+            for f in self.api.list_repo_files(self.repo_id):
+                name = f.rsplit("/", 1)[-1]
+                if f.startswith(f"{prefix}/checkpoints/step_") and name not in keep:
+                    ops.append(CommitOperationDelete(path_in_repo=f))
+        if ops:
+            what = checkpoint.name if checkpoint is not None else "metrics"
+            self.api.create_commit(self.repo_id, operations=ops, commit_message=f"{prefix}: {what}")
 
 
 def make_store(repo_id: str | None, *, private: bool = True) -> RunStore:

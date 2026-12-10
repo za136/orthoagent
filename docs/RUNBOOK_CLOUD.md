@@ -98,8 +98,9 @@ colab stop -s oa-run                  # ALWAYS: idle VMs burn compute units
   chains sleep with the laptop too and wake up to dead sessions: kill them and relaunch by hand.
 - **Capacity:** A100 and G4 answered HTTP 503 all day on 2026-12-08, and H100 is not entitled
   on this account. L4 (24 GB, bf16) is the big-job GPU, T4 the default.
-- `ctl.sh autostop SESSION [MIN]` stops the VM once the job reports FINISHED/FAILED, or after 6
-  unanswered polls.
+- `ctl.sh autostop SESSION [MIN]` stops the VM once the job reports FINISHED/FAILED/STALLED, or
+  after 6 unanswered polls. STALLED = no log write for `OA_STALL_MIN` minutes (default 60; set it
+  higher for a job with a known long silent phase): a hung job no longer holds a VM for ever.
 
 ## Launch on Colab in the browser (T4 / L4 / A100)
 

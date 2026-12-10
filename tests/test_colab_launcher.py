@@ -30,6 +30,30 @@ def test_status_running_finished_failed(remote):
     assert remote.status("Traceback ...\nOA_EXIT 1\n") == ("FAILED", 1)
 
 
+def test_silent_log_is_stalled_and_the_peek_says_so(remote, tmp_path, monkeypatch, capsys):
+    """Review F-02 / the 2026-12-08 lesson: a hung job never writes OA_EXIT, so the autostop
+    watcher would keep a paid VM alive for ever. A log untouched for stall_s is STALLED, which
+    autostop treats like FAILED (stop the VM: checkpoints are on the Hub). A finished log is
+    never stalled, however old."""
+    assert remote.status("step 5\n", age_s=3601, stall_s=3600) == ("STALLED", None)
+    assert remote.status("step 5\n", age_s=10, stall_s=3600) == ("RUNNING", None)
+    assert remote.status("OA_EXIT 0\n", age_s=99999, stall_s=3600) == ("FINISHED", 0)
+    log = tmp_path / "train.log"
+    log.write_text("step 5\n")
+    import os
+
+    os.utime(log, (0, 0))  # untouched since 1970
+    monkeypatch.setattr(remote, "LOG", str(log))
+    monkeypatch.setenv("OA_STALL_MIN", "60")
+    remote.peek(1)
+    assert "STATUS STALLED" in capsys.readouterr().out
+
+
+def test_autostop_stops_the_vm_on_stalled():
+    text = (Path(__file__).parents[1] / "scripts/colab/ctl.sh").read_text()
+    assert '"STATUS STALLED"' in text.split("autostop)")[1].split(";;")[0]
+
+
 def test_child_env_reads_token_file_and_sets_sha(remote, tmp_path):
     tok = tmp_path / ".hf_token"
     tok.write_text(f"  {TOKEN}\n")
@@ -119,3 +143,11 @@ def test_kill_marks_the_log_finished(remote, tmp_path):
     assert proc.wait(timeout=5) == -9
     assert remote.status(log.read_text()) == ("FAILED", remote.KILLED_RC)
     remote.kill(str(pid_file), str(log))  # already dead: still fine
+
+
+def test_llm_eval_pushes_only_its_own_tag():
+    """2026-12-09: llm_eval.sh shares /content/llm_eval between the SFT and base runs of one VM,
+    and pushed the whole folder, so SFT results landed in llm_eval/gemma4-e4b-base/ too."""
+    text = (Path(__file__).parents[1] / "scripts/colab/llm_eval.sh").read_text()
+    push = text.split("push() {")[1].split("}")[0]
+    assert "allow_patterns" in push and "$TAG-*" in push
