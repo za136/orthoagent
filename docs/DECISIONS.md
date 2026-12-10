@@ -484,7 +484,11 @@ so it must mean what it says.
 
 **Result.** Test ECE: r18 0.063 → 0.034, convnext 0.069 → 0.022. NLL is about halved.
 
-**Not covered.** The fused ensemble score and the KL grader (IDEAS A-x9).
+**Extended the same day to the knee KL grader** (5 grades): a multi-class T fitted on val
+logits. `kl_grade` reports calibrated `probabilities` with `raw_probabilities` kept; the grade
+(argmax) cannot move; the oracle grader's output is unchanged. Test top-label ECE 0.220 → 0.019.
+
+**Not covered.** The fused ensemble score (IDEAS A-x9).
 
 ## D-031: LLM acceptance is noise-aware (decided before any SFT v3 result)
 

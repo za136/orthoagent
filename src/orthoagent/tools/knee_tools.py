@@ -203,9 +203,12 @@ def build_kl_registry(store: KneeXrayStore, grader: KLGrader) -> ToolRegistry:
     reg = ToolRegistry()
 
     def kl_grade(p: KneeCaseParams) -> dict:
-        probs = [round(float(v), 4) for v in grader.probabilities(store.get(p.case_id))]
+        case = store.get(p.case_id)
+        predict = getattr(grader, "predict", None)  # T-049: a calibrated model reports both
+        out = predict(case) if predict else {"probabilities": grader.probabilities(case)}
+        probs = [round(float(v), 4) for v in out["probabilities"]]
         g = int(np.argmax(probs))
-        return {
+        res = {
             "case_id": p.case_id,
             "status": "OK",
             "grade": g,
@@ -214,6 +217,10 @@ def build_kl_registry(store: KneeXrayStore, grader: KLGrader) -> ToolRegistry:
             "probabilities": probs,
             "source": grader.name,
         }
+        if "raw_probabilities" in out:
+            res["raw_probabilities"] = [round(float(v), 4) for v in out["raw_probabilities"]]
+            res["calibration"] = out["calibration"]
+        return res
 
     reg.register(
         Tool(

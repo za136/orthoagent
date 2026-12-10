@@ -44,7 +44,35 @@ def _check_size(case: Case, want: int) -> None:
         raise ValueError(f"image is {h}x{w}; model trained on {want}x{want}")
 
 
-class ModelFracturePredictor:
+class _Calibrated:
+    """T-049: a temperature fitted on val for exactly this run (configs/calibration/)."""
+
+    run_id: str
+    _calibration: dict | None = None
+    _applies_to = "probability"
+
+    @property
+    def calibration(self) -> dict | None:
+        return self._calibration
+
+    @calibration.setter
+    def calibration(self, cal: dict | None) -> None:
+        if cal is not None and (cal.get("run_id") != self.run_id or "temperature" not in cal):
+            raise ValueError(f"calibration calibrates {cal.get('run_id')}, not {self.run_id}")
+        self._calibration = cal
+
+    def _calibration_block(self) -> dict:
+        cal = self._calibration or {}
+        return {
+            "method": "temperature",
+            "temperature": float(cal["temperature"]),
+            "fitted_on": cal.get("fitted_on"),
+            "n": cal.get("n"),
+            "applies_to": self._applies_to,
+        }
+
+
+class ModelFracturePredictor(_Calibrated):
     """Our classifier run as detect_fracture's predictor. With a T-049 calibration (a
     temperature fitted on val, configs/calibration/<run_id>.json) the reported probability is
     calibrated and the raw one is kept next to it. The decision and `probability()` (what the
@@ -70,16 +98,6 @@ class ModelFracturePredictor:
         self.run_id = state["run_id"]
         self.calibration = calibration
 
-    @property
-    def calibration(self) -> dict | None:
-        return self._calibration
-
-    @calibration.setter
-    def calibration(self, cal: dict | None) -> None:
-        if cal is not None and (cal.get("run_id") != self.run_id or "temperature" not in cal):
-            raise ValueError(f"calibration calibrates {cal.get('run_id')}, not {self.run_id}")
-        self._calibration = cal
-
     def _logits(self, case: Case):
         _check_size(case, self.cfg.data.image_size)
         torch = self._torch
@@ -96,16 +114,10 @@ class ModelFracturePredictor:
         prob = float(logits.softmax(-1)[0, 1])
         out = {"fracture_present": prob >= self.threshold, "probability": prob, "box_xyxy": None}
         if self._calibration is not None:
-            cal, t = self._calibration, float(self._calibration["temperature"])
+            t = float(self._calibration["temperature"])
             out["probability"] = float((logits / t).softmax(-1)[0, 1])
             out["raw_probability"] = prob
-            out["calibration"] = {
-                "method": "temperature",
-                "temperature": t,
-                "fitted_on": cal.get("fitted_on"),
-                "n": cal.get("n"),
-                "applies_to": "probability",
-            }
+            out["calibration"] = self._calibration_block()
         return out
 
 
@@ -217,10 +229,16 @@ class ModelKneeSegmenter:
         return probs.argmax(0).to(torch.uint8).cpu().numpy()
 
 
-class ModelKLGrader:
-    """Our KL-grade classifier run (T-044) behind the kl_grade tool: softmax over grades 0-4."""
+class ModelKLGrader(_Calibrated):
+    """Our KL-grade classifier run (T-044) behind the kl_grade tool: softmax over grades 0-4.
+    `probabilities()` is the raw softmax; `predict()` is what the tool reports, calibrated when
+    a T-049 calibration is set (the grade, the argmax, never moves)."""
 
-    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu") -> None:
+    _applies_to = "probabilities"
+
+    def __init__(
+        self, run_or_ckpt: str | Path, *, device: str = "cpu", calibration: dict | None = None
+    ) -> None:
         from orthoagent.models.classifier import build_classifier
 
         torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
@@ -230,8 +248,10 @@ class ModelKLGrader:
         self.model = build_classifier(arch).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.device, self._torch = device, torch
+        self.run_id = state["run_id"]
+        self.calibration = calibration
 
-    def probabilities(self, case) -> list[float]:
+    def _logits(self, case):
         torch = self._torch
         img = np.asarray(case.image, np.float32) / 255.0
         x = torch.from_numpy(img)[None, None].to(self.device)
@@ -239,7 +259,22 @@ class ModelKLGrader:
         if x.shape[-1] != size:
             x = torch.nn.functional.interpolate(x, size=(size, size), mode="bilinear")
         with torch.no_grad():
-            return self.model(x).float().softmax(-1)[0].cpu().tolist()
+            return self.model(x).float()[0]
+
+    def probabilities(self, case) -> list[float]:
+        return self._logits(case).softmax(-1).cpu().tolist()
+
+    def predict(self, case) -> dict:
+        z = self._logits(case)
+        raw = z.softmax(-1).cpu().tolist()
+        if self._calibration is None:
+            return {"probabilities": raw}
+        t = float(self._calibration["temperature"])
+        return {
+            "probabilities": (z / t).softmax(-1).cpu().tolist(),
+            "raw_probabilities": raw,
+            "calibration": self._calibration_block(),
+        }
 
 
 class ModelAxisSegmenter:

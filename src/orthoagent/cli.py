@@ -434,14 +434,9 @@ def cmd_calibrate_thickness(args: argparse.Namespace) -> int:
 
 
 def cmd_calibrate_classifier(args: argparse.Namespace) -> int:
-    """T-049: fit a classifier run's temperature on val eval-model rows; metrics before/after."""
-    import numpy as np
-
-    from orthoagent.evals.calibration import (
-        calibration_metrics,
-        fit_classifier_calibration,
-        temperature_scale,
-    )
+    """T-049: fit a classifier run's temperature on val eval-model rows (fracture scores or KL
+    logits); metrics before/after on val and, if given, test."""
+    from orthoagent.evals.calibration import fit_classifier_calibration, report_metrics
 
     def rows(path: str) -> list[dict]:
         return [json.loads(x) for x in Path(path).read_text().splitlines() if x.strip()]
@@ -451,12 +446,7 @@ def cmd_calibrate_classifier(args: argparse.Namespace) -> int:
     report: dict = {"calibration": cal}
     for name, rs in (("val", val), ("test", rows(args.test) if args.test else None)):
         if rs is not None:
-            p = np.array([r["score"] for r in rs])
-            y = np.array([r["label"] for r in rs])
-            report[name] = {
-                "raw": calibration_metrics(p, y),
-                "calibrated": calibration_metrics(temperature_scale(p, cal["temperature"]), y),
-            }
+            report[name] = report_metrics(rs, cal["temperature"])
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(cal, indent=2) + "\n")
@@ -516,6 +506,7 @@ def _with_kl(args: argparse.Namespace, reg):
         from orthoagent.tools.predictors import ModelKLGrader
 
         grader = ModelKLGrader(args.kl_grader, device=args.device)
+        grader.calibration = _model_calibration(args, grader.run_id)  # T-049
     else:
         grader = OracleKLGrader()
     return merge_registries(reg, build_kl_registry(KneeXrayStore(str(root)), grader))

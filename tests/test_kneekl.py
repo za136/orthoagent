@@ -121,6 +121,27 @@ def test_eval_kl_run(cache_root, tmp_path):
     for r in rows[:3]:
         got = grader.probabilities(store.get(r["id"]))
         assert got == pytest.approx(r["probs"], abs=1e-4)
+        assert len(r["logits"]) == 5  # T-049: calibration is fitted on these
+    # T-049: a calibrated grader reports softmax(logits / T), keeps the raw probabilities and
+    # the grade; the tool passes both through
+    from orthoagent.tools.knee_tools import build_kl_registry
+
+    cal = {"run_id": grader.run_id, "method": "temperature", "temperature": 2.0, "n": 3,
+           "fitted_on": "val"}  # fmt: skip
+    calibrated = ModelKLGrader(run_dir, calibration=cal)
+    r = rows[0]
+    out = calibrated.predict(store.get(r["id"]))
+    z = np.array(r["logits"]) / 2.0
+    want = np.exp(z - z.max()) / np.exp(z - z.max()).sum()
+    assert out["probabilities"] == pytest.approx(want.tolist(), abs=1e-3)
+    assert out["raw_probabilities"] == pytest.approx(r["probs"], abs=1e-4)
+    res = build_kl_registry(store, calibrated).call("kl_grade", {"case_id": r["id"]}).output
+    assert res["grade"] == r["pred"] and res["calibration"]["temperature"] == 2.0
+    assert res["raw_probabilities"] == pytest.approx(r["probs"], abs=1e-4)
+    plain = build_kl_registry(store, grader).call("kl_grade", {"case_id": r["id"]}).output
+    assert "raw_probabilities" not in plain and "calibration" not in plain
+    with pytest.raises(ValueError, match="calibrates"):
+        ModelKLGrader(run_dir, calibration={**cal, "run_id": "other"})
     _, auto = predict_kl_split(run_dir, "auto_test")
     assert len(auto) == 15
 

@@ -102,3 +102,45 @@ def test_model_predictor_reports_calibrated_and_raw_probability_same_decision(tm
         )
     with pytest.raises(ValueError, match="calibrates"):
         ModelFracturePredictor(run, calibration={**cal, "run_id": "other-run"})
+
+
+def _softmax(z):
+    z = z - z.max(axis=1, keepdims=True)
+    e = np.exp(z)
+    return e / e.sum(axis=1, keepdims=True)
+
+
+def test_multiclass_temperature_recovers_overconfidence_from_logits():
+    from orthoagent.evals.calibration import fit_temperature_logits, multiclass_metrics
+
+    rng = np.random.default_rng(4)
+    z = rng.normal(0, 1.5, (4000, 5))  # true logits
+    y = np.array([rng.choice(5, p=p) for p in _softmax(z)])
+    t = fit_temperature_logits(3 * z, y)  # the model reports 3x the true logits
+    assert t == pytest.approx(3.0, rel=0.1)
+    raw, cal = multiclass_metrics(_softmax(3 * z), y), multiclass_metrics(_softmax(3 * z / t), y)
+    assert cal["ece"] < raw["ece"] / 2 and cal["nll"] < raw["nll"]
+    assert raw["accuracy"] == cal["accuracy"]  # the argmax does not move
+    assert {"n", "nll", "ece", "brier", "mean_confidence", "accuracy"} <= set(raw)
+
+
+def test_cli_calibrate_classifier_fits_kl_rows_on_their_logits(tmp_path):
+    from orthoagent.cli import main
+
+    rng = np.random.default_rng(5)
+    paths = {}
+    for split in ("val", "test"):
+        z = rng.normal(0, 1.5, (600, 5))
+        y = [int(rng.choice(5, p=p)) for p in _softmax(z)]
+        paths[split] = tmp_path / f"{split}.jsonl"
+        paths[split].write_text("".join(
+            json.dumps({"id": f"{split}{i}", "label": y[i], "logits": (2.5 * z[i]).tolist(),
+                        "probs": _softmax(2.5 * z[i : i + 1])[0].round(4).tolist()}) + "\n"
+            for i in range(len(y))))  # fmt: skip
+    out, summary = tmp_path / "kl.json", tmp_path / "s.json"
+    argv = ["calibrate-classifier", "--val", str(paths["val"]), "--test", str(paths["test"]),
+            "--run-id", "knee-kl-x", "--out", str(out), "--summary", str(summary)]  # fmt: skip
+    assert main(argv) == 0
+    assert json.loads(out.read_text())["temperature"] == pytest.approx(2.5, rel=0.2)
+    s = json.loads(summary.read_text())
+    assert s["test"]["calibrated"]["ece"] < s["test"]["raw"]["ece"]
