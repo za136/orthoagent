@@ -9,8 +9,8 @@
               bones. Coverage = labelled bones that got an angle at all (the paper's mean skips
               misses; the agent must report NO_FRAGMENTS for them instead).
 
-Post-processing (fracture_axes.clean_mask: opening + closing + largest component, then PCA) is
-the same code the agent tool runs, so the training metric is the tool's accuracy.
+Post-processing and metric live in data/fracture_axes.py (torch-free): the agent tool runs the
+same code, so the training metric is the tool's accuracy.
 """
 
 from __future__ import annotations
@@ -26,73 +26,16 @@ from torch.utils.data import DataLoader, Dataset
 from orthoagent.core.config import RunConfig
 from orthoagent.data.datasets import build_axis_datasets
 from orthoagent.data.fracture_axes import (
-    BONES,
     CHANNELS,
-    angle_between_deg,
-    clean_mask,
-    principal_direction,
+    angle_errors,
+    predicted_angles,
+    summarize_errors,
 )
 from orthoagent.models.dense import SegNet
 from orthoagent.train.tasks_dense import dice
 
 THRESHOLD = 0.5
-
-
-def predicted_angles(prob: np.ndarray, threshold: float = THRESHOLD) -> dict[str, float | None]:
-    """prob [len(CHANNELS), H, W] -> bone -> angulation (deg), or None when a fragment of that
-    bone has no usable mask."""
-    dirs = {}
-    for k, key in enumerate(CHANNELS):
-        dirs[key] = principal_direction(clean_mask(prob[k] >= threshold))
-    out: dict[str, float | None] = {}
-    for bone in BONES:
-        u, v = dirs[(bone, "proximal")], dirs[(bone, "distal")]
-        out[bone] = None if u is None or v is None else angle_between_deg(u, v)
-    return out
-
-
-def angle_errors(prob: np.ndarray, gt_angles: np.ndarray) -> dict[str, float | None]:
-    """bone -> |predicted - label| (deg); NaN = no label (not scored); None = labelled but the
-    model gave no angle (a miss)."""
-    pred = predicted_angles(prob)
-    out: dict[str, float | None] = {}
-    for b, bone in enumerate(BONES):
-        if np.isnan(gt_angles[b]):
-            out[bone] = float("nan")
-        elif pred[bone] is None:
-            out[bone] = None
-        else:
-            out[bone] = abs(pred[bone] - float(gt_angles[b]))
-    return out
-
-
-def summarize_errors(per_image: list[dict[str, float | None]]) -> dict[str, float]:
-    """Paper-style aggregate: per image the mean over its scored bones; then mean/median."""
-    img_err, scored, labelled = [], 0, 0
-    by_bone: dict[str, list[float]] = {b: [] for b in BONES}
-    for e in per_image:
-        vals = []
-        for bone, v in e.items():
-            if v is None:
-                labelled += 1
-            elif not np.isnan(v):
-                labelled += 1
-                scored += 1
-                vals.append(v)
-                by_bone[bone].append(v)
-        if vals:
-            img_err.append(float(np.mean(vals)))
-    nan = float("nan")
-    out = {
-        "angle_mae": float(np.mean(img_err)) if img_err else nan,
-        "angle_median": float(np.median(img_err)) if img_err else nan,
-        "angle_sd": float(np.std(img_err)) if img_err else nan,
-        "coverage": scored / labelled if labelled else nan,
-        "n_images": float(len(img_err)),
-    }
-    for bone, vals in by_bone.items():
-        out[f"angle_mae_{bone}"] = float(np.mean(vals)) if vals else nan
-    return out
+__all__ = ["AxisTask", "angle_errors", "predicted_angles", "summarize_errors"]
 
 
 class AxisTask:

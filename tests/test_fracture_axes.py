@@ -114,3 +114,38 @@ def test_clean_mask_keeps_the_largest_component():
     c = clean_mask(m)
     assert c[20, 19] and not c[2, 2]
     assert not clean_mask(np.zeros((5, 5), bool)).any()
+
+
+def test_mask_axis_spans_the_mask_along_its_direction():
+    from orthoagent.data.fracture_axes import mask_axis
+
+    m = np.zeros((40, 40), bool)
+    m[10:31, 19:22] = True  # vertical bar x 19..21, y 10..30
+    p0, p1 = mask_axis(m)
+    ends = sorted([tuple(np.round(p0, 6)), tuple(np.round(p1, 6))], key=lambda p: p[1])
+    np.testing.assert_allclose(ends, [(20, 10), (20, 30)], atol=1e-6)
+    assert mask_axis(np.zeros((5, 5), bool)) is None
+
+
+def test_predicted_bones_reports_status_per_bone_and_the_fallback_raises_coverage():
+    from orthoagent.data.fracture_axes import predicted_bones
+
+    frags = [
+        FragmentAxis("radius", "proximal", (20.0, 60.0), (20.0, 30.0)),
+        FragmentAxis("radius", "distal", (20.0, 30.0), (35.0, 5.0)),
+        FragmentAxis("ulna", "proximal", (45.0, 60.0), (45.0, 30.0)),
+        FragmentAxis("ulna", "distal", (45.0, 30.0), (47.0, 8.0)),
+    ]
+    prob = line_masks(frags, 64, radius=2.0).astype(np.float32)
+    prob[3] *= 0.3  # a faint ulna distal fragment: below the 0.5 threshold
+    out = predicted_bones(prob)
+    assert out["radius"]["status"] == "OK" and out["ulna"]["status"] == "NO_FRAGMENTS"
+    expected = math.degrees(math.atan2(15, 25))
+    assert out["radius"]["angulation_deg"] == pytest.approx(expected, abs=1.0)
+    assert len(out["radius"]["proximal_axis"]) == 2
+    fb = predicted_bones(prob, rel=0.5)  # retry at half the channel's peak
+    assert fb["ulna"]["status"] == "OK"
+    assert fb["ulna"]["angulation_deg"] == pytest.approx(math.degrees(math.atan2(2, 22)), abs=1.5)
+    # a channel that is noise everywhere stays a miss: its peak is below min_peak
+    prob[3] = 0.05
+    assert predicted_bones(prob, rel=0.5)["ulna"]["status"] == "NO_FRAGMENTS"

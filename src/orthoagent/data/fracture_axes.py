@@ -210,3 +210,115 @@ def principal_direction(mask: np.ndarray, min_pixels: int = 3) -> np.ndarray | N
     pts = np.stack([xs, ys], axis=1).astype(np.float64)
     evals, evecs = np.linalg.eigh(np.cov((pts - pts.mean(axis=0)).T))
     return evecs[:, int(np.argmax(evals))]
+
+
+def mask_axis(mask: np.ndarray, min_pixels: int = 3) -> tuple[np.ndarray, np.ndarray] | None:
+    """The segment through the mask's centroid along its principal direction, spanning the
+    mask: (p0, p1) as (x, y) pixels, or None when the mask is too small."""
+    d = principal_direction(mask, min_pixels)
+    if d is None:
+        return None
+    ys, xs = np.nonzero(mask)
+    pts = np.stack([xs, ys], axis=1).astype(np.float64)
+    c = pts.mean(axis=0)
+    t = (pts - c) @ d
+    return c + t.min() * d, c + t.max() * d
+
+
+def fragment_mask(
+    prob: np.ndarray,
+    threshold: float = 0.5,
+    rel: float | None = None,
+    min_peak: float = 0.1,
+    min_pixels: int = 3,
+) -> np.ndarray | None:
+    """One fragment channel (probabilities) -> its cleaned binary mask, or None (a miss).
+    rel: when the mask at `threshold` is a miss, retry at rel * the channel's peak, provided
+    the peak reaches min_peak (a faint but present line; pure noise stays a miss)."""
+    m = clean_mask(prob >= threshold)
+    if m.sum() >= min_pixels:
+        return m
+    peak = float(prob.max())
+    if rel is None or peak < min_peak:
+        return None
+    m = clean_mask(prob >= rel * peak)
+    return m if m.sum() >= min_pixels else None
+
+
+def predicted_bones(
+    prob: np.ndarray, threshold: float = 0.5, rel: float | None = None, min_peak: float = 0.1
+) -> dict[str, dict]:
+    """prob [len(CHANNELS), H, W] -> per bone {"status": "OK", "angulation_deg", "proximal_axis",
+    "distal_axis"} (axes as ((x, y), (x, y)) in prob's pixels) or {"status": "NO_FRAGMENTS"}.
+    The paper's pipeline is threshold 0.5, MorphCC, PCA (rel=None)."""
+    out: dict[str, dict] = {}
+    for bone in BONES:
+        masks = [
+            fragment_mask(prob[CHANNELS.index((bone, loc))], threshold, rel, min_peak)
+            for loc in ("proximal", "distal")
+        ]
+        if any(m is None for m in masks):
+            out[bone] = {"status": "NO_FRAGMENTS"}
+            continue
+        u, v = (principal_direction(m) for m in masks)
+        out[bone] = {
+            "status": "OK",
+            "angulation_deg": angle_between_deg(u, v),
+            "proximal_axis": mask_axis(masks[0]),
+            "distal_axis": mask_axis(masks[1]),
+        }
+    return out
+
+
+def predicted_angles(
+    prob: np.ndarray, threshold: float = 0.5, rel: float | None = None
+) -> dict[str, float | None]:
+    """bone -> angulation (deg), or None when a fragment of that bone has no usable mask."""
+    return {b: d.get("angulation_deg") for b, d in predicted_bones(prob, threshold, rel).items()}
+
+
+def angle_errors(
+    prob: np.ndarray, gt_angles: np.ndarray, threshold: float = 0.5, rel: float | None = None
+) -> dict[str, float | None]:
+    """bone -> |predicted - label| (deg); NaN = no label (not scored); None = labelled but the
+    model gave no angle (a miss). gt_angles in BONES order."""
+    pred = predicted_angles(prob, threshold, rel)
+    out: dict[str, float | None] = {}
+    for b, bone in enumerate(BONES):
+        if np.isnan(gt_angles[b]):
+            out[bone] = float("nan")
+        elif pred[bone] is None:
+            out[bone] = None
+        else:
+            out[bone] = abs(pred[bone] - float(gt_angles[b]))
+    return out
+
+
+def summarize_errors(per_image: list[dict[str, float | None]]) -> dict[str, float]:
+    """The paper's aggregate: per image the mean over its scored bones, then mean / median / SD
+    over images. coverage = scored / labelled bones (their mean silently skips misses)."""
+    img_err, scored, labelled = [], 0, 0
+    by_bone: dict[str, list[float]] = {b: [] for b in BONES}
+    for e in per_image:
+        vals = []
+        for bone, v in e.items():
+            if v is None:
+                labelled += 1
+            elif not np.isnan(v):
+                labelled += 1
+                scored += 1
+                vals.append(v)
+                by_bone[bone].append(v)
+        if vals:
+            img_err.append(float(np.mean(vals)))
+    nan = float("nan")
+    out = {
+        "angle_mae": float(np.mean(img_err)) if img_err else nan,
+        "angle_median": float(np.median(img_err)) if img_err else nan,
+        "angle_sd": float(np.std(img_err)) if img_err else nan,
+        "coverage": scored / labelled if labelled else nan,
+        "n_images": float(len(img_err)),
+    }
+    for bone, vals in by_bone.items():
+        out[f"angle_mae_{bone}"] = float(np.mean(vals)) if vals else nan
+    return out

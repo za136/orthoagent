@@ -10,33 +10,9 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from orthoagent.data.fracture_axes import CHANNELS, FragmentAxis, line_masks  # noqa: E402
-from tests.test_grazpedwri import make_fake_graz  # noqa: E402
+from tests.test_grazpedwri import fake_axis_cache  # noqa: E402
 
 pytestmark = pytest.mark.torch
-
-
-def fake_axis_cache(tmp_path, size=64):
-    """A GRAZ cache where every image has a radius fracture (both fragments) and some an ulna
-    one; folds follow the patient, as in the real split."""
-    from orthoagent.data.grazpedwri import prepare
-
-    items = make_fake_graz(tmp_path / "raw", n_patients=10)
-    axes, folds = {}, {}
-    for k, it in enumerate(items):
-        w, h = (60, 100) if k % 3 == 0 else (100, 60) if k % 3 == 1 else (80, 80)
-        frags = [
-            FragmentAxis("radius", "proximal", (w * 0.4, h * 0.9), (w * 0.4, h * 0.5)),
-            FragmentAxis("radius", "distal", (w * 0.4, h * 0.5), (w * 0.4 + 0.2 * w, h * 0.1)),
-        ]
-        if k % 2 == 0:
-            frags += [
-                FragmentAxis("ulna", "proximal", (w * 0.7, h * 0.9), (w * 0.7, h * 0.5)),
-                FragmentAxis("ulna", "distal", (w * 0.7, h * 0.5), (w * 0.7, h * 0.2)),
-            ]
-        axes[it["id"]] = frags
-        folds[it["id"]] = it["patient"] % 5
-    prepare(tmp_path / "raw", tmp_path / "cache", size=size, axes=axes, folds=folds)
-    return tmp_path / "cache"
 
 
 def test_axis_dataset_splits_by_fold_and_draws_aligned_masks(tmp_path):
@@ -122,6 +98,20 @@ def test_axis_task_trains_evaluates_and_resumes_exactly(tmp_path, fold):
     wb = CheckpointManager.load(CheckpointManager(b.run_dir / "checkpoints").latest())["model"]
     for k in wa:
         assert torch.equal(wa[k], wb[k]), k
+    # the trained run as the agent's per-bone segmenter, scored like the eval-axis command
+    from orthoagent.evals.axis_eval import evaluate_axes
+    from orthoagent.tools.predictors import ModelAxisSegmenter
+    from orthoagent.tools.xray_tools import GrazCaseStore
+
+    store = GrazCaseStore(str(root))
+    seg = ModelAxisSegmenter(a.run_dir, rel=0.5)
+    out = seg.bones(store.get(store.axis_case_ids(fold)[0]))
+    assert set(out) == {"radius", "ulna"}
+    assert {d["status"] for d in out.values()} <= {"OK", "NO_FRAGMENTS"}
+    res = evaluate_axes(seg.bones, store, store.axis_case_ids(fold))
+    assert (
+        len(res["rows"]) == len(store.axis_case_ids(fold)) and 0 <= res["summary"]["coverage"] <= 1
+    )
 
 
 def test_axis_task_needs_a_fold():

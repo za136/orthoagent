@@ -54,7 +54,8 @@ class ScriptedBackend:
 _CASE = re.compile(r"\bcase\s+([A-Za-z0-9_.\-]+)", re.IGNORECASE)
 _KNOWN_ID = re.compile(
     r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+"
-    r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d))\b"
+    r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d)"
+    r"|graz-\d{4}_\d+_\d{2}_WRI-[LR]\d_[A-Z]\d{3})\b"
 )
 MAX_RETRIES = 2  # transient tool errors are retried this many times
 

@@ -4,6 +4,7 @@
     DetectorFracturePredictor  CenterNet run  -> top peak score + its box           T-023
     ModelKneeSegmenter         3D U-Net run -> label volume for the knee tools        T-045
     ModelKLGrader              KL classifier run -> grade probabilities (kl_grade)   T-044
+    ModelAxisSegmenter         axis U-Net run -> per-bone fragment axes + angulation  T-026
     EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
                                box from the detector when the fused score says "fracture" T-025
 
@@ -188,3 +189,41 @@ class ModelKLGrader:
             x = torch.nn.functional.interpolate(x, size=(size, size), mode="bilinear")
         with torch.no_grad():
             return self.model(x).float().softmax(-1)[0].cpu().tolist()
+
+
+class ModelAxisSegmenter:
+    """T-026: an axis run (SegNet, one sigmoid channel per fracture_axes.CHANNELS) as the
+    per-bone segmenter of measure_angulation. Post-processing = fracture_axes.predicted_bones:
+    threshold, MorphCC, PCA; rel = fallback for a faint fragment (chosen on fold 0, D-026)."""
+
+    def __init__(
+        self,
+        run_or_ckpt: str | Path,
+        *,
+        threshold: float = 0.5,
+        rel: float | None = None,
+        device: str = "cpu",
+    ) -> None:
+        from orthoagent.data.fracture_axes import CHANNELS
+        from orthoagent.models.dense import SegNet
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "axis":
+            raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not axis")
+        backbone = self.cfg.model.name.removeprefix("unet_")
+        self.model = SegNet(backbone, False, classes=len(CHANNELS)).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.threshold, self.rel, self.device, self._torch = threshold, rel, device, torch
+
+    def probabilities(self, case: Case) -> np.ndarray:
+        """[len(CHANNELS), H, W] sigmoid probabilities in the case image's pixels."""
+        _check_size(case, self.cfg.data.image_size)
+        torch = self._torch
+        with torch.no_grad():
+            x = torch.from_numpy(case.image)[None, None].to(self.device)
+            return self.model(x).float().sigmoid()[0].cpu().numpy()
+
+    def bones(self, case: Case) -> dict[str, dict]:
+        from orthoagent.data.fracture_axes import predicted_bones
+
+        return predicted_bones(self.probabilities(case), self.threshold, self.rel)

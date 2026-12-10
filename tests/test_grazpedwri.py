@@ -139,3 +139,28 @@ def test_prepare_builds_a_letterbox_cache_the_fracatlas_reader_understands(tmp_p
     assert ax["bone"] == "radius" and it["axis_fold"] == 3
     assert ax["p0"] == pytest.approx([30 * scale + px, 90 * scale + py], abs=1e-6)
     assert "axes" not in by_id[items[1]["id"]]
+
+
+def fake_axis_cache(tmp_path, size=64):
+    """A GRAZ cache where every image has a radius fracture (both fragments) and some an ulna
+    one; folds follow the patient, as in the real split."""
+    from orthoagent.data.fracture_axes import FragmentAxis
+    from orthoagent.data.grazpedwri import prepare
+
+    items = make_fake_graz(tmp_path / "raw", n_patients=10)
+    axes, folds = {}, {}
+    for k, it in enumerate(items):
+        w, h = (60, 100) if k % 3 == 0 else (100, 60) if k % 3 == 1 else (80, 80)
+        frags = [
+            FragmentAxis("radius", "proximal", (w * 0.4, h * 0.9), (w * 0.4, h * 0.5)),
+            FragmentAxis("radius", "distal", (w * 0.4, h * 0.5), (w * 0.4 + 0.2 * w, h * 0.1)),
+        ]
+        if k % 2 == 0:
+            frags += [
+                FragmentAxis("ulna", "proximal", (w * 0.7, h * 0.9), (w * 0.7, h * 0.5)),
+                FragmentAxis("ulna", "distal", (w * 0.7, h * 0.5), (w * 0.7, h * 0.2)),
+            ]
+        axes[it["id"]] = frags
+        folds[it["id"]] = it["patient"] % 5
+    prepare(tmp_path / "raw", tmp_path / "cache", size=size, axes=axes, folds=folds)
+    return tmp_path / "cache"
