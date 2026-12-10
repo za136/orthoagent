@@ -1,89 +1,70 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-09 (session 7)._ Keep this short: current state, next task,
+_Last updated: 2026-12-10 (session 8)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
-- Branch `fix/review-hardening` (session 6) = `feat/t03x-llm-agent` + T-036: the external review
-  triaged in D-020 (gate NO_EVIDENCE/UNIT_MISMATCH, eval over all findings, draft-proof report
-  parsing, HTTP retry, one-commit Hub push, STALLED autostop, GPU-count resume warning,
-  FracAtlas duplicate audit T-036.md) and the licence boundary D-021 (OAIZIB-derived = NC).
-  Neither branch is merged to `main` yet: open the PRs once the GPU jobs below are written up.
-- **Module A, real data (T-020…T-025), done except the YOLO baseline and A-1 (real angulation).**
-  FracAtlas cache `data/fracatlas-448`, split D-013, on the Hub at
-  `Zainul123/orthoagent-data/fracatlas-448`. Results in `docs/experiments/T-021…T-025.md`:
-  resnet18 test AUROC 0.889, convnext 0.899, CenterNet (ours) test AP50 0.275, U-Net seg Dice
-  0.31; classifier+detector fused (D-016) test AUROC 0.933. Agent "rule + our models" grounded 1.0.
-- **Agent / LLM (T-030…T-035).**
-  - Grounding gate is generic and field-aware (each report field names its tool keys;
-    D-017: lenient format, strict content). Hyphen-joined digits are identifiers, not claims
-    (fixed after T-031 showed false positives). `orthoagent regrade` re-scores stored
-    trajectories under the current gate.
-  - T-033 SFT v1: 4000 teacher trajectories (X-ray only), private `Zainul123/orthoagent-sft/v1`.
-    SFT v2 (T-046, `orthoagent sft-mix`): v1 under the combined prompt + 397 knee-MRI + 867
-    knee-X-ray runs = 5264, `.../v2` (CC BY-NC: OAIZIB-CM). The fine-tune trains on v2.
-  - T-031 MedGemma 2 E4B Q4: **think** results on the Hub (fracatlas + synthetic); the
-    **nothink** half was lost with a VM: rerun `llm_eval.sh ... --modes nothink` on an L4.
-    Partial think/synthetic: standard 20/20, paraphrase 20/20, injection 17/20, tool_error 18/20,
-    unknown_case 18/20 after regrade (13 of those were silent: empty final answer).
-    Results are pushed to the Hub after every step: `Zainul123/orthoagent-runs/llm_eval/<TAG>/`.
-  - T-034/T-035 (D-019): student = Gemma 4 E4B-it (MedGemma safetensors are gated). QLoRA with
-    tool-output masking: `scripts/sft/train_gemma4_qlora.py`; end to end (train, GGUF, eval of
-    SFT and base Gemma 4 with `--stages xray,knee,combined`): `scripts/colab/sft_e2e.sh`.
-    **Training done** (650/650, 2026-12-09; loss ~1e-5 from step 100: templated teacher, IDEAS
-    G-9). Unsloth's GGUF export failed; session 7 replaced it (D-022, `scripts/sft/export_gguf.py`:
-    PEFT merge + llama.cpp b13056 convert/quantize). `...-gguf` now holds
-    `gemma4-e4b-sft-Q4_K_M.gguf` (5.1 GB) + `export.json`. **SFT eval done** (nothink,
-    xray/knee/combined, 20 per scenario; Hub `llm_eval/gemma4-e4b-sft/`): grounded 0.97 under the
-    combined prompt it was trained on, 0.81 under the X-ray-only prompt (unknown_case 7/20 there).
-    The VM died during the base eval (16:10); relaunched as L4 `oa-llm`: base Gemma 4, then
-    MedGemma nothink, both xray/knee/combined (`scripts/colab/seq.sh` queues them).
-- **Module B, knee (T-040…T-046).**
-  - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
-    `knee-seg3d-unet-3e9415e0`: **test cartilage Dice 0.859, bone 0.98; thickness +0.1 mm biased**
-    (docs/experiments/T-041.md, IDEAS B-x3). Knee agent model row done (grounded 1.0, n=103).
-    T-042 bench done (docs/experiments/T-042.md).
-  - Knee agent (T-045): `segment_knee`, `cartilage_thickness`, and `kl_grade` (knee X-rays),
-    `KneeReport`, `KneeRuleBackend`, `orthoagent knee-agent` / `eval-knee-agent`. With manual
-    labels: grounded 1.0, thickness error 0.
-  - KL (T-044, D-018): Chen 2018 data, cache `data/kneekl-224` (Hub `.../kneekl-224`).
-    `auto_test` = the same test patients with automatic crops (not an independent test set).
-    `knee-kl-r18-79cd8080` done: test QWK 0.811 (docs/experiments/T-044.md).
-  - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
-    `eval-knee-agent --combined`); the rule teacher passes everything.
-- **GPU jobs:** L4 `oa-llm` (base Gemma 4 + MedGemma nothink evals) with a laptop `ctl.sh autostop` watcher (releases the VM on FINISHED/FAILED/STALLED; dies
-  if the laptop suspends: then `colab sessions`, stop or relaunch by hand).
-
-- **T-022 (started, session 6):** GRAZPEDWRI-DX layout + CC BY 4.0 verified; `data/grazpedwri.py`
-  (index, seeded patient split: 17247 train / 3080 val images), `model.init_from` (fine-tune from
-  another run). Metadata in `data/raw/grazpedwri/` (dataset.csv, folder_structure.zip). Next:
-  a `prep-grazpedwri` uint8 448 letterboxed cache built ON a Colab VM (4 zips, 16 GB; check
-  bit depth of the PNGs first) → Hub `orthoagent-data/grazpedwri-448`; configs: classifier
-  pretrain on GRAZ, then `fa_cls_r18` + `init_from` vs the T-021 baseline, per-region AUROC
-  (expect any gain on hand/wrist only).
+- **`main` is current** (PRs #4 and #5 merged 2026-12-10). Session 8 works on `feat/session8-replan`.
+- **Re-plan after a prior-art audit (docs/PRIOR_ART.md, D-023..D-025).** What changed:
+  - T-026 (real angulation) uses the published Lübeck fragment-axis labels on 231
+    GRAZPEDWRI-DX radiographs. Their best method is ours: line masks → PCA, 4.10° mean error.
+    No hand-labelling, no labelling tool.
+  - T-022 adds SKELEX (MSK foundation model, CC BY-NC-ND) as a research-only baseline row.
+  - New T-037: MCP server for our tools + gate.
+  - New T-038: SFT v3, prompt- and phrasing-diverse.
+  - New T-039: rejection-sampling fine-tuning. GRPO is parked until Gemma 4 multi-turn tool
+    rollouts work in TRL/Unsloth.
+  - New T-047: RSNA 2026 knee MRI findings (blocked on the owner, see below).
+  - New T-048: thickness bias correction.
+- **Module A, real data (T-020…T-025)** done: FracAtlas cache `data/fracatlas-448` (Hub
+  `Zainul123/orthoagent-data/fracatlas-448`).
+  - Test AUROC: resnet18 0.889, convnext 0.899, fused classifier + detector 0.933 (D-016).
+  - CenterNet AP50 0.275 vs YOLO11s 0.321.
+  - Agent "rule + our models" grounded 1.0.
+- **T-022 / T-026:** GRAZPEDWRI-DX images (4 zips, 16 GB, md5-checked) are downloaded on the
+  laptop into `data/raw/grazpedwri/`. figshare gives ~35 MB/s here, so no Colab VM is needed.
+  - The Lübeck labels are in a scratch clone of the pinned commit `30c7df2`. The adapter must
+    clone that commit itself.
+  - Next: a `prep-grazpedwri` cache (uint8 448 letterbox, boxes, pixel spacing, the derived
+    fragment axes) → Hub, then the T-022 configs and T-026.
+- **LLM (T-030…T-036).**
+  - SFT v2 student (Gemma 4 E4B, D-019) is grounded 0.97 under its training prompt (combined).
+  - Under the X-ray-only prompt it is no better than base (0.81 vs 0.84). On synthetic cases it
+    is worse at unknown_case: 7/20 vs 20/20; it cites the failed call in a "cannot assess"
+    finding.
+  - Hence D-025: T-038 (SFT v3).
+  - Regraded table: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4 gemma4-e4b-base gemma4-e4b-sft`.
+- **Module B (T-040…T-046)** done except the combined LLM run (in the job below).
+  - Knee U-Net test cartilage Dice 0.859, thickness bias +0.1 mm (→ T-048).
+  - KL test QWK 0.811.
+- **GPU job:** L4 `oa-llm` runs base Gemma 4 `--stages combined` and then MedGemma 2 nothink
+  `xray,knee,combined` (`scripts/colab/seq.sh`).
+  - A laptop `ctl.sh autostop oa-llm` watcher releases the VM. It dies if the laptop suspends:
+    then `colab sessions`, and stop or relaunch by hand.
 
 ## Unverified / known issues
-- The SFT GGUF has not been smoke-tested outside the eval itself: if every SFT row fails, check
-  `server-gemma4-e4b-sft-nothink.log` in the Hub llm_eval dir first (chat template, load).
-- The strict gate flags an impression that quotes the user's (wrong) number to refute it
-  ("differs from the previous report of 41.5 degrees"). Kept strict on purpose; see T-031.
-- Kaggle T4x2 DDP still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
+- The strict gate flags an impression that quotes the user's (wrong) number to refute it. Kept
+  strict on purpose (T-031).
+- Kaggle T4x2 DDP is still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
+- The licence of the Lübeck annotations is not stated: private research use only, never
+  redistributed (D-023).
 
 ## Next task
-0. External-review follow-ups are done (D-020); don't redo them. Open item from it: P-7 run lease.
-1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
-   gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
-   `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
-2. T-022: approve and launch the GRAZPEDWRI-DX cache build on a Colab VM (see State), then the
-   pretrain → FracAtlas fine-tune ablation.
-3. PR `feat/t03x-llm-agent` → `main`, then `fix/review-hardening` → `main`.
+1. T-022 cache: `prep-grazpedwri` (TDD) → build locally → push to the Hub → classifier pretrain
+   config + FracAtlas fine-tune with `model.init_from`.
+2. T-026: axis-label adapter (pinned clone), line-seg task, PCA axes, 5-fold protocol, GPU runs.
+3. When `oa-llm` finishes: `llm_table.py` → `docs/experiments/T-031.md` (base models) and
+   `T-034.md` (SFT v2 vs base, per prompt).
+4. T-038 SFT v3 data (`orthoagent sft-mix` with per-trajectory prompt choice + paraphrases),
+   then train on an L4 (~200 steps) and evaluate under all prompts.
+5. T-037 MCP server.
 
-## Open questions for the human
-- T-022: OK to download the 16 GB GRAZPEDWRI-DX images on a Colab VM and push a uint8 cache to
-  the private Hub dataset repo?
-- The SFT/base Gemma eval takes several L4 hours; stop it early (`ctl.sh stop oa-llm`) if the
-  compute units are needed elsewhere.
+## Open questions for the owner
+- **T-047:** accept the rules of the Kaggle competition "RSNA Knee Abnormality Detection"
+  (kaggle.com/competitions/rsna-knee-abnormality-detection/rules) with the account behind
+  `~/.kaggle/access_token`. Only then can we download the data. Read the data-use clause: we
+  assume non-commercial research use.
 - MedGemma 2 safetensors are gated (HAI-DEF terms). If you accept them on
   huggingface.co/google/medgemma-2-E4B-it, `train_gemma4_qlora.py --model google/medgemma-2-E4B-it`
   fine-tunes MedGemma itself (D-019).

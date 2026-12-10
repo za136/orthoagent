@@ -289,3 +289,86 @@ stopped on exactly that). Provenance
 `sft_e2e.sh REPO 0 ...` skips training and exports + evaluates the Hub adapter.
 
 **Revisit if** the LoRA is retrained on a non-Gemma base: convert_hf_to_gguf must support it.
+
+## D-023: real-image angulation uses the Lübeck GRAZPEDWRI-DX fragment-axis labels
+
+**Context.** A-1/T-026 needs fragment axes on real radiographs. Our plan was to hand-label about
+200 FracAtlas long bones with a labelling tool we would also have to build (P-6). The 2026 prior-art
+audit (docs/PRIOR_ART.md) found Keuth et al. 2026 (arXiv 2606.04700,
+github.com/multimodallearning/RobustBonePoseEstimation): oriented boxes for the proximal and distal
+fragments of the radius and ulna on 231 GRAZPEDWRI-DX radiographs, labelled by one radiologist and
+three paediatric surgeons, with a patient-grouped 5-fold split. Their best method is the one our
+`measure_angulation` already uses: line masks → morphological cleaning → PCA. Mean error 4.10°
+(median 3.05°); landmark regression 10.02°.
+
+**Decision.** T-026 uses these labels. It does not make its own.
+- The repo is pinned at commit `30c7df2`, which carries the 4 CVAT XMLs and the split CSV. We
+  parse them as they are and never copy them into our git repo. The licence of the annotations is
+  not stated, so they are used for private research only. Only the derived axis points, in our
+  cache's pixel coordinates, go into the private Hub dataset, with attribution in its README.
+- Protocol and metric are the paper's, so numbers compare:
+  - axis = the midpoints of an oriented box's top and bottom edges;
+  - angle per bone = arccos(|v_proximal · v_distal|) in degrees;
+  - error per image = the mean |Δangle| over the bones that have labels;
+  - folds 1-4 are reported (fold 0 was their HPO fold), each trained on the other four folds.
+- We report coverage next to the error. Their evaluation skips a bone whose prediction is empty,
+  and the agent must say NO_FRAGMENTS there instead.
+- The images come from our GRAZPEDWRI-DX cache (T-022). The 231 images are patients of that
+  dataset, so a T-022 pretrain that saw them as fracture-classification images has seen the
+  pixels, not the axes. That is noted wherever the two are combined.
+
+**Revisit if** the authors publish a licence that forbids this use, or we need long bones beyond
+the forearm (then label FracAtlas tibia/femur: P-6 comes back).
+
+## D-024: outcome of the prior-art audit (2026-12-10): what we adopt, what we keep building
+
+**Context.** The owner asked to check GitHub, Kaggle and the literature so that we don't reinvent
+wheels. Results and links are in docs/PRIOR_ART.md.
+
+**Decision.**
+- **Adopt data, labels and protocols.**
+  - The Lübeck axis labels (D-023).
+  - MCP as the way to offer our tools to other agents (T-037). Our loop stays the eval and SFT
+    harness.
+  - RSNA 2026 knee MRI (T-047), blocked until the owner accepts the Kaggle competition rules.
+- **Baselines only, never shipped.**
+  - SKELEX (MSK foundation model, CC BY-NC-ND 4.0) as a T-022 row. Because of ND, fine-tuned
+    SKELEX weights are never pushed anywhere, not even to our private Hub.
+  - The CC0 RSNA knee checkpoint, next to our own T-047 model.
+- **Keep building ourselves**, because building it is the lesson and ours already works:
+  - trainer, detector, U-Nets;
+  - thickness tool (CartiMorph is MATLAB and NC);
+  - agent loop and gate (MedRAX-style LangChain stacks add nothing for an offline 4B model).
+- **Licence tiers** (extends D-021):
+  - Research-only: SKELEX, the Lübeck labels (licence unstated) and anything trained on them.
+  - Non-commercial: RSNA knee data and models trained on it.
+
+**Revisit** when a new module starts: re-run the audit (PRIOR_ART.md says how) before writing code.
+
+## D-025: LLM training path after SFT v2: prompt diversity first, then verifier-filtered sampling
+
+**Context.** SFT v2 (D-019) trained 650 steps on one system prompt, the combined one. Under that
+prompt it is grounded 0.97 on FracAtlas scenarios. Under the X-ray-only prompt it does no better
+than base Gemma 4 (grounded 0.81 vs 0.84). On synthetic cases it is worse at unknown_case:
+7/20 vs base 20/20. Its failure there is a "cannot assess" finding that cites the failed call
+(FAILED_EVIDENCE), where the teacher writes no findings. The loss hit ~1e-5 by step 100
+(G-9: templated teacher). So the student learned one prompt's surface form, not the behaviour.
+The 2026 literature trains small tool agents with SFT and then RL against verifiers (PRIOR_ART.md).
+Multi-turn GRPO for Gemma 4 tool calls is still broken in TRL/Unsloth (TRL #7503, #8521).
+
+**Decision.**
+1. **T-038, SFT v3.** Every teacher trajectory is posed under one of the module prompts or the
+   combined prompt, drawn at random. User turns and report wording vary. Unknown-case and
+   injection behaviour are weighted up. Training is short: about 200 steps, since v2 had
+   converged by step 100.
+2. **T-039, rejection-sampling fine-tuning.** Sample several trajectories per training request
+   from the v3 student at temperature > 0. Keep only those the gate and the scenario check pass,
+   and fine-tune on them. This is a verifier-filtered, on-policy step that works with today's
+   tooling (STaR/ReST style).
+3. **GRPO with the gate as the reward** is parked (IDEAS G-10) until Gemma 4 multi-turn tool
+   GRPO works upstream.
+4. **T-034 acceptance becomes per prompt.** The student must match or beat base on every
+   scenario under every prompt it may be served with, not only under its training prompt.
+
+**Revisit if** SFT v3 already matches the teacher everywhere: then skip T-039 and spend the GPU on
+perception.

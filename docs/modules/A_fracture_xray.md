@@ -20,7 +20,8 @@ agent: detect → (if fracture) measure → report{findings[evidence], impressio
 |---|---|---|---|
 | **Synthetic** (`data/synthetic.py`) | bar-shaped "bone" on noisy tissue, 0 or 1 fracture | exact: label, crack box, fragment masks/axes, angulation | plumbing, geometry, agent and eval development; pretraining for fragment segmentation |
 | **FracAtlas** | 4,083 radiographs (hand, leg, hip, shoulder); 717 with fractures, 922 fracture instances | image label, per-fracture box + polygon mask (COCO/YOLO/VOC formats) | main real-data benchmark (T-020/21/23/24) |
-| **GRAZPEDWRI-DX** | 20,327 paediatric wrist radiographs (AP + lateral), 6,091 patients | boxes for fracture and other findings | detector pretraining (T-022) |
+| **GRAZPEDWRI-DX** | 20,327 paediatric wrist radiographs (AP + lateral), 6,091 patients, `pixel_spacing` in mm per image | boxes for fracture and other findings | pretraining (T-022) |
+| **Lübeck fragment axes** (D-023) | 231 GRAZPEDWRI-DX radiographs | oriented boxes on proximal/distal radius + ulna fragments (1 radiologist, 3 paediatric surgeons), patient-grouped 5-fold split | real-image angulation (T-026) |
 
 Sources: FracAtlas (Scientific Data 2023, figshare 10.6084/m9.figshare.22363012).
 GRAZPEDWRI-DX (Scientific Data 2022, figshare 14825193; dataset CC BY 4.0 per the paper; layout
@@ -70,13 +71,13 @@ what to work on next. On real data, add per-region detection AUROC and angulatio
 labelled subset (A-1).
 
 ## Open problems
-- **A-1: Real-image angulation labels.** FracAtlas masks outline the fracture, not each
-  fragment, so there is no public ground truth for fragment axes. Options, possibly combined:
-  (a) train fragment segmentation on richer synthetic data (textured bones, realistic
-  shapes, X-ray-like noise) and test the transfer; (b) hand-label bone-axis lines on about 200
-  FracAtlas long-bone fractures with a tiny labelling tool, two points per fragment; (c) a
-  landmark model (heatmaps, re-using the detector code) predicting 4 axis points directly.
-  Probably (b) gives the eval set and (c) the model.
+- **A-1: Real-image angulation labels (answered by D-023 for the forearm).** FracAtlas masks
+  outline the fracture, not each fragment. Keuth et al. 2026 published fragment-axis labels for
+  231 GRAZPEDWRI-DX radiographs: oriented boxes on the proximal and distal radius and ulna, from
+  which axis = midpoints of each box's top and bottom edges. T-026 trains our line-segmentation
+  U-Net on them and extracts axes with PCA, the paper's best method (4.10°). A landmark model
+  (option c) scored worse there (10.02°), so it is not our first choice. Long bones outside the
+  forearm still have no labels: hand-labelling (P-6) comes back only if we need them.
 - **A-2: Multi-view reasoning.** Real studies have 2+ views. A fracture visible in one view
   only is still a fracture. Later the agent should aggregate across views of one study.
 - **A-3: Calibration.** mm needs a marker or a known implant size. Until then, report pixels

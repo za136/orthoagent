@@ -13,8 +13,8 @@ Add anything you discover while working, with one line on why it matters.
   checkpoints don't pause training.
 - **P-5 Viewer:** export cases + masks + axes to the MedOS `viz_bundle` format and view them in
   `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces.
-- **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays (needed for
-  A-1) and store JSON labels.
+- **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays and store JSON
+  labels. Not needed for the forearm since D-023 (published labels); only if we need long bones.
 - **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
   starts while Colab trains) from writing the same run id on the HF Hub. A lease file in the
   run dir (host + heartbeat time, refuse to start if fresh) would make that an explicit error.
@@ -29,7 +29,7 @@ Add anything you discover while working, with one line on why it matters.
   into a uint8 memmap (cached on the HF Hub / Kaggle Dataset), and store real datasets as
   pre-resized uint8 arrays; do augmentation on the GPU. Measure with `orthoagent bench`.
 
-- **P-11 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
+- **P-12 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
   (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during
   warmup). Also log `max_memory_reserved` (what actually limits a run).
 
@@ -56,6 +56,12 @@ Add anything you discover while working, with one line on why it matters.
   with a focal-Tversky loss.
 - **A-x9 Calibration:** convnext's val-Youden threshold is 0.0001 (overconfident). Fit a
   temperature on val per model before fusing (D-016) or reporting probabilities; report ECE.
+- **A-x12 Conformal prediction sets (from FRAC-MAS, PRIOR_ART.md):** calibrate on val so that a
+  tool returns a set of labels with guaranteed coverage; the agent says "uncertain" when the set
+  is {fracture, no fracture}. A principled version of A-x1.
+- **A-x13 Millimetres on wrists:** GRAZPEDWRI-DX gives `pixel_spacing` per image, so the planned
+  `measure_displacement` can report mm there (scale by the cache's letterbox factor), and keep
+  UNCALIBRATED on FracAtlas.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
@@ -83,6 +89,9 @@ Add anything you discover while working, with one line on why it matters.
   teacher's trajectories are templates, so most of the epoch taught nothing new. Robustness
   (paraphrase, injection, tool error) is where it shows. Try paraphrased user turns and varied
   report wording in the teacher, and stop at ~150 steps (cheaper, maybe less over-templated).
+- **G-10 GRPO with the gate as the reward (D-025, parked):** reward = scenario pass (grounded,
+  right call, scenario condition), maybe minus turns. Blocked upstream: Gemma 4 multi-turn tool
+  rollouts in TRL/Unsloth (TRL #7503, #8521). Re-check those before T-039 ends.
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
@@ -96,6 +105,9 @@ Add anything you discover while working, with one line on why it matters.
   on val and apply it in the tool (and report it), boundary-weighted loss, or a threshold on the
   softmax above 0.5 for cartilage. Until then thickness is fine cross-sectionally, NOT for change
   over time. Check whether the offset is constant across thickness (Bland-Altman on val).
+- **B-x5 Report labeller (RSNA knee, T-047):** most RSNA training studies have only a free-text
+  report (9 languages). Our local LLM can turn reports into the 12 graded labels, checked
+  against the expert-labelled subset. It is a text task that needs no GPU-heavy imaging.
 - **B-x4 nnU-Net baseline** on the D-014 split (T-041 plain U-Net: test cartilage Dice 0.859).
 
 ## New modules

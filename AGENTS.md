@@ -27,6 +27,7 @@ agent inference.
    - `docs/RUNBOOK_CLOUD.md` — Kaggle/Colab/HF Hub workflow
    - `docs/LEARNING.md` — concept map (what each task teaches); `docs/GLOSSARY.md` — terms
    - `docs/IDEAS.md` — improvement backlog and future modules
+   - `docs/PRIOR_ART.md` — what already exists outside this repo (reuse data/labels/protocols; D-024)
 3. Run `scripts/verify.sh -q` before changing code, so you know the baseline is green.
 
 ## Commands

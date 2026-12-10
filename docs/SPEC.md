@@ -1,7 +1,8 @@
 # SPEC: phases, tasks, acceptance criteria
 
-Status: ✅ done · 🔄 in progress · ⬜ todo · 🅿️ parked. Task ids are stable, so reference them in
-commits (`feat(T-022): ...`). No calendar dates: we order by dependency and value.
+Status: ✅ done · 🔄 in progress · 🟡 partly done · ⬜ todo · ⛔ blocked on the owner · 🅿️ parked. Task ids are stable, so reference them in
+commits (`feat(T-022): ...`). No calendar dates: we order by dependency and value. Before starting a task, check
+`docs/PRIOR_ART.md`: if someone already published the data, labels or protocol, reuse them (D-024).
 
 ## Phase 0: Walking skeleton (CPU, synthetic data) ✅
 
@@ -35,11 +36,11 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 |---|---|---|---|
 | T-020 | FracAtlas: download → Kaggle Dataset + HF dataset mirror; adapter `data/fracatlas.py` (verify the real folder layout first); fixed train/val/test split file | adapter test on a fake layout; split committed in `configs/splits/` | ✅ HF mirror (Kaggle Dataset skipped: Colab is the GPU) |
 | T-021 | Fracture classifier on FracAtlas (resnet18 → convnext_tiny), ImageNet-pretrained | val AUROC reported; error analysis by body region in `docs/experiments/` | ✅ test AUROC r18 0.889 / convnext 0.899 |
-| T-022 | GRAZPEDWRI-DX adapter; pretrain on wrist (20k) → fine-tune on FracAtlas | measured gain (or not) vs T-021 | 🟡 layout verified, index + patient split done (`data/grazpedwri.py`); `model.init_from` done; next: 16 GB image download, uint8 cache, pretrain + fine-tune configs |
+| T-022 | GRAZPEDWRI-DX adapter + uint8 cache (also feeds T-026); pretrain on wrist (20k) → fine-tune on FracAtlas | FracAtlas test AUROC for ImageNet init vs GRAZ-pretrained init, plus SKELEX as a research-only baseline row (D-024); per-region AUROC | 🔄 index + patient split + `model.init_from` done; images downloaded on the laptop (figshare is ~35 MB/s, no Colab VM needed); cache + configs next |
 | T-023 | Own detector: CenterNet-style heatmap head on a pretrained backbone (written by us), mAP@0.5 eval | mAP reported; compared against an off-the-shelf YOLO baseline trained on the same split | ✅ CenterNet test AP50 0.275 (fractured-only 0.321) vs YOLO11s 0.321 (0.332), T-023.md |
 | T-024 | Fracture-region segmentation (U-Net head) on FracAtlas masks | Dice reported | ✅ test Dice 0.31 (bimodal: 23/63 > 0.5, 32/63 = 0) |
 | T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | ✅ grounded 1.0; sens 0.79 / spec 0.89 (fused) |
-| T-026 | Real-image angulation (open problem A-1, see module doc): synthetic→real fragment segmentation and/or hand-labelled axis set | angulation MAE on a labelled real subset | ⬜ |
+| T-026 | Real-image angulation (A-1) on the Lübeck fragment-axis labels for 231 GRAZPEDWRI-DX radiographs (D-023): our line-segmentation U-Net → mask cleaning → PCA axes | mean \|Δangle\| per image on their folds 1-4 vs their 4.10° (median 3.05°), with coverage; `measure_angulation` backed by the model on GRAZ wrist cases | ⬜ |
 
 ### 1c. The LLM agent
 | ID | Task | Acceptance | Status |
@@ -48,9 +49,12 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | 🔄 running on Colab L4 |
 | T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ✅ 7 scenarios |
 | T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ✅ 4000 (private `Zainul123/orthoagent-sft/v1`) |
-| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | 🟡 scripts/sft/train_gemma4_qlora.py, scripts/colab/sft_e2e.sh; student Gemma 4 E4B (D-019) |
+| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned ≥ base on every T-032 scenario under every prompt it may be served with (D-025) | 🟡 SFT v2 (D-019): grounded 0.97 under its training prompt (combined), but no better than base under the X-ray-only prompt (0.81 vs 0.84; unknown_case 7/20 vs 20/20 on synthetic) → T-038 |
 | T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | 🔄 q4_k_m GGUF exported (scripts/sft/export_gguf.py, D-022); unquantized comparison not run |
 | T-036 | External review hardening (2026-12-09, D-020): gate NO_EVIDENCE + UNIT_MISMATCH, eval over all findings, draft-proof parsing, HTTP retry; one-commit Hub push; stalled-job autostop; FracAtlas near-duplicate audit | regression test per fix; SFT data and stored LLM results unchanged under the stricter gate | ✅ FracAtlas dups don't inflate AUROC (T-036.md) |
+| T-037 | MCP server: `orthoagent mcp` serves every registry tool and the grounding gate (`check_report`) over MCP stdio (D-024) | an in-process MCP client test lists the tools, calls one, and gets the gate's verdict on a report; Claude Desktop/Code config in the runbook | ⬜ |
+| T-038 | SFT v3: teacher trajectories under every module prompt and the combined one, varied user turns and report wording, ~200 steps (D-025) | ≥ base on every scenario × prompt cell, and ≥ SFT v2 under the combined prompt | ⬜ |
+| T-039 | Rejection-sampling fine-tuning: sample k trajectories per request from the v3 student, keep the ones the gate and the scenario check pass, fine-tune (D-025) | gain over v3 on T-032 scenarios (skip if v3 already matches the teacher) | ⬜ |
 
 ## Phase 2: Module B, knee bone + cartilage
 
@@ -63,7 +67,10 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ✅ test QWK 0.811, acc 0.661, AUROC KL≥2 0.920 (docs/experiments/T-044.md); `kl_grade` tool |
 | T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | ✅ rule + our U-Net on test (n=103): grounded 1.0, thickness MAE 0.14-0.17 mm (docs/experiments/T-041.md); LLM rows in T-034 |
 | T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | 🔄 combined registry/prompt/router teacher done, rule passes all; LLM run pending |
+| T-047 | Knee MRI findings (RSNA 2026 Knee Abnormality Detection, PRIOR_ART.md): our 2.5D slice-window MIL model (+ the CC0 CoAtNet checkpoint as baseline), `knee_findings` tool (12 probabilities), report fields + grounding | mean AUROC on a held-out patient split vs the CC0 checkpoint; knee agent eval row | ⛔ the owner must accept the Kaggle competition rules (data licence: Kaggle rules, non-commercial) |
+| T-048 | Thickness bias correction (IDEAS B-x3): per-plate offset fitted on val, applied and reported by the tool | Bland-Altman on val; test \|mean bias\| < 0.03 mm per plate | ⬜ |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),
-spine, bone-density screening from CT HU.
+spine (start from the RSNA 2024 lumbar / 2022 cervical Kaggle datasets, PRIOR_ART.md),
+bone-density screening from CT HU.
