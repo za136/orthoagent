@@ -19,6 +19,7 @@ eval-knee-agent  knee agent reports vs manual-label thickness
 eval-knee    score a knee 3D run: per-structure Dice + cartilage thickness error vs manual labels
 prep-kneekl  build the knee KL X-ray cache from the Chen 2018 zip (T-044)
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
+mcp          T-037: the tools + the grounding gate (check_report) for any MCP client (stdio)
 eval-axis    T-026 fragment-axis angle error of an axis run on its D-023 fold (+ coverage)
 """
 
@@ -333,6 +334,17 @@ def cmd_synth(args: argparse.Namespace) -> int:
 def cmd_tools(args: argparse.Namespace) -> int:
     _, reg = _registry(args)
     print(json.dumps(reg.schemas(), indent=2))
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:  # pragma: no cover - talks stdio to a client
+    """T-037: serve the tools + the grounding gate (check_report) over MCP stdio."""
+    import anyio
+
+    from orthoagent.agent.mcp_server import serve_stdio
+
+    reg = _combined_registry(args) if args.combined else _registry(args)[1]
+    anyio.run(serve_stdio, reg)
     return 0
 
 
@@ -922,6 +934,11 @@ def main(argv: list[str] | None = None) -> int:
     tl = sub.add_parser("tools", help="print tool schemas")
     agent_args(tl)
     tl.set_defaults(fn=cmd_tools)
+
+    mc = sub.add_parser("mcp", help="T-037: serve the tools + check_report over MCP stdio")
+    agent_args(mc)
+    mc.add_argument("--combined", action="store_true", help="knee tools too (both modules)")
+    mc.set_defaults(fn=cmd_mcp)
 
     a = sub.add_parser("agent", help="run the agent on one case")
     a.add_argument("--case", default="synth-test-0001")
