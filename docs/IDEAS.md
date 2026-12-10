@@ -68,11 +68,20 @@ Add anything you discover while working, with one line on why it matters.
   writes one finding per measured bone, and the gate's REGION_MISMATCH stops a finding that names
   a bone from citing another bone's angle. Still open: bone attribution inside the impression
   text (the gate checks its numbers and units, not which bone a sentence names).
-- **A-x15 ulna coverage on lateral views (D-026).** Fold 0 misses 6/11 ulnae, and the reported
-  folds 1-4 miss 20/30 (every radius is found; T-026 is otherwise ahead of the paper). On the fold-0 misses the model gives probability
-  0.00 for both ulna channels, and 5 of the 6 are lateral views.
-  Options: pos-weight or Dice weight for ulna channels, the view as an input channel, or a
-  separate ulna model. Measure on fold 0 only.
+- **A-x15 ulna coverage (D-026).** Every radius gets an angle, but folds 1-4 miss 20 of 30
+  labelled ulnae (fold 0: 6 of 11).
+  - Not mainly lateral views. Fold 0 hinted that (5 of its 6 misses; both ulna channels peak at
+    0.00 there). But on folds 1-4, 16 of the 20 misses are frontal views: 9 of 25 frontal ulnae
+    are found, 1 of 5 lateral.
+  - Likely cause: the labels. Only 42 of the 169 labelled wrists have ulna axes, against 169
+    radius axes. Yet GRAZPEDWRI-DX's AO code names an ulna fracture on 141 of them, and 101 of
+    those have no ulna axes. So training mostly tells the ulna channels "no line", often on a
+    fractured ulna.
+  - Ideas, cheapest first: (1) on those 101 images, mask the ulna channels' loss (unknown, not
+    negative); (2) oversample or pos-weight ulna-labelled images; (3) the view as an input
+    channel; (4) a separate ulna model.
+  - Tune on fold 0 only (D-023); a rerun of folds 1-4 is then a second look and is reported as
+    one.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 

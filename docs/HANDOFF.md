@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-10 ~15:10 CET (session 8)._ Keep this short: current state, next task,
+_Last updated: 2026-12-10 ~15:45 CET (session 8)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
@@ -40,24 +40,28 @@ They die if the laptop suspends or the Claude session ends, and Colab then recla
 20 minutes later. Check with `colab sessions` and `scripts/colab/ctl.sh peek <session>`.
 **Always `ctl.sh stop` an idle session.**
 
-| session | GPU | job | then |
+| session | GPU | job | started |
 |---|---|---|---|
-| `oa-llm2` | L4 | `seq.sh`: SFT v3 eval (tag `gemma4-e4b-sft-v3`, nothink, X-ray / knee / combined), then MedGemma 2 nothink (fracatlas, knee, combined) | — |
-| `oa-t4c` | T4 | T-026 fold 4 (resumes at step 1000) | `oa-skelex2` starts after it |
-| `oa-skelex2` | T4 | `scripts/baselines/skelex_fracatlas.sh` (T-022 SKELEX row, metrics only) | — |
+| `oa-llm2` | L4 | `seq.sh`: SFT v3 eval (tag `gemma4-e4b-sft-v3`, nothink, X-ray / knee / combined), then MedGemma 2 nothink (fracatlas, knee, combined) | 15:41 |
+| `oa-skelex2` | T4 | `scripts/baselines/skelex_fracatlas.sh` (T-022 SKELEX row, metrics only) | 15:16 |
+
+T-026 fold 4 finished (folds 1-4 are reported in T-026.md).
 
 **All four VMs were lost on 2026-12-10, around 12:50 and 14:00.** The cause is in
 `~/.config/colab-cli/colab.log`. A session's proxy token lasts about 1 hour. With `--public-api`,
 the CLI refreshes it through `GET /v1beta/runtimes`, which returns 403 on this account. Every exec
 then failed, and Colab reclaimed the unattended VMs. Fixed in `ctl.sh`: it refreshes through
-the legacy listing before each exec (adb0fad). `launch.sh` now survives a dropped job-start exec
-(b392ef7). `llm_eval.sh` skips cells already on the Hub.
+the legacy listing before each exec (adb0fad). `llm_eval.sh` skips cells already on the Hub.
+
+**An exec's reply can be lost, and a lost reply says nothing about the job.** The 15:00 L4
+relaunch never started, but `peek` read the missing log as an empty one and said RUNNING, so the
+L4 sat idle for 30 minutes. Since a2d5a04, a VM without a log is `STATUS IDLE`, autostop stops
+it, and `launch.sh` retries short setup and launch execs. To see what really runs on a VM, exec
+a small diagnostic script (log size and age, `ps`, `nvidia-smi`).
 
 If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.sh autostop <session> 5`:
 - `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --gpu L4 --session oa-llm2 --cmd shell --train-args "scripts/colab/seq.sh 'scripts/colab/llm_eval.sh Zainul123/orthoagent-gemma4-e4b-sft-v3-gguf gemma4-e4b-sft-Q4_K_M.gguf gemma4-e4b-sft-v3 --stages xray,knee,combined --modes nothink --per-scenario 20' 'scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf medgemma2-e4b-q4 --stages xray,knee,combined --modes nothink --per-scenario 20'"`
   (the config only names the commit; finished cells are skipped)
-- `scripts/colab/launch.sh configs/fracture/graz_axis_unet_r18_f4.yaml --gpu T4 --session oa-t4c`
-  (resumes from the Hub checkpoint)
 - `scripts/colab/launch.sh configs/fracture/fa_cls_skelex.yaml --gpu T4 --session oa-skelex2 --cmd shell --train-args "scripts/baselines/skelex_fracatlas.sh"`
   (no Hub checkpoints: a lost VM restarts from scratch)
 
@@ -92,7 +96,8 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 - SKELEX runs at 224 px against our 448 px (not like-for-like). ViT-L at 16 × 2 accumulation on
   a T4 is untested for memory.
-- T-026 ulna misses on lateral views (5 of 6 on fold 0): IDEAS A-x15. Any fix is tuned on fold 0
+- T-026 misses 20 of 30 ulnae on folds 1-4, mostly frontal views. Likely cause: sparse ulna
+  labels, with 101 fractured ulnae left unlabelled (IDEAS A-x15). Any fix is tuned on fold 0
   only. A rerun of folds 1-4 is then a second look and must be reported as one.
 
 ## Next task (after the jobs above)
