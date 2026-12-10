@@ -21,6 +21,7 @@ prep-kneekl  build the knee KL X-ray cache from the Chen 2018 zip (T-044)
 eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 mcp          T-037: the tools + the grounding gate (check_report) for any MCP client (stdio)
 eval-axis    T-026 fragment-axis angle error of an axis run on its D-023 fold (+ coverage)
+compare-auroc DeLong paired AUROC test of two eval-model JSONLs (same split), by group
 """
 
 from __future__ import annotations
@@ -426,6 +427,40 @@ def cmd_calibrate_thickness(args: argparse.Namespace) -> int:
     print(json.dumps(report, indent=2))
     if args.summary:
         Path(args.summary).write_text(json.dumps(report, indent=2) + "\n")
+    return 0
+
+
+def cmd_compare_auroc(args: argparse.Namespace) -> int:
+    """DeLong paired AUROC test of two eval-model JSONLs on the same split, overall and by group."""
+    from orthoagent.evals.compare import compare_rows
+
+    def rows(path: str) -> list[dict]:
+        return [json.loads(x) for x in Path(path).read_text().splitlines() if x.strip()]
+
+    res = {"names": list(args.names), **compare_rows(rows(args.a), rows(args.b), by=args.by)}
+    na, nb = args.names
+    print(
+        f"{'':24s} {'n':>4s} {'pos':>4s} {na:>8s} {nb:>8s} {'a - b':>7s} {'95% CI':>17s} {'p':>7s}"
+    )
+
+    def line(label: str, r: dict) -> None:
+        if "note" in r:
+            print(f"{label:24s} {r['n']:4d} {r['n_positive']:4d}  ({r['note']})")
+            return
+        ci = f"[{r['ci95'][0]:+.3f}, {r['ci95'][1]:+.3f}]"
+        print(
+            f"{label:24s} {r['n']:4d} {r['n_positive']:4d} {r['auroc_a']:8.3f} {r['auroc_b']:8.3f}"
+            f" {r['delta']:+7.3f} {ci:>17s} {r['p']:7.3f}" + (" *" if "caution" in r else "")
+        )
+
+    line("overall", res["overall"])
+    for g in args.by:
+        for v, r in res[f"by_{g}"].items():
+            line(f"{g}={v}", r)
+    print("* fewer than 10 positives or negatives: p and CI only indicative")
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(res, indent=2) + "\n")
     return 0
 
 
@@ -858,6 +893,17 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--out", default=None, help="write the calibration (configs/calibration/)")
     ct.add_argument("--summary", default=None)
     ct.set_defaults(fn=cmd_calibrate_thickness)
+
+    ca = sub.add_parser("compare-auroc", help="DeLong paired AUROC test of two eval-model runs")
+    ca.add_argument("--a", required=True, help="eval-model --out JSONL of model A")
+    ca.add_argument("--b", required=True, help="same split, model B")
+    ca.add_argument("--names", nargs=2, default=["a", "b"], metavar=("A", "B"))
+    ca.add_argument(
+        "--by", nargs="*", default=["region", "view", "hardware"],
+        choices=["region", "view", "hardware"],
+    )  # fmt: skip
+    ca.add_argument("--out", default=None, help="results JSON")
+    ca.set_defaults(fn=cmd_compare_auroc)
 
     ea = sub.add_parser("eval-axis", help="T-026: fragment-axis angle error (D-023 labels)")
     ea.add_argument("--run", required=True, help="axis run dir or .pt, or 'oracle' (labels)")
