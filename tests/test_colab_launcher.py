@@ -187,7 +187,7 @@ def test_rft_round_samples_train_cases_with_train_prompts_only():
     import re
 
     text = (Path(__file__).parents[1] / "scripts/colab/rft.sh").read_text()
-    sampling = text[text.index("python -m orthoagent.cli eval-scenarios \"${LLM[@]}\"") :]
+    sampling = text[text.index('python -m orthoagent.cli eval-scenarios "${LLM[@]}"') :]
     sampling = sampling[: sampling.index("pids+=")]
     for flag in ("--split train", "--prompts train", "--with-tools", "--repeats", "--temperature"):
         assert flag in sampling or flag in text.split("LLM=(")[1].split(")")[0], flag
