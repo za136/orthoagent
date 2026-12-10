@@ -24,6 +24,8 @@ TORCH_FREE = {
     "data/fracatlas.py",
     "data/oaizib.py",
     "data/kneekl.py",
+    "data/grazpedwri.py",
+    "data/fracture_axes.py",
     "tools/cartilage.py",
     "tools/geometry.py",
     "tools/registry.py",

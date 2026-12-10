@@ -26,6 +26,7 @@ from orthoagent.data.augment import (
     warp,
 )
 from orthoagent.data.fracatlas import REGIONS, FracAtlasCache, ensure_cache
+from orthoagent.data.fracture_axes import BONES, FragmentAxis, bone_angles, line_masks
 from orthoagent.data.kneekl import KneeKLCache
 from orthoagent.data.kneekl import ensure_cache as ensure_kneekl
 from orthoagent.data.synthetic import render_sample
@@ -154,6 +155,89 @@ class KneeKLDataset(Dataset):
         return {"image": img, "label": torch.tensor(self.cache.items[n]["kl"], dtype=torch.long)}
 
 
+class AxisDataset(Dataset):
+    """T-026 (D-023): GRAZPEDWRI-DX images with fragment axes; the target is one line mask per
+    fracture_axes.CHANNELS entry, drawn AFTER the augmentation warp (from the warped axis end
+    points, so lines stay radius px wide). mode "val" = the images of `fold`, "train" = the rest.
+    "angles" = label angulation per bone (BONES order; NaN = no label), from the cached axes:
+    an acute angle between lines is unchanged by rotation, scaling and flips."""
+
+    def __init__(
+        self,
+        cache: FracAtlasCache,
+        fold: int,
+        mode: str,
+        *,
+        image_size: int,
+        seed: int,
+        augment: bool,
+        radius: float | None = None,
+    ) -> None:
+        if mode not in ("train", "val"):
+            raise ValueError(f"mode must be train|val, got {mode!r}")
+        self.cache, self.size, self.seed, self.augment = cache, image_size, seed, augment
+        # 2.5 px half-width at 448 (lines ~5 px wide, like the paper's dilated 1-px lines)
+        self.radius = radius if radius is not None else 2.5 * image_size / 448
+        self.rows = [
+            n
+            for n, it in enumerate(cache.items)
+            if it.get("axes") and it.get("axis_fold") is not None
+            and (it["axis_fold"] == fold) == (mode == "val")
+        ]  # fmt: skip
+        self.epoch = 0
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, i: int) -> dict:
+        n = self.rows[i]
+        item = self.cache.items[n]
+        s = self.cache.size
+        img = torch.from_numpy(self.cache.image(n).astype(np.float32) / 255.0)[None]
+        p = (
+            sample_params(np.random.default_rng([self.seed, self.epoch, i]))
+            if self.augment
+            else None
+        )
+        m = forward_matrix(p or AugParams(), s, self.size)
+        if p is not None or s != self.size:
+            if p is not None:
+                img = intensity(img, p, (img > 0).float())
+            img = warp(img, m, self.size)
+        frags = [
+            FragmentAxis(a["bone"], a["location"], tuple(a["p0"]), tuple(a["p1"]))
+            for a in item["axes"]
+        ]
+
+        def move(pt: tuple[float, float]) -> tuple[float, float]:
+            x, y = m[:2, :2] @ np.asarray(pt, np.float64) + m[:2, 2]
+            return (float(x), float(y))
+
+        moved = [FragmentAxis(f.bone, f.location, move(f.p0), move(f.p1)) for f in frags]
+        angles = bone_angles(frags)
+        return {
+            "image": img,
+            "mask": torch.from_numpy(line_masks(moved, self.size, self.radius).astype(np.float32)),
+            "angles": torch.tensor([angles.get(b, float("nan")) for b in BONES]),
+        }
+
+
+def build_axis_datasets(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
+    if data.fold is None:
+        raise ValueError("task axis needs data.fold (the held-out D-023 fold, 0-4)")
+    if not data.root:
+        raise ValueError("data.root is required (the GRAZPEDWRI-DX cache with axes)")
+    cache = FracAtlasCache(ensure_cache(data.root, data.hub_dataset))
+    common = dict(image_size=data.image_size, seed=seed)
+    return (
+        AxisDataset(cache, data.fold, "train", augment=data.augment, **common),
+        AxisDataset(cache, data.fold, "val", augment=False, **common),
+    )
+
+
 def _kneekl(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
     if not data.root:
         raise ValueError("data.root is required for kneekl (where the prepared cache lives)")
@@ -166,8 +250,9 @@ def _kneekl(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
 
 
 def _fracatlas(data: DataConfig, seed: int, **kw) -> tuple[Dataset, Dataset]:
+    """FracAtlas or GRAZPEDWRI-DX: both are letterbox caches with the same contract."""
     if not data.root:
-        raise ValueError("data.root is required for fracatlas (where the prepared cache lives)")
+        raise ValueError(f"data.root is required for {data.name} (where the prepared cache lives)")
     cache = FracAtlasCache(ensure_cache(data.root, data.hub_dataset))
     common = dict(image_size=data.image_size, seed=seed, **kw)
     return (
@@ -183,7 +268,7 @@ def build_classification_datasets(data: DataConfig, seed: int) -> tuple[Dataset,
             SyntheticFractureDataset(data.train_size, split="train", **common),
             SyntheticFractureDataset(data.val_size, split="val", **common),
         )
-    if data.name == "fracatlas":
+    if data.name in ("fracatlas", "grazpedwri"):
         return _fracatlas(data, seed)
     if data.name == "kneekl":
         return _kneekl(data, seed)
@@ -197,7 +282,7 @@ def build_segmentation_datasets(data: DataConfig, seed: int) -> tuple[Dataset, D
 
 
 def build_detection_datasets(data: DataConfig, seed: int) -> tuple[Dataset, Dataset]:
-    if data.name == "fracatlas":
+    if data.name in ("fracatlas", "grazpedwri"):
         return _fracatlas(data, seed, with_boxes=True)
     raise ValueError(f"detection needs a dataset with boxes, not {data.name!r}")
 

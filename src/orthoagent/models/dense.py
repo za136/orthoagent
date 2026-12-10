@@ -94,12 +94,16 @@ class CenterNet(nn.Module):
 
 
 class SegNet(nn.Module):
-    """-> mask logits [B,1,H,W] (decoder at stride 4, bilinear x4 upsample)."""
+    """-> mask logits [B,classes,H,W] (decoder at stride 4, bilinear x4 upsample). One sigmoid
+    per channel (channels may overlap): 1 for fracture regions (T-024), 4 fragment-axis lines
+    for T-026."""
 
-    def __init__(self, backbone: str = "resnet18", pretrained: bool = False) -> None:
+    def __init__(
+        self, backbone: str = "resnet18", pretrained: bool = False, classes: int = 1
+    ) -> None:
         super().__init__()
         self.body = ResNetUNet(backbone, pretrained)
-        self.head = _head(self.body.out_channels, 1, bias=-math.log((1 - 0.01) / 0.01))
+        self.head = _head(self.body.out_channels, classes, bias=-math.log((1 - 0.01) / 0.01))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         y = self.head(self.body(x))

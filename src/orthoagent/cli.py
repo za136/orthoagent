@@ -9,6 +9,7 @@ agent        run the agent on one case and print the report + grounding result
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
+prep-grazpedwri  GRAZPEDWRI-DX uint8 cache (+ D-023 fragment axes); writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
 ask          T-046: one agent for X-ray and knee cases (the case id picks the tools)
 regrade      re-score stored eval-scenarios rows (with trajectories) under the current gate
@@ -179,6 +180,39 @@ def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
         split_file.write_text(json.dumps(doc, indent=1) + "\n")
         print(f"wrote new split file {split_file}: commit it")
     print(json.dumps(prepare(args.src, args.out, size=args.size, split=split), indent=2))
+    return 0
+
+
+def cmd_prep_grazpedwri(args: argparse.Namespace) -> int:
+    from orthoagent.data import fracture_axes as fa
+    from orthoagent.data.grazpedwri import patient_split, prepare, read_index
+
+    items = read_index(Path(args.src) / "dataset.csv")
+    split_file = Path(args.split_file)
+    if split_file.exists():  # committed split: never regenerated
+        val = set(json.loads(split_file.read_text())["val_patients"])
+        split = {it["id"]: "val" if it["patient"] in val else "train" for it in items}
+    else:
+        split = patient_split(items, val_frac=0.15, seed=0)
+        val_patients = sorted({it["patient"] for it in items if split[it["id"]] == "val"})
+        doc = {
+            "dataset": "grazpedwri",
+            "rule": "patient-level: seed-0 permutation of the sorted patient ids, first 15% = val"
+            " (data/grazpedwri.py patient_split); no test split (FracAtlas test is the test)",
+            "counts": {s: sum(v == s for v in split.values()) for s in ("train", "val")},
+            "val_patients": val_patients,
+        }
+        split_file.parent.mkdir(parents=True, exist_ok=True)
+        split_file.write_text(json.dumps(doc, indent=1) + "\n")
+        print(f"wrote new split file {split_file}: commit it")
+    axes = folds = None
+    if args.axes_repo:
+        axes, folds = fa.load_labels(fa.fetch_pinned(args.axes_repo))
+    summary = prepare(
+        args.src, args.out, size=args.size, split=split, axes=axes, folds=folds,
+        workers=args.workers,
+    )  # fmt: skip
+    print(json.dumps(summary, indent=2))
     return 0
 
 
@@ -660,6 +694,19 @@ def main(argv: list[str] | None = None) -> int:
     pf.add_argument("--size", type=int, default=448)
     pf.add_argument("--split-file", default="configs/splits/fracatlas.json")
     pf.set_defaults(fn=cmd_prep_fracatlas)
+
+    pg = sub.add_parser("prep-grazpedwri", help="build the GRAZPEDWRI-DX cache (T-022/T-026)")
+    pg.add_argument("--src", default="data/raw/grazpedwri", help="dataset.csv + the figshare zips")
+    pg.add_argument("--out", default="data/grazpedwri-448")
+    pg.add_argument("--size", type=int, default=448)
+    pg.add_argument("--split-file", default="configs/splits/grazpedwri.json")
+    pg.add_argument(
+        "--axes-repo",
+        default="data/raw/rbpe",
+        help="checkout of the D-023 labels (cloned at the pinned commit); '' = no axes",
+    )
+    pg.add_argument("--workers", type=int, default=4)
+    pg.set_defaults(fn=cmd_prep_grazpedwri)
 
     pk = sub.add_parser("prep-kneekl", help="build the knee KL-grade X-ray cache (T-044)")
     pk.add_argument("--src", required=True, help="the Chen 2018 / Kaggle zip")

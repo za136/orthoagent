@@ -138,6 +138,12 @@ def build_task(cfg: RunConfig) -> Task:
         if cfg.model.name != "unet3d":
             raise ValueError(f"task segmentation3d needs model unet3d, not {cfg.model.name}")
         return Seg3DTask(cfg)
+    if cfg.task == "axis":
+        from orthoagent.train.tasks_axis import AxisTask
+
+        if not cfg.model.name.startswith("unet_"):
+            raise ValueError(f"task axis needs a model named unet_*, not {cfg.model.name}")
+        return AxisTask(cfg)
     if cfg.task in ("detection", "segmentation"):
         from orthoagent.train.tasks_dense import DetectionTask, SegmentationTask
 

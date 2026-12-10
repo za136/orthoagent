@@ -15,14 +15,35 @@ FracAtlas, so pretraining on it is an ablation (T-022 measures gain or loss), ne
 useful. 67% of images show a fracture (FracAtlas: 18%). Patient ids exist, so the split is by
 patient (docs/modules/A_fracture_xray.md). Only train/val: the test set that matters is
 FracAtlas test.
+
+Cache (`prepare`, verified on the real files 2026-12-10): the PNGs are 16-bit ("I;16") and use
+the full 0-65535 range, so 8 bits = the top byte (the images' own window, no re-windowing). Same
+contract as the FracAtlas cache (FracAtlasCache reads it): images.npy uint8 [N, S, S]
+letterboxed, masks.npy (empty: GRAZ has boxes, no polygons), index.json. Region is "hand" in
+FracAtlas's taxonomy (wrist + distal forearm). Per item also: patient, age, laterality,
+projection, pixel_spacing_mm and mm_per_px (the same spacing in cache pixels), all YOLO objects
+by class name, and for the D-023 images the fragment axes (cache pixels) + their CV fold.
 """
 
 from __future__ import annotations
 
 import csv
+import io
+import json
+import zipfile
 from pathlib import Path
 
 import numpy as np
+
+from orthoagent.data.fracatlas import letterbox_params
+from orthoagent.data.fracture_axes import FragmentAxis
+
+# yolov5/meta.yaml of the dataset, in class-index order (verified 2026-12-10)
+YOLO_CLASSES = (
+    "boneanomaly", "bonelesion", "foreignbody", "fracture", "metal",
+    "periostealreaction", "pronatorsign", "softtissue", "text",
+)  # fmt: skip
+VIEWS = {1: ["frontal"], 2: ["lateral"], 3: ["oblique"]}
 
 
 def read_index(csv_path: str | Path) -> list[dict]:
@@ -52,3 +73,160 @@ def patient_split(items: list[dict], *, val_frac: float = 0.15, seed: int = 0) -
     order = np.random.default_rng(seed).permutation(len(patients))
     val = {patients[i] for i in order[: round(val_frac * len(patients))]}
     return {it["id"]: "val" if it["patient"] in val else "train" for it in items}
+
+
+def to_uint8(arr: np.ndarray) -> np.ndarray:
+    """16-bit -> 8-bit by the top byte (the PNGs use the full 16-bit range); 8-bit unchanged."""
+    if arr.dtype == np.uint8:
+        return arr
+    if arr.dtype == np.uint16:
+        return (arr >> 8).astype(np.uint8)
+    raise ValueError(f"unexpected pixel type {arr.dtype}")
+
+
+def read_yolo_labels(folder_structure_zip: str | Path) -> dict[str, list[tuple]]:
+    """image stem -> [(class, cx, cy, w, h)] (normalised to the original image size)."""
+    out: dict[str, list] = {}
+    with zipfile.ZipFile(folder_structure_zip) as z:
+        for name in z.namelist():
+            if not (name.startswith("yolov5/labels/") and name.endswith(".txt")):
+                continue
+            rows = []
+            for line in z.read(name).decode().splitlines():
+                parts = line.split()
+                if len(parts) == 5:
+                    rows.append((int(parts[0]), *(float(v) for v in parts[1:])))
+            out[Path(name).stem] = rows
+    return out
+
+
+_ZIPS: dict[str, zipfile.ZipFile] = {}  # per process: open image archives (workers reopen)
+
+
+def _load_resized(task: tuple[str, str, int]) -> tuple[np.ndarray, tuple[int, int]]:
+    """(zip path, member, size) -> (letterboxed uint8 [size, size], original (w, h))."""
+    from PIL import Image
+
+    zpath, member, size = task
+    z = _ZIPS.get(zpath)
+    if z is None:
+        z = _ZIPS[zpath] = zipfile.ZipFile(zpath)
+    arr = to_uint8(np.asarray(Image.open(io.BytesIO(z.read(member)))))
+    h, w = arr.shape
+    _, nw, nh, px, py = letterbox_params(w, h, size)
+    small = Image.fromarray(arr).resize((nw, nh), Image.Resampling.BILINEAR, reducing_gap=3.0)
+    canvas = np.zeros((size, size), dtype=np.uint8)
+    canvas[py : py + nh, px : px + nw] = np.asarray(small)
+    return canvas, (w, h)
+
+
+def prepare(
+    src: str | Path,
+    out: str | Path,
+    *,
+    size: int = 448,
+    val_frac: float = 0.15,
+    seed: int = 0,
+    split: dict[str, str] | None = None,
+    axes: dict[str, list[FragmentAxis]] | None = None,
+    folds: dict[str, int] | None = None,
+    limit: int | None = None,
+    workers: int = 0,
+) -> dict:
+    """Decode, letterbox and cache GRAZPEDWRI-DX under `out`. Returns a summary dict.
+
+    split: image id -> "train" | "val" (default: patient_split(val_frac, seed)).
+    axes/folds: the D-023 fragment axes (original pixels) and CV folds, stored per item.
+    workers > 0 decodes PNGs in that many processes (order is kept)."""
+    src, out = Path(src), Path(out)
+    items = read_index(src / "dataset.csv")[:limit]
+    if split is None:
+        split = patient_split(items, val_frac=val_frac, seed=seed)
+    labels = read_yolo_labels(src / "folder_structure.zip")
+    where: dict[str, str] = {}
+    for zpath in sorted(src.glob("images_part*.zip")):
+        with zipfile.ZipFile(zpath) as z:
+            for name in z.namelist():
+                if name.endswith(".png"):
+                    where[Path(name).stem] = str(zpath)
+    missing = [it["id"] for it in items if it["id"] not in where]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} images missing from the zips, e.g. {missing[:3]}")
+    axes, folds = axes or {}, folds or {}
+
+    out.mkdir(parents=True, exist_ok=True)
+    images = np.lib.format.open_memmap(
+        out / "images.npy.tmp", mode="w+", dtype=np.uint8, shape=(len(items), size, size)
+    )
+    tasks = [(where[it["id"]], f"{it['id']}.png", size) for it in items]
+    if workers > 0:
+        import multiprocessing as mp
+
+        pool = mp.get_context("spawn").Pool(workers)
+        decoded = pool.imap(_load_resized, tasks, chunksize=16)
+    else:
+        pool, decoded = None, map(_load_resized, tasks)
+    records = []
+    try:
+        for n, (it, (canvas, (w, h))) in enumerate(zip(items, decoded, strict=True)):
+            images[n] = canvas
+            scale, _, _, px, py = letterbox_params(w, h, size)
+            objects = []
+            for cls, cx, cy, bw, bh in labels.get(it["id"], []):
+                x0, y0 = (cx - bw / 2) * w * scale + px, (cy - bh / 2) * h * scale + py
+                x1, y1 = (cx + bw / 2) * w * scale + px, (cy + bh / 2) * h * scale + py
+                xyxy = [round(v, 2) for v in (x0, y0, x1, y1)]
+                objects.append({"cls": YOLO_CLASSES[cls], "xyxy": xyxy})
+            spacing = it["pixel_spacing_mm"]
+            rec = {
+                "id": it["id"],
+                "split": split[it["id"]],
+                "fractured": it["fractured"],
+                "region": "hand",
+                "views": VIEWS.get(it["projection"], []),
+                "hardware": it["metal"],
+                "multiscan": False,
+                "orig_wh": [w, h],
+                "scale": scale,
+                "pad_xy": [px, py],
+                "boxes_xyxy": [o["xyxy"] for o in objects if o["cls"] == "fracture"],
+                "polygons": [],
+                "mask_index": None,
+                "objects": objects,
+                "patient": it["patient"],
+                "age": it["age"],
+                "laterality": it["laterality"],
+                "projection": it["projection"],
+                "pixel_spacing_mm": spacing,
+                "mm_per_px": spacing / scale if spacing else None,
+            }
+            if it["id"] in axes:
+                rec["axes"] = [
+                    {"bone": a.bone, "location": a.location, "p0": list(a.p0), "p1": list(a.p1)}
+                    for a in (f.scaled(scale, (px, py)) for f in axes[it["id"]])
+                ]
+                rec["axis_fold"] = folds.get(it["id"])
+            records.append(rec)
+    finally:
+        if pool is not None:
+            pool.close()
+            pool.join()
+    images.flush()
+    del images
+    (out / "images.npy.tmp").replace(out / "images.npy")
+    np.save(out / "masks.npy", np.zeros((0, size, -(-size // 8)), dtype=np.uint8))
+    index = {"dataset": "grazpedwri", "version": 1, "size": size, "items": records}
+    (out / "index.json").write_text(json.dumps(index))
+    per_split = {s: sum(r["split"] == s for r in records) for s in ("train", "val")}
+    return {
+        "n": len(records),
+        "size": size,
+        "per_split": per_split,
+        "fractured_per_split": {
+            s: sum(r["split"] == s and r["fractured"] for r in records) for s in per_split
+        },
+        "fractured_without_box": sum(r["fractured"] and not r["boxes_xyxy"] for r in records),
+        "box_without_fractured": sum(not r["fractured"] and bool(r["boxes_xyxy"]) for r in records),
+        "with_axes": sum("axes" in r for r in records),
+        "axes_not_found": sorted(set(axes) - {r["id"] for r in records}),
+    }
