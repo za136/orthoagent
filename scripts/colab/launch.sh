@@ -50,9 +50,19 @@ fi
 colab upload -s "$SESSION" "$TOKEN" /content/.hf_token
 timeout 1200 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 900 \
   --env OA_ACTION=setup --env "OA_REPO=$REPO" --env "OA_SHA=$SHA"
-timeout 600 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 300 \
+if ! timeout 600 colab --public-api exec -s "$SESSION" -f "$REMOTE" --timeout 300 \
   --env OA_ACTION=launch --env "OA_SHA=$SHA" --env "OA_CONFIG=$CONFIG" \
-  --env "OA_TRAIN_ARGS=$TRAIN_ARGS" --env "OA_CMD=$CMD"
+  --env "OA_TRAIN_ARGS=$TRAIN_ARGS" --env "OA_CMD=$CMD"; then
+  # The exec can lose its connection after the job has started ("Connection was lost",
+  # 2026-12-10). A retry is then refused ("a run is already going") and a caller that retries
+  # never gets to its watcher. Ask the VM instead.
+  sleep 20
+  if scripts/colab/ctl.sh peek "$SESSION" 3 2>/dev/null | grep -q "STATUS RUNNING"; then
+    echo "the launch exec failed, but the job is running in $SESSION"
+  else
+    echo "launch failed in $SESSION" >&2; exit 1
+  fi
+fi
 echo
 echo "$CMD of $RUN at ${SHA:0:7} launched in session $SESSION ($GPU)."
 echo "  scripts/colab/ctl.sh peek $SESSION     # tail log; STATUS RUNNING|FINISHED|FAILED"
