@@ -24,7 +24,8 @@ def remote():
 
 def test_status_running_finished_failed(remote):
     assert remote.status("step 25 loss 0.6\n") == ("RUNNING", None)
-    assert remote.status("") == ("RUNNING", None)
+    assert remote.status("") == ("RUNNING", None)  # just launched: the wrapper truncated it
+    assert remote.status(None) == ("IDLE", None)  # no log at all: nothing was launched here
     done = 'step 3000\n{"stop_reason": "max_steps"}\nOA_EXIT 0\n'
     assert remote.status(done) == ("FINISHED", 0)
     assert remote.status("Traceback ...\nOA_EXIT 1\n") == ("FAILED", 1)
@@ -47,6 +48,32 @@ def test_silent_log_is_stalled_and_the_peek_says_so(remote, tmp_path, monkeypatc
     monkeypatch.setenv("OA_STALL_MIN", "60")
     remote.peek(1)
     assert "STATUS STALLED" in capsys.readouterr().out
+
+
+def test_no_log_is_idle_and_autostop_releases_the_vm(remote, tmp_path, monkeypatch, capsys):
+    """2026-12-10: a launch exec dropped before the job started. The peek of a VM without a
+    log said RUNNING, so launch.sh's dropped-exec check and the autostop watcher both believed
+    a job that never existed, and an L4 sat idle for half an hour. No log means IDLE: nothing
+    runs there, so the dropped-exec check fails (the caller retries) and autostop stops it."""
+    monkeypatch.setattr(remote, "LOG", str(tmp_path / "never-written.log"))
+    remote.peek(5)
+    assert "STATUS IDLE" in capsys.readouterr().out
+    ctl = (Path(__file__).parents[1] / "scripts/colab/ctl.sh").read_text()
+    idle = next(line for line in ctl.splitlines() if '"STATUS IDLE")' in line)
+    assert "colab stop" in idle and "exit 1" in idle
+    launch = (Path(__file__).parents[1] / "scripts/colab/launch.sh").read_text()
+    assert 'grep -q "STATUS RUNNING"' in launch  # only a job that exists counts as started
+
+
+def test_launch_retries_setup_and_launch_execs():
+    """2026-12-10: an exec's reply was lost twice (once mid-launch, once in setup, where the CLI
+    then waited out its 15-minute timeout). Setup and launch each get short timeouts and three
+    tries; a launch retry is safe because the VM refuses a second run."""
+    launch = (Path(__file__).parents[1] / "scripts/colab/launch.sh").read_text()
+    for action in ("OA_ACTION=setup", "OA_ACTION=launch"):
+        before = launch.split(action)[0]
+        assert before.rfind("for try in 1 2 3") > before.rfind("done"), action
+    assert "a run is already going" in launch
 
 
 def test_autostop_stops_the_vm_on_stalled():

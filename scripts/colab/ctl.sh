@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Control a run started by scripts/colab/launch.sh (P-8).
-#   scripts/colab/ctl.sh peek SESSION [LINES]   tail /content/train.log + STATUS line
+#   scripts/colab/ctl.sh peek SESSION [LINES]   tail /content/train.log + STATUS line (IDLE: no
+#                                               log, so no job was ever launched on this VM)
 #   scripts/colab/ctl.sh kill SESSION           SIGKILL training (preemption test), VM stays up
 #   scripts/colab/ctl.sh stop SESSION           release the VM (stops compute-unit burn)
 #   scripts/colab/ctl.sh autostop SESSION [MIN] poll every MIN minutes (default 5); when the job
@@ -35,6 +36,7 @@ case $ACTION in
       case $st in
         "STATUS FINISHED"|"STATUS FAILED"|"STATUS STALLED") colab stop -s "$SESSION"; exit 0 ;;
         "STATUS RUNNING") misses=0 ;;
+        "STATUS IDLE") echo "$(date -Is) $SESSION has no job (launch lost?): stopping"; colab stop -s "$SESSION"; exit 1 ;;
         # the VM is gone or unreachable: after 6 misses in a row, make sure it is released
         *) misses=$((misses + 1)); [[ $misses -lt 6 ]] || { colab stop -s "$SESSION" || true; exit 1; } ;;
       esac
