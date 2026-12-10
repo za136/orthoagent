@@ -446,3 +446,20 @@ was real, the claim was wrong.
 
 **Not covered.** The impression text: the gate checks its numbers and units, not which bone a
 sentence names.
+
+## D-029: FracAtlas classifier keeps ImageNet init; GRAZPEDWRI-DX is not a pretraining source
+
+**Context.** T-022 asked whether pretraining on 20,327 labelled paediatric wrist radiographs
+(GRAZPEDWRI-DX) helps the FracAtlas fracture classifier. We used the T-021 recipe unchanged,
+from GRAZ weights (val AUROC 0.985 on GRAZ), and scored test once.
+
+**Result (docs/experiments/T-022.md, paired DeLong on 359 test images).** AUROC 0.882 vs 0.889
+(Δ −0.007, 95% CI −0.041 … +0.027, p = 0.69). On hands Δ −0.019 (p = 0.22). GRAZ init converges
+faster but to the same level.
+
+**Decision.** Keep ImageNet init for the FracAtlas classifier. It is simpler and does not depend
+on GRAZ. GRAZ stays for T-026 (angulation, mm calibration). We do not try more GRAZ-init variants
+on FracAtlas: each one is another look at the same 63 test fractures.
+
+**Revisit if** a larger backbone or joint (not sequential) training is planned. SKELEX (T-022's
+research row) shows what a large MSK-pretrained encoder can do on this test set.
