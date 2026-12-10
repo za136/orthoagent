@@ -299,13 +299,16 @@ def summarize_errors(per_image: list[dict[str, float | None]]) -> dict[str, floa
     over images. coverage = scored / labelled bones (their mean silently skips misses)."""
     img_err, scored, labelled = [], 0, 0
     by_bone: dict[str, list[float]] = {b: [] for b in BONES}
+    labelled_bone = dict.fromkeys(BONES, 0)
     for e in per_image:
         vals = []
         for bone, v in e.items():
             if v is None:
                 labelled += 1
+                labelled_bone[bone] += 1
             elif not np.isnan(v):
                 labelled += 1
+                labelled_bone[bone] += 1
                 scored += 1
                 vals.append(v)
                 by_bone[bone].append(v)
@@ -320,5 +323,8 @@ def summarize_errors(per_image: list[dict[str, float | None]]) -> dict[str, floa
         "n_images": float(len(img_err)),
     }
     for bone, vals in by_bone.items():
+        n = labelled_bone[bone]
         out[f"angle_mae_{bone}"] = float(np.mean(vals)) if vals else nan
+        out[f"coverage_{bone}"] = len(vals) / n if n else nan
+        out[f"n_labelled_{bone}"] = float(n)
     return out

@@ -641,47 +641,65 @@ def cmd_eval_scenarios(args: argparse.Namespace) -> int:
 
 
 def cmd_eval_axis(args: argparse.Namespace) -> int:
-    """T-026: angle error of an axis run (or the label oracle) against the D-023 labels on one
-    fold, for one or more post-processing variants (one forward pass per case)."""
+    """T-026: angle error of axis runs (or the label oracle) against the D-023 labels, each on
+    its own fold, for one or more post-processing variants (one forward pass per case). Several
+    runs (folds 1-4) add `pooled`: the paper's aggregate over all their images."""
     from orthoagent.data.fracatlas import ensure_cache
     from orthoagent.data.fracture_axes import predicted_bones
-    from orthoagent.evals.axis_eval import evaluate_axes
+    from orthoagent.evals.axis_eval import evaluate_axes, pool_summaries
     from orthoagent.tools.xray_tools import GrazCaseStore, OracleAxisSegmenter
 
+    if len(args.run) > 1 and ("oracle" in args.run or args.fold is not None):
+        raise SystemExit("several --run: model runs only, each scored on its own data.fold")
     store = GrazCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
-    fold, variants = args.fold, {}
-    if args.run == "oracle":
-        variants["oracle"] = OracleAxisSegmenter().bones
-    else:
-        from orthoagent.tools.predictors import ModelAxisSegmenter
-
-        seg = ModelAxisSegmenter(args.run, device=args.device)
-        fold = seg.cfg.data.fold if fold is None else fold
-        probs: dict[str, object] = {}
-
-        def prob(case):
-            if case.case_id not in probs:
-                probs[case.case_id] = seg.probabilities(case)
-            return probs[case.case_id]
-
-        for r in args.rel:
-            rel = None if r == "none" else float(r)
-            variants[f"threshold={args.threshold},rel={r}"] = lambda case, rel=rel: predicted_bones(
-                prob(case), args.threshold, rel
-            )
-    ids = store.axis_case_ids(fold)
-    res = {"run": args.run, "fold": fold, "n_cases": len(ids), "variants": {}}
+    results, rows_by_variant = [], {}
     sink = open(args.out, "w") if args.out else None  # noqa: SIM115 - closed below
-    for name, fn in variants.items():
-        r = evaluate_axes(fn, store, ids)
-        res["variants"][name] = r["summary"]
-        for row in r["rows"] if sink else []:
-            sink.write(json.dumps({"variant": name, **row}) + "\n")
+    for run in args.run:
+        fold, variants = args.fold, {}
+        if run == "oracle":
+            variants["oracle"] = OracleAxisSegmenter().bones
+        else:
+            from orthoagent.tools.predictors import ModelAxisSegmenter
+
+            seg = ModelAxisSegmenter(run, device=args.device)
+            fold = seg.cfg.data.fold if fold is None else fold
+            probs: dict[str, object] = {}
+
+            def prob(case, seg=seg, probs=probs):
+                if case.case_id not in probs:
+                    probs[case.case_id] = seg.probabilities(case)
+                return probs[case.case_id]
+
+            for r in args.rel:
+                rel = None if r == "none" else float(r)
+                variants[f"threshold={args.threshold},rel={r}"] = lambda case, rel=rel, prob=prob: (
+                    predicted_bones(prob(case), args.threshold, rel)
+                )
+        ids = store.axis_case_ids(fold)
+        res = {"run": run, "fold": fold, "n_cases": len(ids), "variants": {}}
+        for name, fn in variants.items():
+            r = evaluate_axes(fn, store, ids)
+            res["variants"][name] = r["summary"]
+            rows_by_variant.setdefault(name, []).append(r["rows"])
+            for row in r["rows"] if sink else []:
+                sink.write(json.dumps({"run": run, "fold": fold, "variant": name, **row}) + "\n")
+        results.append(res)
     if sink:
         sink.close()
-    print(json.dumps(res, indent=2))
+    out: dict = results[0]
+    if len(results) > 1:
+        out = {
+            "runs": results,
+            "pooled": {
+                "folds": [r["fold"] for r in results],
+                "n_cases": sum(r["n_cases"] for r in results),
+                "variants": {k: pool_summaries(v) for k, v in rows_by_variant.items()},
+            },
+        }
+    print(json.dumps(out, indent=2))
     if args.summary:
-        Path(args.summary).write_text(json.dumps(res, indent=2) + "\n")
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(json.dumps(out, indent=2) + "\n")
     return 0
 
 
@@ -906,7 +924,10 @@ def main(argv: list[str] | None = None) -> int:
     ca.set_defaults(fn=cmd_compare_auroc)
 
     ea = sub.add_parser("eval-axis", help="T-026: fragment-axis angle error (D-023 labels)")
-    ea.add_argument("--run", required=True, help="axis run dir or .pt, or 'oracle' (labels)")
+    ea.add_argument(
+        "--run", required=True, nargs="+",
+        help="axis run dir(s) or .pt, or 'oracle' (labels); several runs (folds 1-4) are pooled",
+    )  # fmt: skip
     ea.add_argument("--fold", type=int, default=None, help="default: the run's data.fold")
     ea.add_argument("--threshold", type=float, default=0.5)
     ea.add_argument(

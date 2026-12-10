@@ -149,3 +149,36 @@ def test_predicted_bones_reports_status_per_bone_and_the_fallback_raises_coverag
     # a channel that is noise everywhere stays a miss: its peak is below min_peak
     prob[3] = 0.05
     assert predicted_bones(prob, rel=0.5)["ulna"]["status"] == "NO_FRAGMENTS"
+
+
+def test_summarize_errors_is_the_papers_per_image_mean_with_per_bone_coverage():
+    from orthoagent.data.fracture_axes import summarize_errors
+
+    nan = float("nan")
+    s = summarize_errors(
+        [
+            {"radius": 2.0, "ulna": 4.0},  # image mean 3.0
+            {"radius": 1.0, "ulna": nan},  # ulna not labelled: image mean 1.0
+            {"radius": 6.0, "ulna": None},  # ulna missed: the paper's mean skips it -> 6.0
+            {"radius": None, "ulna": nan},  # nothing scored: not in the mean, still a miss
+        ]
+    )
+    assert s["angle_mae"] == pytest.approx(10 / 3) and s["angle_median"] == 3.0
+    assert s["n_images"] == 3 and s["coverage"] == pytest.approx(4 / 6)
+    assert s["coverage_radius"] == pytest.approx(3 / 4) and s["n_labelled_radius"] == 4
+    assert s["coverage_ulna"] == pytest.approx(1 / 2) and s["n_labelled_ulna"] == 2
+
+
+def test_pooled_folds_are_scored_as_one_set_of_images(tmp_path):
+    from orthoagent.evals.axis_eval import evaluate_axes, pool_summaries
+    from orthoagent.tools.xray_tools import GrazCaseStore, OracleAxisSegmenter
+    from tests.test_grazpedwri import fake_axis_cache
+
+    store = GrazCaseStore(str(fake_axis_cache(tmp_path)))
+    folds = sorted({store.cache.items[store.cache.position(c[5:])]["axis_fold"]
+                    for c in store.axis_case_ids()})  # fmt: skip
+    per_fold = [evaluate_axes(OracleAxisSegmenter().bones, store, store.axis_case_ids(f))
+                for f in folds[:2]]  # fmt: skip
+    pooled = pool_summaries([r["rows"] for r in per_fold])
+    assert pooled["n_images"] == sum(r["summary"]["n_images"] for r in per_fold)
+    assert pooled["coverage"] == 1.0 and pooled["angle_mae"] < 1.5

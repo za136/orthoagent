@@ -40,3 +40,10 @@ def evaluate_axes(
         rows.append(row)
         per_image.append(err)
     return {"summary": summarize_errors(per_image), "rows": rows}
+
+
+def pool_summaries(rows_by_run: list[list[dict[str, Any]]]) -> dict[str, float]:
+    """One summary over the images of several runs (e.g. folds 1-4 of D-023): the paper's
+    aggregate on the union, not a mean of per-fold means."""
+    errors = [{b: r[f"err_{b}"] for b in BONES} for rows in rows_by_run for r in rows]
+    return summarize_errors(errors)

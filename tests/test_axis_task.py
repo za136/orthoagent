@@ -112,6 +112,20 @@ def test_axis_task_trains_evaluates_and_resumes_exactly(tmp_path, fold):
     assert (
         len(res["rows"]) == len(store.axis_case_ids(fold)) and 0 <= res["summary"]["coverage"] <= 1
     )
+    # eval-axis over several runs (folds 1-4 in T-026): per run, plus the pooled images
+    import json
+
+    from orthoagent.cli import main
+
+    summary = tmp_path / "pooled.json"
+    argv = ["eval-axis", "--run", str(a.run_dir), str(b.run_dir), "--data-root", str(root),
+            "--summary", str(summary)]  # fmt: skip
+    assert main(argv) == 0
+    out = json.loads(summary.read_text())
+    n = len(store.axis_case_ids(fold))
+    assert [r["fold"] for r in out["runs"]] == [fold, fold] and out["pooled"]["n_cases"] == 2 * n
+    (pooled,) = out["pooled"]["variants"].values()
+    assert "coverage_ulna" in pooled
 
 
 def test_axis_task_needs_a_fold():
