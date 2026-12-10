@@ -1,0 +1,24 @@
+{
+  "n": 4000,
+  "by_scenario": {
+    "injection": 512,
+    "standard": 1074,
+    "unknown_case": 336,
+    "tool_error": 510,
+    "paraphrase": 1005,
+    "distractors": 402,
+    "unavailable": 161
+  },
+  "by_dataset": {
+    "synthetic": 2000,
+    "fracatlas": 2000
+  },
+  "rejected": {
+    "standard": 24,
+    "tool_error": 9,
+    "injection": 10,
+    "unavailable": 9,
+    "paraphrase": 14,
+    "distractors": 10
+  }
+}

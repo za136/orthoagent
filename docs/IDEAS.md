@@ -34,16 +34,48 @@ Add anything you discover while working, with one line on why it matters.
 - **A-x3 AO/OTA suggestion:** region + fracture pattern → candidate AO/OTA codes from a
   lookup table, deterministic and cited.
 - **A-x4 Distillation:** a tiny student detector for fast CPU inference on the laptop.
+- **A-x6 Hardware shortcut check (from T-021):** 97/99 FracAtlas images with surgical metal are
+  fractured. Measure the classifier on hardware vs no-hardware images; consider masking metal or
+  a separate "post-operative" tool so the agent doesn't call old fixation a new fracture.
+- **A-x7 Region/view tool:** composite multi-view and mixed-region images score near chance
+  (T-021). A small region+view classifier (labels exist in FracAtlas) lets the agent say
+  "image type not supported" instead of guessing.
+- **A-x8 Detect → segment cascade (from T-024):** the U-Net misses half the fractures entirely
+  but outlines the rest well (Dice 0.63). Segment crops around CenterNet boxes at higher resolution,
+  with a focal-Tversky loss.
+- **A-x9 Calibration:** convnext's val-Youden threshold is 0.0001 (overconfident). Fit a
+  temperature on val per model before fusing (D-016) or reporting probabilities; report ECE.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
+- **A-x10 Hard-negative mining for the detector:** YOLO11s beats our CenterNet on all-image AP@0.5
+  (0.321 vs 0.275) but not on fractured images (0.332 vs 0.321): our false positives on clean
+  images cost the points. Sample peaks on negative images during training.
+
 ## Agent
+- **G-7 Error messages that invite guessing (T-031):** the unknown-case tool error names the
+  expected id format ("expected like 'fracatlas-IMG0000019'"), and MedGemma then "corrects" a
+  misspelt id to an existing other image (a wrong-patient report). A/B test an error without the
+  example, or with "do not retry with a different id"; possibly add a `CASE_SWAPPED` gate check
+  (a cited tool output whose case_id differs from the requested one).
+- **G-8 No silent endings:** 13/20 MedGemma unknown-case runs ended with an empty message. Score
+  "explained not-found" separately from "silent" and teach the explicit form (the teacher does).
+- **G-6 Rounding policy per field:** the gate accepts any rounding to 0-4 decimals. A unit-aware
+  policy (e.g. thickness to 0.1 mm at most) would stop "2 mm" passing for 2.49 mm.
+- **G-5 Reasoning budget:** MedGemma 2 reasons before every tool call (D-015). Compare reasoning
+  on/off for pass rate vs latency (T-031 does both); SFT on short traces may give both.
 - **G-1 Planner/critic:** a second pass where the LLM reviews its own report against the
   gate's violations and repairs it (a bounded retry loop). Measure the gain.
 - **G-2 Multi-module router:** one agent picks between the X-ray and knee tool sets.
 - **G-3 Preference tuning (DPO)** on pairs of grounded vs ungrounded reports, after SFT.
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
+
+## Module B extensions
+- **B-x1 Ordinal KL loss:** CORAL/CORN or cumulative-link heads instead of plain cross-entropy
+  (T-044 baseline: QWK 0.811); KL1 is the weak grade (0.31 accuracy).
+- **B-x2 Calibration:** temperature-scale the KL and fracture classifiers on val; tools then
+  report honest probabilities (KL gave 0.9998 on single images).
 
 ## New modules
 - **C-1 Knee contact mechanics (physics):** module B meshes → FEBio contact model (cartilage

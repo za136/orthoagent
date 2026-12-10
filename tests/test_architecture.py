@@ -21,9 +21,14 @@ ALLOWED = {
 # Packages that must import without torch installed (module level).
 TORCH_FREE = {
     "data/synthetic.py",
+    "data/fracatlas.py",
+    "data/oaizib.py",
+    "data/kneekl.py",
+    "tools/cartilage.py",
     "tools/geometry.py",
     "tools/registry.py",
     "tools/xray_tools.py",
+    "tools/knee_tools.py",
     "tools/predictors.py",
     "agent",
     "evals",

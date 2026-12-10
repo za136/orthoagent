@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Launch a training config on a Colab GPU from the laptop (P-8, D-011).
-#   scripts/colab/launch.sh CONFIG.yaml [--gpu T4|L4|A100] [--session NAME] [--train-args "..."]
+#   scripts/colab/launch.sh CONFIG.yaml[,CONFIG2.yaml,...] [--gpu T4|L4|G4|H100|A100] [--session NAME]
+#                           [--train-args "..."]
+#   Several comma-separated configs run one after another on the same VM (Colab allows one GPU
+#   session at a time); the session is named after the first config's run id.
 #                           [--cmd train|bench]   (bench: T-013 throughput grid, args via --train-args)
 # Then:  scripts/colab/ctl.sh peek|kill|stop SESSION
 # Needs: `uv tool install google-colab-cli` (authed: first use opens a browser) and a
@@ -21,7 +24,8 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-[[ -f "$CONFIG" ]] || { echo "no such config: $CONFIG" >&2; exit 2; }
+IFS=, read -ra CONFIGS <<< "$CONFIG"
+for c in "${CONFIGS[@]}"; do [[ -f "$c" ]] || { echo "no such config: $c" >&2; exit 2; }; done
 command -v colab >/dev/null || { echo "colab CLI missing: uv tool install google-colab-cli" >&2; exit 1; }
 TOKEN=${HF_TOKEN_PATH:-$HOME/.cache/huggingface/token}
 [[ -s "$TOKEN" ]] || { echo "no HF token at $TOKEN: run 'hf auth login'" >&2; exit 1; }
@@ -31,7 +35,7 @@ git fetch --quiet origin
 [[ -n "$(git branch -r --contains "$SHA")" ]] || { echo "commit $SHA not pushed" >&2; exit 2; }
 
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-RUN=$(uv run orthoagent run-id --config "$CONFIG")
+RUN=$(uv run orthoagent run-id --config "${CONFIGS[0]}")
 SESSION=${SESSION:-$(echo "oa-$RUN" | tr 'A-Z_.' 'a-z--')}
 REMOTE=scripts/colab/remote.py
 # exec goes through the public API: the legacy tunnel hung on 4 of 5 execs (2026-12-07). The

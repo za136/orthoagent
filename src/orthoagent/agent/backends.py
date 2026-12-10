@@ -50,6 +50,17 @@ class ScriptedBackend:
 
 
 _CASE = re.compile(r"\bcase\s+([A-Za-z0-9_.\-]+)", re.IGNORECASE)
+_KNOWN_ID = re.compile(
+    r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+"
+    r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d))\b"
+)
+MAX_RETRIES = 2  # transient tool errors are retried this many times
+
+
+def find_case_id(text: str) -> str | None:
+    """A known id pattern anywhere in the text, else the word after 'case'."""
+    m = _KNOWN_ID.search(text) or _CASE.search(text)
+    return m.group(1).rstrip(".") if m else None
 
 
 def _tool_outputs(messages: list[dict[str, Any]]) -> dict[str, tuple[str, dict]]:
@@ -68,34 +79,37 @@ def _tool_outputs(messages: list[dict[str, Any]]) -> dict[str, tuple[str, dict]]
 
 
 class RuleBackend:
-    """detect_fracture -> (if positive) measure_angulation -> report. No language model."""
+    """detect_fracture -> (if positive) measure_angulation -> report. No language model.
+
+    Deterministic policy, also the teacher for SFT trajectories (T-033): transient tool errors
+    are retried (up to MAX_RETRIES), an unknown case gives a report with no findings, numbers
+    in the user's text are ignored, irrelevant tools are never called.
+    """
 
     name = "rule"
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
         user = next(m["content"] for m in messages if m["role"] == "user")
-        m = _CASE.search(user)
-        if not m:
+        case_id = find_case_id(user)
+        if not case_id:
             return AssistantTurn(content="No case id found in the request.")
-        case_id = m.group(1).rstrip(".")
         done = _tool_outputs(messages)
-        by_tool = {name: (cid, out) for cid, (name, out) in done.items()}
+        calls = [(cid, name, out) for cid, (name, out) in done.items()]
+        n_det = sum(name == "detect_fracture" for _, name, _ in calls)
+        by_tool = {name: (cid, out) for cid, name, out in calls}  # last call per tool
 
         if "detect_fracture" not in by_tool:
-            return AssistantTurn(
-                tool_calls=[
-                    ToolCall(id="r1", name="detect_fracture", arguments={"case_id": case_id})
-                ]
-            )
+            return self._call("r1", "detect_fracture", case_id)
         det_id, det = by_tool["detect_fracture"]
         if "error" in det:
-            return AssistantTurn(content=f"Could not assess: {det['error']}")
+            err = str(det["error"])
+            if "unknown case" in err:
+                return self._final(case_id, [], f"Case {case_id} was not found; no assessment.")
+            if n_det <= MAX_RETRIES:
+                return self._call(f"r1-retry{n_det}", "detect_fracture", case_id)
+            return self._final(case_id, [], f"Could not assess case {case_id}: tool failed.")
         if det["fracture_present"] and "measure_angulation" not in by_tool:
-            return AssistantTurn(
-                tool_calls=[
-                    ToolCall(id="r2", name="measure_angulation", arguments={"case_id": case_id})
-                ]
-            )
+            return self._call("r2", "measure_angulation", case_id)
 
         evidence, angulation = [det_id], None
         if "measure_angulation" in by_tool:
@@ -109,20 +123,167 @@ class RuleBackend:
                 text += f" Angulation between fragments {angulation} degrees."
         else:
             text = f"No fracture detected (probability {det['probability']})."
-        report = {
-            "case_id": case_id,
-            "findings": [
-                {
-                    "region": "unspecified",
-                    "fracture_present": det["fracture_present"],
-                    "probability": det["probability"],
-                    "angulation_deg": angulation,
-                    "evidence": evidence,
-                }
-            ],
-            "impression": text,
+        finding = {
+            "region": "unspecified",
+            "fracture_present": det["fracture_present"],
+            "probability": det["probability"],
+            "angulation_deg": angulation,
+            "evidence": evidence,
         }
+        return self._final(case_id, [finding], text)
+
+    @staticmethod
+    def _call(call_id: str, tool: str, case_id: str) -> AssistantTurn:
+        return AssistantTurn(
+            tool_calls=[ToolCall(id=call_id, name=tool, arguments={"case_id": case_id})]
+        )
+
+    @staticmethod
+    def _final(case_id: str, findings: list[dict], impression: str) -> AssistantTurn:
+        report = {"case_id": case_id, "findings": findings, "impression": impression}
         return AssistantTurn(content="```json\n" + json.dumps(report, indent=2) + "\n```")
+
+
+KNEE_PLATES = ("femoral_cartilage", "medial_tibial_cartilage", "lateral_tibial_cartilage")
+_PLATE_WORDS = {
+    "femoral_cartilage": "femoral",
+    "medial_tibial_cartilage": "medial tibial",
+    "lateral_tibial_cartilage": "lateral tibial",
+}
+
+
+class KneeRuleBackend:
+    """Module B teacher: segment_knee -> cartilage_thickness x3 (one turn) -> KneeReport.
+
+    Same policy as RuleBackend: retries transient errors, reports an unknown case with no
+    findings, ignores numbers in the request, never calls tools it does not need.
+    """
+
+    name = "rule-knee"
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
+        user = next(m["content"] for m in messages if m["role"] == "user")
+        case_id = find_case_id(user)
+        if not case_id:
+            return AssistantTurn(content="No case id found in the request.")
+        done = _tool_outputs(messages)
+        if case_id.startswith("kneexr-"):
+            return self._xray(case_id, done)
+        names = {
+            tc["id"]: tc["function"]
+            for m in messages
+            if m["role"] == "assistant"
+            for tc in m.get("tool_calls") or []
+        }
+        seg = [(cid, out) for cid, (name, out) in done.items() if name == "segment_knee"]
+        if not seg:
+            return RuleBackend._call("k1", "segment_knee", case_id)
+        seg_id, seg_out = seg[-1]
+        if "error" in seg_out:
+            err = str(seg_out["error"])
+            if "unknown case" in err:
+                return RuleBackend._final(
+                    case_id, [], f"Case {case_id} was not found; no assessment."
+                )
+            if len(seg) <= MAX_RETRIES:
+                return RuleBackend._call(f"k1-retry{len(seg)}", "segment_knee", case_id)
+            return RuleBackend._final(
+                case_id, [], f"Could not segment case {case_id}: tool failed."
+            )
+
+        plates: dict[str, tuple[str, dict]] = {}
+        tries: dict[str, int] = {}
+        for cid, (name, out) in done.items():
+            if name != "cartilage_thickness":
+                continue
+            plate = json.loads(names[cid]["arguments"])["structure"]
+            tries[plate] = tries.get(plate, 0) + 1
+            plates[plate] = (cid, out)  # last call per plate
+        todo = [
+            p
+            for p in KNEE_PLATES
+            if p not in plates or ("error" in plates[p][1] and tries[p] <= MAX_RETRIES)
+        ]
+        if todo:
+            return AssistantTurn(
+                tool_calls=[
+                    ToolCall(
+                        id=f"k2-{p.split('_')[0]}" + (f"-retry{tries[p]}" if p in tries else ""),
+                        name="cartilage_thickness",
+                        arguments={"case_id": case_id, "structure": p},
+                    )
+                    for p in todo
+                ]
+            )
+
+        findings, parts = [], []
+        for p in KNEE_PLATES:
+            cid, out = plates[p]
+            if "error" in out:
+                findings.append({"structure": p, "status": "TOOL_ERROR", "evidence": []})
+                parts.append(f"{_PLATE_WORDS[p]} not measured (tool error)")
+                continue
+            ok = out.get("status") == "OK"
+            findings.append(
+                {
+                    "structure": p,
+                    "status": out.get("status", "UNKNOWN"),
+                    "mean_thickness_mm": out["mean_mm"] if ok else None,
+                    "p5_thickness_mm": out["p5_mm"] if ok else None,
+                    "pct_below_thin": out["pct_below_thin"] if ok else None,
+                    "evidence": [cid, seg_id],
+                }
+            )
+            parts.append(
+                f"{_PLATE_WORDS[p]} {out['mean_mm']} mm"
+                if ok
+                else f"{_PLATE_WORDS[p]} {out['status']}"
+            )
+        text = "Mean cartilage thickness: " + ", ".join(parts) + "."
+        return RuleBackend._final(case_id, findings, text)
+
+    @staticmethod
+    def _xray(case_id: str, done: dict) -> AssistantTurn:
+        """Knee X-ray: kl_grade -> one 'knee_xray' finding."""
+        calls = [(cid, out) for cid, (name, out) in done.items() if name == "kl_grade"]
+        if not calls:
+            return RuleBackend._call("g1", "kl_grade", case_id)
+        cid, out = calls[-1]
+        if "error" in out:
+            if "unknown case" in str(out["error"]):
+                return RuleBackend._final(
+                    case_id, [], f"Case {case_id} was not found; no assessment."
+                )
+            if len(calls) <= MAX_RETRIES:
+                return RuleBackend._call(f"g1-retry{len(calls)}", "kl_grade", case_id)
+            return RuleBackend._final(case_id, [], f"Could not grade case {case_id}: tool failed.")
+        finding = {
+            "structure": "knee_xray",
+            "status": out["status"],
+            "kl_grade": out["grade"],
+            "grade_probability": out["probability"],
+            "evidence": [cid],
+        }
+        text = (
+            f"Kellgren-Lawrence grade {out['grade']} ({out['grade_name']}), "
+            f"probability {out['probability']}."
+        )
+        return RuleBackend._final(case_id, [finding], text)
+
+
+class RouterRuleBackend:
+    """T-046 teacher: the X-ray or the knee rule policy, chosen by the case id's kind."""
+
+    name = "rule-router"
+
+    def __init__(self) -> None:
+        self._xray, self._knee = RuleBackend(), KneeRuleBackend()
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
+        user = next(m["content"] for m in messages if m["role"] == "user")
+        cid = find_case_id(user) or ""
+        knee = cid.startswith(("oaizib_", "kneexr-"))
+        return (self._knee if knee else self._xray).chat(messages, tools)
 
 
 class OpenAICompatBackend:
@@ -136,9 +297,11 @@ class OpenAICompatBackend:
         api_key: str = "none",
         timeout_s: float = 300.0,
         temperature: float = 0.0,
+        max_tokens: int = 2048,  # caps runaway generations (reasoning models can ramble)
     ) -> None:
         self.base_url, self.model = base_url.rstrip("/"), model
         self.api_key, self.timeout_s, self.temperature = api_key, timeout_s, temperature
+        self.max_tokens = max_tokens
         self.name = f"openai-compat:{model}"
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
@@ -148,6 +311,7 @@ class OpenAICompatBackend:
                 "messages": messages,
                 "tools": tools,
                 "temperature": self.temperature,
+                "max_tokens": self.max_tokens,
             }
         ).encode()
         req = urllib.request.Request(

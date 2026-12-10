@@ -23,7 +23,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 
-from orthoagent.core.config import RunConfig, TrainConfig
+from orthoagent.core.config import RunConfig
 from orthoagent.core.rng import seed_everything
 from orthoagent.train.tasks import build_task
 from orthoagent.train.trainer import _resolve_precision, batch_to, build_train_model
@@ -35,7 +35,28 @@ AXES: dict[str, Callable[[str], object]] = {
     "batch_size": int,
     "channels_last": lambda s: _BOOL[s.lower()],
     "compile": lambda s: _BOOL[s.lower()],
+    # 3D (T-042): patch=64x128x128, base_channels=16, checkpointing=0/1
+    "patch": lambda s: tuple(int(v) for v in s.lower().split("x")),
+    "base_channels": int,
+    "checkpointing": lambda s: _BOOL[s.lower()],
 }
+# which config section each axis overrides (default: train)
+_SECTION = {"patch": ("data", "patch_size"), "base_channels": ("model", "base_channels"),
+            "checkpointing": ("model", "checkpointing")}  # fmt: skip
+
+
+def apply_variant(cfg: RunConfig, v: dict[str, object]) -> RunConfig:
+    """cfg with the variant's overrides applied to the right sections."""
+    upd: dict[str, dict] = {"train": {}, "data": {}, "model": {}}
+    for k, val in v.items():
+        sec, key = _SECTION.get(k, ("train", k))
+        upd[sec][key] = val
+    return RunConfig.model_validate(
+        {
+            **cfg.model_dump(),
+            **{sec: {**getattr(cfg, sec).model_dump(), **u} for sec, u in upd.items()},
+        }
+    )
 
 
 def parse_grid(specs: list[str]) -> list[dict[str, object]]:
@@ -147,10 +168,9 @@ def run_bench(
 ) -> list[dict]:
     """Bench every variant; a variant that crashes (OOM, compile error) is reported, not fatal."""
     device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
-    base = cfg.train.model_dump()
     rows = []
     for v in variants:
-        vcfg = cfg.model_copy(update={"train": TrainConfig.model_validate({**base, **v})})
+        vcfg = apply_variant(cfg, v)
         tv = vcfg.train
         row: dict = {
             "config": cfg.name,
@@ -161,6 +181,9 @@ def run_bench(
             "num_workers": tv.num_workers,
             "channels_last": tv.channels_last,
             "compile": tv.compile,
+            "patch": vcfg.data.patch_size,
+            "base_channels": vcfg.model.base_channels,
+            "checkpointing": vcfg.model.checkpointing,
             "steps": steps,
         }
         try:
@@ -182,6 +205,7 @@ def run_bench(
 def format_table(rows: list[dict]) -> str:
     cols = [
         "precision", "num_workers", "channels_last", "compile", "batch_size",
+        "patch", "base_channels", "checkpointing",
         "e2e_img_s", "compute_img_s", "loader_img_s", "warmup_s", "peak_mem_mb", "status",
     ]  # fmt: skip
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]

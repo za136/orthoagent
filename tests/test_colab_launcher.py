@@ -77,3 +77,45 @@ def test_launch_command_runs_bench_single_process(remote):
     assert "orthoagent.cli bench --config /s/c.yaml" in joined
     assert "--grid precision=fp16,fp32" in joined
     assert "torch.distributed.run" not in joined and "--output-root" not in joined
+
+
+def test_launch_command_queues_several_configs(remote, tmp_path):
+    """Colab gives one GPU session at a time: a comma-separated config list runs in order on
+    one VM, keeps going after a failure, and the final exit line reports any failure."""
+    import subprocess
+
+    log = tmp_path / "train.log"
+    cmd = remote.launch_cmd(str(tmp_path), "a.yaml, b.yaml", n_gpu=1, log=str(log))
+    joined = " ".join(cmd)
+    assert joined.index("/a.yaml") < joined.index("/b.yaml")
+    assert joined.count("orthoagent.cli train") == 2
+    # Run the wrapper for real with a python that fails on the first config only.
+    fake = tmp_path / "fakepy"
+    fake.write_text('#!/bin/bash\n[[ "$*" == *a.yaml* ]] && { echo boom; exit 3; }; echo ok\n')
+    fake.chmod(0o755)
+    script = cmd[-1].replace(remote.sys.executable, str(fake))
+    subprocess.run(["/bin/bash", "-c", script], check=True)
+    text = log.read_text()
+    assert "=== OA_CONFIG a.yaml" in text and "boom" in text and "ok" in text
+    assert remote.status(text) == ("FAILED", 3)
+
+
+def test_launch_command_shell_runs_a_repo_script(remote):
+    cmd = remote.launch_cmd(
+        "/s", "c.yaml", n_gpu=1, log="/l", extra="scripts/x.sh a b", subcmd="shell"
+    )
+    assert "bash scripts/x.sh a b" in cmd[-1] and "OA_EXIT" in cmd[-1]
+    assert "orthoagent.cli" not in cmd[-1]
+
+
+def test_kill_marks_the_log_finished(remote, tmp_path):
+    import subprocess
+
+    proc = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    pid_file, log = tmp_path / "train.pid", tmp_path / "train.log"
+    pid_file.write_text(str(proc.pid))
+    log.write_text("step 1\n")
+    remote.kill(str(pid_file), str(log))
+    assert proc.wait(timeout=5) == -9
+    assert remote.status(log.read_text()) == ("FAILED", remote.KILLED_RC)
+    remote.kill(str(pid_file), str(log))  # already dead: still fine

@@ -5,9 +5,14 @@ to call and how to phrase things; it may not invent a number. Rules:
 
     UNKNOWN_EVIDENCE      a finding cites a call_id that does not exist
     FAILED_EVIDENCE       a finding cites a tool call that returned an error
-    UNGROUNDED_FIELD      a numeric field is not a rounding of a number in the cited outputs
+    UNGROUNDED_FIELD      a numeric finding field (any of them) is not a rounding of a number
+                          in the cited outputs; a field that declares source keys
+                          (json_schema_extra "from", report.py) must match a value under one of
+                          THOSE keys (angulation_deg cannot be "grounded" by probability 0.0)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
+    CASE_MISMATCH         the report is about another case than the one the user asked for
+                          (e.g. a misspelt id silently "corrected" to an existing other study)
     WRONG_CASE            the report is about a different case than any tool looked at
 
 'Rounding of' means: equal to the tool value rounded to 0-4 decimals (23.47 -> 23.5 or 23 ok;
@@ -22,12 +27,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from orthoagent.agent.report import FractureReport
 from orthoagent.tools.registry import ToolResult
 
 # A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
-# Case ids ('synth-val-0003') are blanked out of the text before scanning.
-_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?!\w|\.\d)")
+# Digits joined to a word by a hyphen are part of an identifier ('synth-val-0003', 'kneexr-test-
+# 9003175_1'), not claims; a hyphen between numbers is a range ('1.5-2.0') and both ends count.
+# The report's own case ids are also blanked out of the text before scanning.
+_NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_]-)-?\d+(?:\.\d+)?(?!\w|\.\d|-[A-Za-z_])")
 
 
 class Violation(BaseModel):
@@ -54,8 +60,46 @@ def is_rounding_of(stated: float, source: float) -> bool:
     )
 
 
-def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> list[Violation]:
+def _values_under(obj: Any, keys: set[str]) -> Iterable[float]:
+    """Numbers stored under any of `keys`, at any depth (femoral regions are nested)."""
+    if isinstance(obj, Mapping):
+        for k, v in obj.items():
+            if k in keys:
+                yield from _numbers(v)
+            else:
+                yield from _values_under(v, keys)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _values_under(v, keys)
+
+
+def _source_keys(finding: BaseModel, field: str) -> set[str] | None:
+    extra = type(finding).model_fields[field].json_schema_extra
+    keys = extra.get("from") if isinstance(extra, dict) else None
+    return set(keys) if keys else None
+
+
+def _numeric_fields(finding: BaseModel) -> dict[str, float]:
+    return {
+        k: float(v)
+        for k, v in finding.model_dump().items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    }
+
+
+def check_report(
+    report: BaseModel, results: Mapping[str, ToolResult], requested_case: str | None = None
+) -> list[Violation]:
+    """report: any contract with case_id, findings[].evidence and impression (report.py).
+    requested_case: the case id in the user's request, if one was found there."""
     v: list[Violation] = []
+    if requested_case and report.case_id.strip() != requested_case:
+        v.append(
+            Violation(
+                code="CASE_MISMATCH",
+                detail=f"asked about {requested_case!r}, report is about {report.case_id!r}",
+            )
+        )
     ok_outputs = [r.output for r in results.values() if r.ok and r.output is not None]
 
     seen_cases = {o.get("case_id") for o in ok_outputs}
@@ -79,9 +123,10 @@ def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> l
             else:
                 cited.append(r.output)
         pool = list(_numbers(cited))
-        for field in ("probability", "angulation_deg"):
-            val = getattr(f, field)
-            if val is not None and not any(is_rounding_of(val, s) for s in pool):
+        for field, val in _numeric_fields(f).items():
+            keys = _source_keys(f, field)
+            src = pool if keys is None else list(_values_under(cited, keys))
+            if not any(is_rounding_of(val, s) for s in src):
                 v.append(
                     Violation(
                         code="UNGROUNDED_FIELD",
@@ -89,11 +134,16 @@ def check_report(report: FractureReport, results: Mapping[str, ToolResult]) -> l
                     )
                 )
         for out in cited:
-            if "fracture_present" in out and out["fracture_present"] != f.fracture_present:
+            stated = getattr(f, "fracture_present", None)
+            if (
+                stated is not None
+                and "fracture_present" in out
+                and out["fracture_present"] != stated
+            ):
                 v.append(
                     Violation(
                         code="CONTRADICTS_TOOL",
-                        detail=f"finding {i}: fracture_present={f.fracture_present} "
+                        detail=f"finding {i}: fracture_present={stated} "
                         f"but tool said {out['fracture_present']}",
                     )
                 )

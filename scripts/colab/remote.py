@@ -4,15 +4,21 @@ Deliberately thin like scripts/kaggle/run.py: all training logic lives in the pa
 action and its inputs arrive as `colab exec --env` variables:
     OA_ACTION  setup | launch | peek | kill
     OA_REPO, OA_SHA        (setup)   clone the public repo, check out the exact pushed commit
-    OA_SHA, OA_CONFIG      (launch)  start training DETACHED, output to /content/train.log
+    OA_SHA, OA_CONFIG      (launch)  start training DETACHED, output to /content/train.log;
+                                     OA_CONFIG may list several configs "a.yaml,b.yaml": they
+                                     run one after another on this VM (a queue: Colab gives one
+                                     GPU session at a time)
     OA_TRAIN_ARGS          (launch)  optional extra args, e.g. --stop-after 800
-    OA_CMD                 (launch)  orthoagent subcommand: train (default) | bench (T-013)
+    OA_CMD                 (launch)  orthoagent subcommand: train (default) | bench (T-013),
+                                     or `shell`: run OA_TRAIN_ARGS as `bash <repo script> ...`
+                                     (e.g. scripts/colab/llm_eval.sh, T-031); OA_CONFIG unused
     OA_TAIL                (peek)    log lines to show (default 15)
 The HF token arrives as the file /content/.hf_token (`colab upload`) and only ever reaches the
 training process's env: never argv, never printed.
 Tested by tests/test_colab_launcher.py (importing this file must stay side-effect free).
 """
 
+import contextlib
 import os
 import re
 import shlex
@@ -44,24 +50,44 @@ def child_env(token_file: str | Path, sha: str, base: dict) -> dict:
         raise SystemExit(f"HF_TOKEN missing: upload it first to {path} (colab upload).")
     if not token.startswith("hf_"):
         raise SystemExit(f"HF_TOKEN in {path} does not look like a Hugging Face token (hf_...).")
-    return {**base, "HF_TOKEN": token, "ORTHOAGENT_GIT_SHA": sha[:7]}
+    # no tqdm bars from checkpoint uploads: they flood train.log (seen in T-021)
+    return {
+        **base,
+        "HF_TOKEN": token,
+        "ORTHOAGENT_GIT_SHA": sha[:7],
+        "HF_HUB_DISABLE_PROGRESS_BARS": "1",
+    }
 
 
 def launch_cmd(
     src: str, config: str, n_gpu: int, log: str, extra: str = "", subcmd: str = "train"
 ) -> list[str]:
-    """A shell wrapper that runs `orthoagent <subcmd>` and appends `OA_EXIT <rc>` to the log."""
-    if subcmd not in ("train", "bench"):
-        raise SystemExit(f"OA_CMD must be train|bench, got {subcmd!r}")
-    train = ["-m", "orthoagent.cli", subcmd, "--config", f"{src}/{config}"]
-    if subcmd == "train":
-        train += ["--output-root", "/content/runs"]
-    train += shlex.split(extra)
-    if n_gpu > 1 and subcmd == "train":
-        train = ["-m", "torch.distributed.run", f"--nproc_per_node={n_gpu}", *train]
-    run = shlex.join([sys.executable, *train])
+    """A shell wrapper that runs `orthoagent <subcmd>` once per config (comma-separated list,
+    in order, continuing after a failure) and appends `OA_EXIT <rc>` to the log: rc is 0 only
+    if every config succeeded."""
+    if subcmd not in ("train", "bench", "shell"):
+        raise SystemExit(f"OA_CMD must be train|bench|shell, got {subcmd!r}")
     q = shlex.quote(log)
-    return ["/bin/bash", "-c", f"cd {shlex.quote(src)} && {run} > {q} 2>&1; echo OA_EXIT $? >> {q}"]
+    if subcmd == "shell":
+        script = shlex.join(["bash", *shlex.split(extra)])
+        return [
+            "/bin/bash",
+            "-c",
+            f"cd {shlex.quote(src)}; : > {q}; {{ {script} >> {q} 2>&1; }}; echo OA_EXIT $? >> {q}",
+        ]
+    parts = [f"cd {shlex.quote(src)}", "rc=0", f": > {q}"]
+    for cfg in [c.strip() for c in config.split(",") if c.strip()]:
+        train = ["-m", "orthoagent.cli", subcmd, "--config", f"{src}/{cfg}"]
+        if subcmd == "train":
+            train += ["--output-root", "/content/runs"]
+        train += shlex.split(extra)
+        if n_gpu > 1 and subcmd == "train":
+            train = ["-m", "torch.distributed.run", f"--nproc_per_node={n_gpu}", *train]
+        run = shlex.join([sys.executable, *train])
+        parts.append(f"echo {shlex.quote('=== OA_CONFIG ' + cfg)} >> {q}")
+        parts.append(f"{{ {run} >> {q} 2>&1 || rc=$?; }}")
+    parts.append(f"echo OA_EXIT $rc >> {q}")
+    return ["/bin/bash", "-c", "; ".join(parts)]
 
 
 def sh(*cmd: str) -> None:
@@ -103,10 +129,18 @@ def peek(tail: int) -> None:
     print(f"STATUS {state}" + ("" if rc is None else f" exit={rc}"), flush=True)
 
 
-def kill() -> None:
-    """SIGKILL the whole training process group: the preemption test of T-012."""
-    pid = int(Path(PID).read_text())
-    os.killpg(pid, signal.SIGKILL)
+KILLED_RC = 137  # 128 + SIGKILL, like a shell reports it
+
+
+def kill(pid_file: str = PID, log: str = LOG) -> None:
+    """SIGKILL the whole training process group (the preemption test of T-012), then mark the
+    log finished: the wrapper died too, so nobody else writes OA_EXIT, and without it the next
+    launch would refuse ("a run is already going")."""
+    pid = int(Path(pid_file).read_text())
+    with contextlib.suppress(ProcessLookupError):  # already dead is fine
+        os.killpg(pid, signal.SIGKILL)
+    with open(log, "a") as f:
+        f.write(f"\nOA_EXIT {KILLED_RC}\n")
     print(f"KILLED process group {pid}", flush=True)
 
 

@@ -109,3 +109,96 @@ enter the hash only when they differ from it, so old configs keep their run id (
 settings are compared with `orthoagent bench` (one process, many variants, no checkpoints); only
 the winning settings go into a new training config.
 **Revisit if** `_HASH_IF_SET` grows long; then version the hash scheme instead.
+
+## D-013: FracAtlas split = official fracture split + region-stratified negatives; uint8 cache
+**Context.** FracAtlas ships an official train/valid/test split for its 719 fractured images
+only (it is a localisation split). Classification needs negatives too. There are no patient
+ids. Decoding JPEGs (some 2304x2880) on a 2-vCPU Colab VM starves the GPU (P-10).
+**Decision.** Keep the official split for fractured images, so detection numbers compare with
+the paper; split the 3,364 non-fractured images seeded (seed 0), stratified by body region, in
+the official proportions (3259/465/359 images). The split lives in `configs/splits/fracatlas.json`
+and is never regenerated. Images are decoded once into a letterboxed 448x448 uint8 cache (+ packed
+masks, + boxes/polygons in cache pixels) mirrored as the private HF dataset
+`Zainul123/orthoagent-data/fracatlas-448`. 59 truncated JPEGs (all non-fractured) get Pillow's
+gray tail blanked, since a gray band would be a label shortcut. Reported numbers use the LAST
+checkpoint (no best-on-val picking), threshold chosen on val (Youden), test scored once.
+**Revisit if** patient ids appear (split by patient) or 448 px proves too coarse for small fractures.
+
+## D-014: OAIZIB-CM split = dataset train/test + seeded 10% val; per-volume uint8 cache
+**Context.** OAIZIB-CM has 404 train / 103 test volumes; we need a val set for in-training
+Dice. Volumes are int16 with varying ranges.
+**Decision.** val = seed-0 random 10% of train (40 cases), in `configs/splits/oaizib.json`. Each
+volume is clipped at its 99.5th percentile and scaled to uint8 (per-volume normalisation), stored
+as one .npy per case. Patches are cartilage-centred with probability 0.67; left-right flips are
+allowed because a mirrored right knee is a valid left knee (medial stays medial).
+**Revisit if** intensity normalisation hurts cross-site generalisation (use z-scoring instead).
+
+## D-015: MedGemma 2 E4B (Q4 GGUF) on llama.cpp; LLM evals run on a Colab GPU
+**Context.** T-030. MedGemma 2 (Gemma 4 architecture, 2026-12-01) is the target model. Google's
+safetensors are gated (HAI-DEF terms, needs a click by the account owner); Unsloth's GGUF mirror
+is not. On the 16 GB laptop (4 cores) the model runs at ~20 tok/s prompt and ~3.5 tok/s
+generation, and it emits a reasoning trace before every tool call: 1-2 min per case, minutes
+under CPU contention. Colab allows one session per GPU type at the same time (a T4 and an L4 ran
+in parallel on 2026-12-07).
+**Decision.** Runtime = llama.cpp `llama-server --jinja` (prebuilt binaries, no sudo, OpenAI
+tool calls parsed from the GGUF's own template). The laptop proves the offline path; eval grids
+run on a Colab GPU via `scripts/colab/llm_eval.sh` (reasoning on and off). This answers the open
+question "which local runtime": llama.cpp.
+**Revisit if** Ollama gains something we need (model management) or tool parsing breaks.
+
+## D-016: the fracture tool fuses classifier and detector by mean probability
+**Context.** T-025. The classifier (T-021) and the CenterNet detector (T-023) score fractures
+about equally well (val AUROC 0.881 / 0.892) but fail on different images: the classifier
+collapses on composite multi-view and mixed-region images, the detector does not.
+**Decision.** `detect_fracture` with both models reports probability = mean(classifier
+probability, detector peak score), with no tuned weights. Operating threshold 0.084 = Youden on
+val. Val AUROC 0.910; test AUROC 0.933, sens 0.78 / spec 0.89 at the val threshold
+(docs/experiments/T-023.md). The box comes from the detector and is reported only when the fused
+score is positive. The rule was first noticed on test, then confirmed on val before adoption.
+**Revisit if** a stacked/learned fusion or a single multi-task model beats it on val.
+
+## D-017: lenient on report format, strict on report content
+**Context.** T-031: base MedGemma 2's first failures cited the RIGHT call id, but as a string
+(`"evidence": "c1"`) instead of a list. Counting that as "unparseable" measures JSON pedantry,
+not grounding.
+**Decision.** The report parser coerces a lone evidence string into a one-item list. Nothing else
+is coerced: a wrong id, an invented or rounded-wrong number, a contradiction, or missing keys stay
+violations. Eval rows store the full message trajectory, so any run can be re-graded offline
+when the gate changes.
+**Revisit if** another format slip shows up often: decide per case, always keeping content strict.
+
+## D-018: knee KL grading uses the Chen 2018 dataset and its own split
+**Context.** T-044 needs knee radiographs with Kellgren-Lawrence grades. The Chen 2018 dataset
+(Mendeley, CC BY 4.0, from OAI; mirrored on Kaggle) has 224 px knee crops in train/val/test plus
+an `auto_test` set cropped by the authors' detector.
+**Decision.** Use it with its official split: no OAI patient appears in two of train/val/test
+(checked on the 7-digit OAI id with the L/R suffix stripped; a first check that compared whole
+file stems was wrong and was redone), so it is patient-level. Report test QWK (headline),
+accuracy, MAE in grades and AUROC for KL>=2. `auto_test` is the SAME 811 test patients with
+automatic crops: report it only as a crop-robustness check, never as independent test data. Plain cross-entropy first; ordinal losses come later, only if
+QWK says they're worth it. Cache `data/kneekl-224`, mirrored at `Zainul123/orthoagent-data/kneekl-224`.
+**Revisit if** we get OAI access directly (larger, multi-visit, needs a patient-level split).
+
+## D-019: fine-tune Gemma 4 E4B-it (not MedGemma 2) as the student; mask tool outputs
+
+**Context.** T-034 calls for QLoRA on the E4B agent model. MedGemma 2 E4B's safetensors are gated
+behind Google's HAI-DEF terms, which only the account owner can accept. Third-party re-uploads
+would get around that gate, so we don't use them. The base MedGemma 2 (GGUF) leaves a measurable
+gap to the rule teacher on synthetic scenarios (2026-12-08: injection 17/20, tool_error 8/10 vs
+the teacher's 100%), so D-005's "fine-tune only if the base underperforms" condition is met.
+
+**Decision.** The student is `unsloth/gemma-4-E4B-it`: Apache-2.0, ungated, the same E4B size
+and Gemma chat/tool template family. Recipe: Unsloth QLoRA (4-bit, r=16, language layers only),
+trained on SFT v2 (`orthoagent sft-mix`: v1's 4000 X-ray trajectories re-posed under the
+combined prompt with every module's tools, plus 397 knee-MRI and 867 knee-X-ray teacher runs; so
+one student serves both modules, T-046), about one epoch (650 steps x 8). Labels cover only the model's own text: tool calls, the
+`<|tool_response>` hand-over token and the final report. Gemma renders tool RESULTS inside the
+model turn, so plain "train on responses" would teach the student to predict tool outputs, which
+is exactly the fabrication the grounding gate exists to stop. Those spans are masked
+(`evals/sft.train_spans`, tested on the real tokenizer). Checkpoints go to a private Hub repo
+every 50 steps, so a lost VM resumes. The q4_k_m GGUF is evaluated with the same llm_eval.sh as
+the base models. The comparison is: base Gemma 4 vs SFT Gemma 4 (the effect of our data), with
+MedGemma 2 base as the medical-pretraining reference.
+
+**Revisit** if the owner accepts the HAI-DEF terms: the same script trains MedGemma 2
+(`--model`), with no other changes.

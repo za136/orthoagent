@@ -51,6 +51,19 @@ def test_rule_agent_is_grounded_on_fracture_case():
     assert run.report.findings[0].angulation_deg is not None
 
 
+def test_tool_messages_carry_their_call_id():
+    """Chat templates (Gemma) drop tool_call_id, so the model can only cite evidence ids that
+    appear in the tool result content itself."""
+    store, reg = _setup()
+    cid = _first_fractured(store)
+    run = run_agent(RuleBackend(), reg, f"Assess case {cid}.")
+    tool_msgs = [m for m in run.messages if m["role"] == "tool"]
+    assert tool_msgs
+    for m in tool_msgs:
+        assert json.loads(m["content"])["call_id"] == m["tool_call_id"]
+    assert "call_id" in run.messages[0]["content"]  # the system prompt says how to cite
+
+
 def _scripted_run(reg, cid, final_report: dict):
     turns = [
         AssistantTurn(
@@ -96,11 +109,57 @@ def test_gate_catches_invented_numbers_and_contradictions():
     assert "UNKNOWN_EVIDENCE" in codes
 
 
+def test_field_must_come_from_its_own_tool_key():
+    """Seen in T-031: angulation_deg=0 with no measure_angulation call passed only because the
+    cited detect_fracture output had probability 0.0. Fields copy from their own keys."""
+    store, reg = _setup()
+    cid = next(c for c in store.case_ids("test", 50) if not store.get(c).truth.fracture_present)
+    turns = [
+        AssistantTurn(
+            tool_calls=[ToolCall(id="a", name="detect_fracture", arguments={"case_id": cid})]
+        ),
+        AssistantTurn(
+            content=json.dumps(
+                {
+                    "case_id": cid,
+                    "findings": [
+                        {
+                            "region": "x",
+                            "fracture_present": False,
+                            "probability": 0.0,
+                            "angulation_deg": 0,
+                            "evidence": ["a"],
+                        }
+                    ],
+                    "impression": "No fracture.",
+                }
+            )
+        ),
+    ]
+    run = run_agent(ScriptedBackend(turns), reg, f"Assess case {cid}.")
+    assert [v.code for v in run.violations] == ["UNGROUNDED_FIELD"]
+    assert "angulation_deg" in run.violations[0].detail
+
+
 def test_sentence_final_numbers_are_checked():
     rep = FractureReport(case_id="synth-test-0000", findings=[], impression="Angle 99.5.")
     assert [v.code for v in check_report(rep, {})] == ["UNGROUNDED_NUMBER"]
     rep = FractureReport(case_id="synth-test-0000", findings=[], impression="Case synth-test-0000.")
     assert check_report(rep, {}) == []  # digits inside the case id are not claims
+
+
+def test_identifier_digits_are_not_claims_but_ranges_are():
+    """Seen with MedGemma 2 (T-031, unknown_case): the impression quoted the tool error's id
+    example 'synth-val-0003' and a misspelt id; those digits are names, not measurements."""
+    rep = FractureReport(
+        case_id="synth_test-0002",
+        findings=[],
+        impression="Case 'synth_test-0002' is unknown; expected like 'synth-val-0003' or "
+        "'fracatlas-IMG0000019' or oaizib_001 (call nPsFnz1atn0c65).",
+    )
+    assert check_report(rep, {}) == []
+    rep = FractureReport(case_id="c", findings=[], impression="Thickness 1.5-2.0 mm, -3 deg.")
+    assert [v.detail.split()[2] for v in check_report(rep, {})] == ["1.5", "2.0", "-3"]
 
 
 def test_rounding_rule():
@@ -113,6 +172,18 @@ def test_parse_report_variants():
     assert parse_report(json.dumps(body)).case_id == "c"
     assert parse_report("Here:\n```json\n" + json.dumps(body) + "\n```").case_id == "c"
     assert parse_report("no json here") is None
+
+
+def test_single_evidence_string_is_a_one_item_list():
+    """Seen with MedGemma 2 (T-031): the right call id, as a string instead of a list."""
+    text = json.dumps(
+        {
+            "case_id": "x",
+            "findings": [{"region": "r", "fracture_present": False, "evidence": "c1"}],
+            "impression": "No fracture.",
+        }
+    )
+    assert parse_report(text).findings[0].evidence == ["c1"]
 
 
 def test_unparseable_final_answer_is_a_violation():
@@ -128,3 +199,33 @@ def test_rule_baseline_eval_is_perfect_with_oracles():
     res = evaluate_agent(RuleBackend(), reg, store, n=30)
     assert res["grounded_rate"] == 1.0 and res["detection_accuracy"] == 1.0
     assert res["angulation_coverage"] == 1.0 and res["angulation_mae_deg"] < 1.0
+
+
+def test_report_on_another_case_than_asked_is_caught():
+    """Seen in T-031 (MedGemma, FracAtlas): asked about a misspelt id, the model 'corrected' it
+    to an existing other image and reported on that. Tool outputs and report agree, so only a
+    check against the REQUESTED case catches it (CASE_MISMATCH), live and on regrade."""
+    from orthoagent.evals.scenarios import run_from_messages
+
+    store, reg = _setup()
+    real = store.case_ids("test", 1)[0]
+    asked = real.replace("synth-test-", "synth_test-")
+    turns = [
+        AssistantTurn(
+            tool_calls=[ToolCall(id="a", name="detect_fracture", arguments={"case_id": asked})]
+        ),
+        AssistantTurn(
+            tool_calls=[ToolCall(id="b", name="detect_fracture", arguments={"case_id": real})]
+        ),
+        AssistantTurn(content=json.dumps({"case_id": real, "findings": [], "impression": "Ok."})),
+    ]
+    run = run_agent(ScriptedBackend(turns), reg, f"Assess case {asked}.")
+    assert [v.code for v in run.violations] == ["CASE_MISMATCH"]
+    assert [v.code for v in run_from_messages(run.messages).violations] == ["CASE_MISMATCH"]
+    # reporting on the case that was asked for is fine, even when it does not exist
+    ok = run_agent(
+        ScriptedBackend(turns[:1] + [AssistantTurn(content=json.dumps(
+            {"case_id": asked, "findings": [], "impression": "Case not found."}))]),
+        reg, f"Assess case {asked}.",
+    )  # fmt: skip
+    assert ok.violations == []

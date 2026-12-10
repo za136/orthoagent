@@ -1,19 +1,40 @@
-"""The agent's output contract: a structured report whose every number cites a tool call."""
+"""The agents' output contracts: structured reports whose every number cites a tool call.
+
+FractureReport (Module A, X-ray) and KneeReport (Module B, MRI) share the shape the grounding
+gate relies on: case_id, findings (each with `evidence` = call_ids), impression.
+"""
 
 from __future__ import annotations
 
 import json
 import re
+from typing import TypeVar
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+
+def _one_or_many(v):
+    """D-017: a lone call_id string means a one-item list. Format slack, never content slack."""
+    return [v] if isinstance(v, str) else v
 
 
 class Finding(BaseModel):
     region: str = Field(description="Anatomical region or 'unspecified'.")
     fracture_present: bool
-    probability: float | None = Field(None, description="Copied from detect_fracture.")
-    angulation_deg: float | None = Field(None, description="Copied from measure_angulation.")
+    # json_schema_extra "from": the tool output keys a field may copy (the gate enforces it)
+    probability: float | None = Field(
+        None,
+        description="Copied from detect_fracture.",
+        json_schema_extra={"from": ["probability"]},
+    )
+    angulation_deg: float | None = Field(
+        None,
+        description="Copied from measure_angulation.",
+        json_schema_extra={"from": ["angulation_deg"]},
+    )
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
+
+    _evidence_list = field_validator("evidence", mode="before")(_one_or_many)
 
 
 class FractureReport(BaseModel):
@@ -22,11 +43,53 @@ class FractureReport(BaseModel):
     impression: str = Field(description="One or two plain sentences. Numbers only from tools.")
 
 
+class KneeFinding(BaseModel):
+    structure: str = Field(
+        description="femoral_cartilage | medial_tibial_cartilage | lateral_tibial_cartilage | "
+        "knee_xray (for a KL grade)."
+    )
+    status: str = Field(description="The tool's status: OK, NOT_FOUND, NO_BONE, ...")
+    mean_thickness_mm: float | None = Field(
+        None,
+        description="Copied from cartilage_thickness.",
+        json_schema_extra={"from": ["mean_mm"]},
+    )
+    p5_thickness_mm: float | None = Field(
+        None, description="5th percentile, copied.", json_schema_extra={"from": ["p5_mm"]}
+    )
+    pct_below_thin: float | None = Field(
+        None,
+        description="% of points below the thin cut-off.",
+        json_schema_extra={"from": ["pct_below_thin"]},
+    )
+    kl_grade: int | None = Field(
+        None,
+        description="Copied from kl_grade (knee X-ray).",
+        json_schema_extra={"from": ["grade"]},
+    )
+    grade_probability: float | None = Field(
+        None, description="Copied from kl_grade.", json_schema_extra={"from": ["probability"]}
+    )
+    evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
+
+    _evidence_list = field_validator("evidence", mode="before")(_one_or_many)
+
+
+class KneeReport(BaseModel):
+    case_id: str
+    findings: list[KneeFinding]
+    impression: str = Field(description="One or two plain sentences. Numbers only from tools.")
+
+
+R = TypeVar("R", bound=BaseModel)
+
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
-def parse_report(text: str | None) -> FractureReport | None:
-    """Extract a FractureReport from model text: a ```json block, or the outermost {...}."""
+def parse_report(text: str | None, model: type[R] | tuple = FractureReport) -> R | None:  # type: ignore[assignment]
+    """Extract a report (default FractureReport) from model text: a ```json block, or the
+    outermost {...}. `model` may be a tuple of contracts (T-046): the first that validates wins."""
+    models = model if isinstance(model, tuple) else (model,)
     if not text:
         return None
     candidates = [m.group(1) for m in _JSON_BLOCK.finditer(text)]
@@ -34,7 +97,12 @@ def parse_report(text: str | None) -> FractureReport | None:
         candidates.append(text[text.index("{") : text.rindex("}") + 1])
     for c in candidates:
         try:
-            return FractureReport.model_validate(json.loads(c))
-        except (json.JSONDecodeError, ValidationError):
+            data = json.loads(c)
+        except json.JSONDecodeError:
             continue
+        for m in models:
+            try:
+                return m.model_validate(data)
+            except ValidationError:
+                continue
     return None

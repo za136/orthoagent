@@ -1,45 +1,190 @@
 """Predictors backed by models WE trained: drop-in replacements for the oracles in xray_tools.
 
-ModelFracturePredictor loads a run directory (or a checkpoint file) produced by the trainer and
-answers detect_fracture with the classifier's softmax probability. torch is imported lazily so
-the agent can run with oracles on a machine without the ML stack.
+    ModelFracturePredictor     classifier run -> softmax probability (no box)       T-021
+    DetectorFracturePredictor  CenterNet run  -> top peak score + its box           T-023
+    ModelKneeSegmenter         3D U-Net run -> label volume for the knee tools        T-045
+    ModelKLGrader              KL classifier run -> grade probabilities (kl_grade)   T-044
+    EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
+                               box from the detector when the fused score says "fracture" T-025
+
+Each loads a run directory (or a checkpoint file) produced by the trainer. Boxes come out in
+the model's input pixels (the cache for FracAtlas); the tool maps them to original pixels.
+torch is imported lazily so the agent can run with oracles on a machine without the ML stack.
+Thresholds are operating points chosen on VAL (`orthoagent eval-model` prints the Youden one).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+
 from orthoagent.tools.xray_tools import Case
+
+
+def _load(run_or_ckpt: str | Path, device: str):
+    import torch
+
+    from orthoagent.core.checkpoint import CheckpointManager
+    from orthoagent.core.config import RunConfig
+
+    p = Path(run_or_ckpt)
+    ckpt = CheckpointManager(p / "checkpoints").latest() if p.is_dir() else p
+    if ckpt is None:
+        raise FileNotFoundError(f"no checkpoint under {p}")
+    state = CheckpointManager.load(ckpt, map_location=device)
+    cfg = RunConfig.model_validate(state["config"])
+    return torch, cfg, state, f"model:{state['run_id']}@step{state['step']}"
+
+
+def _check_size(case: Case, want: int) -> None:
+    h, w = case.image.shape
+    if (h, w) != (want, want):
+        raise ValueError(f"image is {h}x{w}; model trained on {want}x{want}")
 
 
 class ModelFracturePredictor:
     def __init__(
         self, run_or_ckpt: str | Path, *, threshold: float = 0.5, device: str = "cpu"
     ) -> None:
-        import torch
-
-        from orthoagent.core.checkpoint import CheckpointManager
-        from orthoagent.core.config import RunConfig
         from orthoagent.models.classifier import build_classifier
 
-        p = Path(run_or_ckpt)
-        ckpt = CheckpointManager(p / "checkpoints").latest() if p.is_dir() else p
-        if ckpt is None:
-            raise FileNotFoundError(f"no checkpoint under {p}")
-        state = CheckpointManager.load(ckpt, map_location=device)
-        self.cfg = RunConfig.model_validate(state["config"])
-        self.model = build_classifier(self.cfg.model).to(device).eval()
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "classification":
+            raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not classification")
+        arch = self.cfg.model.model_copy(update={"pretrained": False})  # weights from ckpt
+        self.model = build_classifier(arch).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.threshold, self.device, self._torch = threshold, device, torch
-        self.name = f"model:{state['run_id']}@step{state['step']}"
 
-    def predict(self, case: Case) -> dict:
+    def probability(self, case: Case) -> float:
+        _check_size(case, self.cfg.data.image_size)
         torch = self._torch
-        h, w = case.image.shape
-        want = self.cfg.data.image_size
-        if (h, w) != (want, want):
-            raise ValueError(f"image is {h}x{w}; model trained on {want}x{want}")
         with torch.no_grad():
             x = torch.from_numpy(case.image)[None, None].to(self.device)
-            prob = float(self.model(x).softmax(-1)[0, 1])
+            return float(self.model(x).softmax(-1)[0, 1])
+
+    def predict(self, case: Case) -> dict:
+        prob = self.probability(case)
         return {"fracture_present": prob >= self.threshold, "probability": prob, "box_xyxy": None}
+
+
+class DetectorFracturePredictor:
+    def __init__(
+        self, run_or_ckpt: str | Path, *, threshold: float = 0.3, device: str = "cpu"
+    ) -> None:
+        from orthoagent.models.dense import CenterNet
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "detection":
+            raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not detection")
+        backbone = self.cfg.model.name.removeprefix("centernet_")
+        self.model = CenterNet(backbone).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.threshold, self.device, self._torch = threshold, device, torch
+
+    def boxes(self, case: Case, k: int = 5) -> list[tuple[list[float], float]]:
+        """Top-k (box_xyxy in model px, score), best first."""
+        from orthoagent.models.dense import decode_centernet
+
+        _check_size(case, self.cfg.data.image_size)
+        torch = self._torch
+        with torch.no_grad():
+            x = torch.from_numpy(case.image)[None, None].to(self.device)
+            det = decode_centernet(self.model(x), k=k)[0].cpu().numpy()
+        return [([float(v) for v in d[:4]], float(d[4])) for d in det]
+
+    def predict(self, case: Case) -> dict:
+        box, score = self.boxes(case, k=1)[0]
+        present = score >= self.threshold
+        return {
+            "fracture_present": present,
+            "probability": score,
+            "box_xyxy": box if present else None,
+        }
+
+
+class EnsemblePredictor:
+    """Fused score = mean(classifier probability, detector peak score); the detector says where.
+
+    D-016: on FracAtlas val the mean beats both members (AUROC 0.910 vs 0.881 / 0.892), with no
+    tuned weights. `threshold` applies to the fused score; it defaults to the classifier's.
+    """
+
+    def __init__(self, classifier, detector, *, threshold: float | None = None):
+        self.classifier, self.detector = classifier, detector
+        self.threshold = classifier.threshold if threshold is None else threshold
+        self.name = f"{classifier.name}+{detector.name}"
+
+    def predict(self, case: Case) -> dict:
+        p_cls = self.classifier.probability(case)
+        box, p_det = self.detector.boxes(case, k=1)[0]
+        prob = (p_cls + p_det) / 2
+        present = prob >= self.threshold
+        return {
+            "fracture_present": present,
+            "probability": prob,
+            "box_xyxy": box if present else None,
+        }
+
+
+class ModelKneeSegmenter:
+    """Our 3D U-Net run (T-041) as the knee tools' segmenter: sliding-window labels per volume.
+
+    Same input normalisation as training (uint8 cache / 255). On CPU a whole knee takes minutes;
+    use device="cuda" for evals.
+    """
+
+    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu", overlap: float = 0.5):
+        from orthoagent.models.unet3d import UNet3D
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "segmentation3d":
+            raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not segmentation3d")
+        m = self.cfg.model
+        self.n_classes = 6
+        self.model = UNet3D(n_classes=self.n_classes, base=m.base_channels).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.device, self.overlap, self._torch = device, overlap, torch
+
+    def segment(self, case) -> np.ndarray:
+        from orthoagent.models.unet3d import sliding_window
+
+        torch = self._torch
+        x = torch.from_numpy(np.asarray(case.image, np.float32) / 255.0)[None].to(self.device)
+        ac = torch.autocast("cuda", dtype=torch.float16) if self.device.startswith("cuda") else None
+        with torch.no_grad():
+            probs = sliding_window(
+                self.model,
+                x,
+                tuple(self.cfg.data.patch_size),
+                n_classes=self.n_classes,
+                overlap=self.overlap,
+                autocast=ac,
+            )
+        return probs.argmax(0).to(torch.uint8).cpu().numpy()
+
+
+class ModelKLGrader:
+    """Our KL-grade classifier run (T-044) behind the kl_grade tool: softmax over grades 0-4."""
+
+    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu") -> None:
+        from orthoagent.models.classifier import build_classifier
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "classification" or self.cfg.model.num_classes != 5:
+            raise ValueError(f"{run_or_ckpt} is not a 5-grade classification run")
+        arch = self.cfg.model.model_copy(update={"pretrained": False})
+        self.model = build_classifier(arch).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.device, self._torch = device, torch
+
+    def probabilities(self, case) -> list[float]:
+        torch = self._torch
+        img = np.asarray(case.image, np.float32) / 255.0
+        x = torch.from_numpy(img)[None, None].to(self.device)
+        size = self.cfg.data.image_size
+        if x.shape[-1] != size:
+            x = torch.nn.functional.interpolate(x, size=(size, size), mode="bilinear")
+        with torch.no_grad():
+            return self.model(x).float().softmax(-1)[0].cpu().tolist()

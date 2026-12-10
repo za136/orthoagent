@@ -8,6 +8,16 @@ tools        print the agent tool schemas (what the LLM sees)
 agent        run the agent on one case and print the report + grounding result
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
+prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
+eval-scenarios  T-032 harder agent eval: pass rate per scenario type
+ask          T-046: one agent for X-ray and knee cases (the case id picks the tools)
+regrade      re-score stored eval-scenarios rows (with trajectories) under the current gate
+sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
+knee-agent   the knee agent (Module B) on one MRI: segment_knee + cartilage_thickness
+eval-knee-agent  knee agent reports vs manual-label thickness
+eval-knee    score a knee 3D run: per-structure Dice + cartilage thickness error vs manual labels
+prep-kneekl  build the knee KL X-ray cache from the Chen 2018 zip (T-044)
+eval-model   score a trained run on a split: per-image JSONL + summary by region/view/hardware
 """
 
 from __future__ import annotations
@@ -16,24 +26,62 @@ import argparse
 import json
 import sys
 import tempfile
+from pathlib import Path
 
 
-def _registry(args: argparse.Namespace):
-    from orthoagent.tools.xray_tools import (
-        OracleFracturePredictor,
-        OracleFragmentSegmenter,
-        SyntheticCaseStore,
-        build_xray_registry,
-    )
+def _predictor(args: argparse.Namespace):
+    """(predictor, model configs) built once per process and cached on args."""
+    if getattr(args, "_pred", None) is not None:
+        return args._pred
+    from orthoagent.tools.xray_tools import OracleFracturePredictor
 
-    store = SyntheticCaseStore(size=args.size, seed=args.seed)
-    predictor = OracleFracturePredictor()
+    predictor, cfgs = OracleFracturePredictor(), []
+    classifier = None
     if getattr(args, "checkpoint", None):
         from orthoagent.tools.predictors import ModelFracturePredictor
 
-        predictor = ModelFracturePredictor(args.checkpoint)
-        store = SyntheticCaseStore(size=predictor.cfg.data.image_size, seed=args.seed)
-    return store, build_xray_registry(store, predictor, OracleFragmentSegmenter())
+        classifier = ModelFracturePredictor(args.checkpoint, threshold=args.threshold)
+        predictor = classifier
+        cfgs.append(classifier.cfg)
+    if getattr(args, "detector", None):
+        from orthoagent.tools.predictors import DetectorFracturePredictor, EnsemblePredictor
+
+        detector = DetectorFracturePredictor(args.detector, threshold=args.det_threshold)
+        predictor = EnsemblePredictor(classifier, detector) if classifier else detector
+        cfgs.append(detector.cfg)
+    args._pred = (predictor, cfgs)
+    return args._pred
+
+
+def _store(args: argparse.Namespace):
+    if getattr(args, "_store", None) is not None:
+        return args._store
+    from orthoagent.tools.xray_tools import FracAtlasCaseStore, SyntheticCaseStore
+
+    if args.dataset == "fracatlas":
+        from orthoagent.data.fracatlas import ensure_cache
+
+        args._store = FracAtlasCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
+    else:
+        _, cfgs = _predictor(args)
+        size = cfgs[0].data.image_size if cfgs else args.size
+        args._store = SyntheticCaseStore(size=size, seed=args.seed)
+    return args._store
+
+
+def _registry(args: argparse.Namespace):
+    """(store, fresh registry). Cheap after the first call: models and cache are cached."""
+    from orthoagent.tools.xray_tools import (
+        OracleFragmentSegmenter,
+        UnavailableFragmentSegmenter,
+        build_xray_registry,
+    )
+
+    store = _store(args)
+    segmenter = (
+        UnavailableFragmentSegmenter() if args.dataset == "fracatlas" else OracleFragmentSegmenter()
+    )
+    return store, build_xray_registry(store, _predictor(args)[0], segmenter)
 
 
 def _backend(args: argparse.Namespace):
@@ -105,6 +153,100 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0 if all(r["status"] == "ok" for r in rows) else 1
 
 
+def cmd_prep_kneekl(args: argparse.Namespace) -> int:
+    from orthoagent.data.kneekl import prepare
+
+    print(json.dumps(prepare(args.src, args.out)))
+    return 0
+
+
+def cmd_prep_fracatlas(args: argparse.Namespace) -> int:
+    from orthoagent.data.fracatlas import make_split, prepare, read_official_split, read_source
+
+    split_file = Path(args.split_file)
+    if split_file.exists():  # committed split: never regenerated (module A doc)
+        split = json.loads(split_file.read_text())["splits"]
+    else:
+        split = make_split(read_source(args.src), read_official_split(args.src), seed=0)
+        split_file.parent.mkdir(parents=True, exist_ok=True)
+        doc = {
+            "dataset": "fracatlas",
+            "rule": "official split for fractured images; non-fractured: seed-0 random split "
+            "stratified by region with the official proportions (D-013)",
+            "counts": {k: len(v) for k, v in split.items()},
+            "splits": split,
+        }
+        split_file.write_text(json.dumps(doc, indent=1) + "\n")
+        print(f"wrote new split file {split_file}: commit it")
+    print(json.dumps(prepare(args.src, args.out, size=args.size, split=split), indent=2))
+    return 0
+
+
+def cmd_eval_model(args: argparse.Namespace) -> int:
+    import numpy as np
+
+    from orthoagent.train.evaluate import (
+        load_run,
+        predict_kl_split,
+        predict_split,
+        summarize,
+        summarize_kl,
+        write_jsonl,
+        youden_threshold,
+    )
+
+    if load_run(args.run)[0].data.name == "kneekl":  # T-044: grades, no threshold
+        info, rows = predict_kl_split(args.run, args.split, data_root=args.data_root)
+        if args.out:
+            write_jsonl(rows, args.out)
+        text = json.dumps({**info, **summarize_kl(rows)}, indent=2)
+        if args.summary:
+            Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.summary).write_text(text + "\n")
+        print(text)
+        return 0
+    threshold = None
+    if args.split != "val":  # operating point chosen on val, applied unchanged to test
+        _, val_rows = predict_split(args.run, "val", data_root=args.data_root)
+        threshold = youden_threshold(
+            np.array([r["score"] for r in val_rows]), np.array([r["label"] for r in val_rows])
+        )
+    info, rows = predict_split(args.run, args.split, data_root=args.data_root)
+    if args.out:
+        write_jsonl(rows, args.out)
+    summary = {**info, **summarize(rows, info["task"], threshold)}
+    text = json.dumps(summary, indent=2)
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(text + "\n")
+    print(text)
+    return 0
+
+
+def cmd_eval_knee(args: argparse.Namespace) -> int:
+    from orthoagent.tools.cartilage import STRUCTURES, cartilage_thickness
+    from orthoagent.train.evaluate_knee import eval_knee, summarize_knee, write
+
+    structures = tuple(STRUCTURES)
+    info, rows = eval_knee(
+        args.run,
+        args.split,
+        limit=args.limit or None,
+        data_root=args.data_root,
+        thickness=cartilage_thickness,
+        structures=structures,
+    )
+    if args.out:
+        write(rows, args.out)
+    summary = {**info, **summarize_knee(rows, structures)}
+    text = json.dumps(summary, indent=2)
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(text + "\n")
+    print(text)
+    return 0
+
+
 def cmd_run_id(args: argparse.Namespace) -> int:
     from orthoagent.core.config import load_config, run_id
 
@@ -144,11 +286,326 @@ def cmd_agent(args: argparse.Namespace) -> int:
     return 0 if run.grounded else 1
 
 
+def _knee(args: argparse.Namespace):
+    """(store, registry, backend) for Module B. --segmenter: a 3D U-Net run, else manual labels."""
+    from orthoagent.agent.backends import KneeRuleBackend, OpenAICompatBackend
+    from orthoagent.data.oaizib import ensure_cache
+    from orthoagent.tools.knee_tools import (
+        KneeCaseStore,
+        OracleKneeSegmenter,
+        build_knee_registry,
+    )
+
+    store = KneeCaseStore(str(ensure_cache(args.data_root, args.hub_dataset)))
+    if args.segmenter:
+        from orthoagent.tools.predictors import ModelKneeSegmenter
+
+        seg = ModelKneeSegmenter(args.segmenter, device=args.device)
+    else:
+        seg = OracleKneeSegmenter()
+    backend = (
+        KneeRuleBackend()
+        if args.backend == "rule"
+        else OpenAICompatBackend(args.base_url, args.model)
+    )
+    return store, _with_kl(args, build_knee_registry(store, seg)), backend
+
+
+def _with_kl(args: argparse.Namespace, reg):
+    """Add kl_grade (knee X-rays, T-044) when the KL cache is available (local or on the Hub)."""
+    from orthoagent.data.kneekl import ensure_cache
+    from orthoagent.tools.knee_tools import KneeXrayStore, OracleKLGrader, build_kl_registry
+    from orthoagent.tools.registry import merge_registries
+
+    try:
+        root = ensure_cache(args.kl_root, args.kl_hub)
+    except Exception as e:  # noqa: BLE001 - knee MRI tools still work without it
+        print(f"[kl_grade unavailable: {type(e).__name__}: {e}]", file=sys.stderr)
+        return reg
+    if args.kl_grader:
+        from orthoagent.tools.predictors import ModelKLGrader
+
+        grader = ModelKLGrader(args.kl_grader, device=args.device)
+    else:
+        grader = OracleKLGrader()
+    return merge_registries(reg, build_kl_registry(KneeXrayStore(str(root)), grader))
+
+
+def cmd_knee_agent(args: argparse.Namespace) -> int:
+    from orthoagent.agent.loop import KNEE_SYSTEM_PROMPT, run_agent
+    from orthoagent.agent.report import KneeReport
+
+    _, reg, backend = _knee(args)
+    run = run_agent(
+        backend,
+        reg,
+        f"Measure the cartilage thickness in knee MRI {args.case}.",
+        system_prompt=KNEE_SYSTEM_PROMPT,
+        report_model=KneeReport,
+    )
+    for r in run.results.values():
+        print(f"tool {r.call_id} {r.tool}({r.args}) -> {json.dumps(r.for_llm())}")
+    print(run.final_text)
+    print(
+        "GROUNDED" if run.grounded else f"NOT GROUNDED: {[v.model_dump() for v in run.violations]}"
+    )
+    return 0 if run.grounded else 1
+
+
+def cmd_eval_knee_agent(args: argparse.Namespace) -> int:
+    from orthoagent.evals.knee_eval import evaluate_knee_agent
+
+    store, reg, backend = _knee(args)
+    extra = {}
+    if args.combined:  # T-046: X-ray tools offered too (as distractors), combined prompt
+        from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+        from orthoagent.agent.report import FractureReport, KneeReport
+        from orthoagent.tools.registry import merge_registries
+        from orthoagent.tools.xray_tools import (
+            OracleFracturePredictor,
+            OracleFragmentSegmenter,
+            SyntheticCaseStore,
+            build_xray_registry,
+        )
+
+        xs = SyntheticCaseStore(size=64)
+        knee_reg = reg
+        reg = merge_registries(
+            knee_reg,
+            build_xray_registry(xs, OracleFracturePredictor(), OracleFragmentSegmenter()),
+        )
+        extra = {
+            "system_prompt": COMBINED_SYSTEM_PROMPT,
+            "report_model": (FractureReport, KneeReport),
+        }
+    res = evaluate_knee_agent(
+        backend, reg, store, n=args.n, split=args.split, out_jsonl=args.out, **extra
+    )
+    print(json.dumps(res, indent=2))
+    if args.summary:
+        Path(args.summary).write_text(json.dumps(res, indent=2) + "\n")
+    return 0
+
+
+def cmd_regrade(args: argparse.Namespace) -> int:
+    from orthoagent.evals.scenarios import regrade, summarize_scenarios
+
+    rows = [json.loads(line) for line in Path(args.rows).read_text().splitlines() if line.strip()]
+    store, _ = _registry(args)
+    new = regrade(rows, store)
+    changed = sum(a["passed"] != b["passed"] for a, b in zip(rows, new, strict=True))
+    res = {**summarize_scenarios(new, args.backend_name), "regraded_changed": changed}
+    if args.out:
+        Path(args.out).write_text("".join(json.dumps(r) + "\n" for r in new))
+    text = json.dumps(res, indent=2)
+    if args.summary:
+        Path(args.summary).write_text(text + "\n")
+    print(text)
+    return 0
+
+
+def _knee_registry(args: argparse.Namespace):
+    """Knee tools for --combined runs (cached on args: the 3D model loads once)."""
+    if getattr(args, "_knee_reg_parts", None) is None:
+        from orthoagent.data.oaizib import ensure_cache
+        from orthoagent.tools.knee_tools import KneeCaseStore, OracleKneeSegmenter
+
+        store = KneeCaseStore(str(ensure_cache(args.knee_root, args.knee_hub)))
+        if args.segmenter:
+            from orthoagent.tools.predictors import ModelKneeSegmenter
+
+            seg = ModelKneeSegmenter(args.segmenter, device=args.device)
+        else:
+            seg = OracleKneeSegmenter()
+        args._knee_reg_parts = (store, seg)
+    from orthoagent.tools.knee_tools import build_knee_registry
+
+    return _with_kl(args, build_knee_registry(*args._knee_reg_parts))
+
+
+def _combined_registry(args: argparse.Namespace):
+    from orthoagent.tools.registry import merge_registries
+
+    return merge_registries(_registry(args)[1], _knee_registry(args))
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    """T-046: one agent, both modules: the case id decides which tools it needs."""
+    from orthoagent.agent.backends import OpenAICompatBackend, RouterRuleBackend
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT, run_agent
+    from orthoagent.agent.report import FractureReport, KneeReport
+
+    backend = (
+        RouterRuleBackend()
+        if args.backend == "rule"
+        else OpenAICompatBackend(args.base_url, args.model)
+    )
+    run = run_agent(
+        backend,
+        _combined_registry(args),
+        args.question or f"Please assess case {args.case}.",
+        system_prompt=COMBINED_SYSTEM_PROMPT,
+        report_model=(FractureReport, KneeReport),
+    )
+    for r in run.results.values():
+        print(f"tool {r.call_id} {r.tool}({r.args}) -> {json.dumps(r.for_llm())[:400]}")
+    print(run.final_text)
+    print(
+        "GROUNDED" if run.grounded else f"NOT GROUNDED: {[v.model_dump() for v in run.violations]}"
+    )
+    return 0 if run.grounded else 1
+
+
+def cmd_eval_scenarios(args: argparse.Namespace) -> int:
+    from orthoagent.evals.scenarios import SCENARIOS, evaluate_scenarios
+
+    store, _ = _registry(args)
+    scen = tuple(args.scenarios.split(",")) if args.scenarios else SCENARIOS
+    if args.dataset == "synthetic":
+        scen = tuple(x for x in scen if x != "unavailable")  # synthetic angulation exists
+    combined = {}
+    if args.combined:  # T-046: the knee tools are offered too, with the combined prompt
+        from orthoagent.agent.backends import RouterRuleBackend
+        from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+
+        combined = {"system_prompt": COMBINED_SYSTEM_PROMPT}
+    backend = RouterRuleBackend() if args.combined and args.backend == "rule" else _backend(args)
+    res = evaluate_scenarios(
+        backend,
+        (lambda: _combined_registry(args)) if args.combined else (lambda: _registry(args)[1]),
+        store,
+        case_ids=store.case_ids(args.split, args.pool or None),
+        scenarios=scen,
+        per_scenario=args.per_scenario,
+        out_jsonl=args.out,
+        progress=(lambda line: print(line, flush=True)) if args.verbose else None,
+        **combined,
+    )
+    print(json.dumps(res, indent=2))
+    if args.summary:
+        Path(args.summary).write_text(json.dumps(res, indent=2) + "\n")
+    return 0
+
+
+def cmd_sft_data(args: argparse.Namespace) -> int:
+    from orthoagent.evals.sft import generate, write_dataset
+    from orthoagent.tools.xray_tools import (
+        OracleFracturePredictor,
+        OracleFragmentSegmenter,
+        SyntheticCaseStore,
+        build_xray_registry,
+    )
+
+    synth = SyntheticCaseStore(size=args.size, seed=args.seed)
+
+    def synth_reg():
+        return build_xray_registry(synth, OracleFracturePredictor(), OracleFragmentSegmenter())
+
+    sources = [("synthetic", synth, synth_reg)]
+    if args.dataset == "fracatlas":  # real cases, tools backed by --checkpoint/--detector
+        sources.append(("fracatlas", _store(args), lambda: _registry(args)[1]))
+    examples, stats = generate(sources, n=args.n, split="train", seed=args.seed)
+    write_dataset(examples, stats, args.out)
+    print(json.dumps(stats, indent=2))
+    return 0
+
+
+def _mix_registry(knee_root: str, kl_root: str):
+    """Every module's tools (oracles): what the multi-module student is offered (T-046)."""
+    from orthoagent.tools.knee_tools import (
+        KneeCaseStore,
+        KneeXrayStore,
+        OracleKLGrader,
+        OracleKneeSegmenter,
+        build_kl_registry,
+        build_knee_registry,
+    )
+    from orthoagent.tools.registry import merge_registries
+    from orthoagent.tools.xray_tools import (
+        OracleFracturePredictor,
+        OracleFragmentSegmenter,
+        SyntheticCaseStore,
+        build_xray_registry,
+    )
+
+    xs = SyntheticCaseStore(size=64)
+    return merge_registries(
+        build_xray_registry(xs, OracleFracturePredictor(), OracleFragmentSegmenter()),
+        build_knee_registry(KneeCaseStore(knee_root), OracleKneeSegmenter()),
+        build_kl_registry(KneeXrayStore(kl_root), OracleKLGrader()),
+    )
+
+
+def _knee_shard(job: tuple) -> tuple[list[dict], dict]:
+    """One process's share of knee examples (module level: picklable for the process pool)."""
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+    from orthoagent.agent.report import FractureReport, KneeReport
+    from orthoagent.evals.sft import knee_examples
+
+    kind, ids, knee_root, kl_root, unknown_every, seed = job
+    reg = _mix_registry(knee_root, kl_root)
+    ex, rej = knee_examples(
+        kind, ids, lambda: reg, system_prompt=COMBINED_SYSTEM_PROMPT,
+        report_model=(FractureReport, KneeReport), unknown_every=unknown_every, seed=seed,
+    )  # fmt: skip
+    return ex, dict(rej)
+
+
+def cmd_sft_mix(args: argparse.Namespace) -> int:
+    """SFT v2 (T-046): v1 X-ray examples re-posed under the combined prompt + knee examples."""
+    from collections import Counter
+    from concurrent.futures import ProcessPoolExecutor
+
+    import numpy as np
+
+    from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
+    from orthoagent.data.kneekl import ensure_cache as kl_cache
+    from orthoagent.data.oaizib import ensure_cache as knee_cache
+    from orthoagent.evals.sft import DATASET_CARD_V2, recombine, write_dataset
+    from orthoagent.tools.knee_tools import KneeCaseStore, KneeXrayStore
+
+    knee_root = str(knee_cache(args.knee_root, args.knee_hub))
+    kl_root = str(kl_cache(args.kl_root, args.kl_hub))
+    schemas = _mix_registry(knee_root, kl_root).schemas()
+    base = []
+    for name in ("val", "train"):
+        lines = (Path(args.base) / f"{name}.jsonl").read_text().splitlines()
+        base += [recombine(json.loads(x), COMBINED_SYSTEM_PROMPT, schemas) for x in lines]
+    rng = np.random.default_rng(args.seed)
+    mri = KneeCaseStore(knee_root).case_ids("train", None)
+    xr = KneeXrayStore(kl_root).case_ids("train")
+    mri = [mri[i] for i in rng.permutation(len(mri))[: args.knee_mri]]
+    xr = [xr[i] for i in rng.permutation(len(xr))[: args.knee_xr]]
+    jobs = [("kneekl", xr, knee_root, kl_root, 12, args.seed)]
+    w = max(1, args.workers)
+    jobs += [("oaizib", mri[i::w], knee_root, kl_root, 12, args.seed + i) for i in range(w)]
+    knee, rejected = [], Counter()
+    with ProcessPoolExecutor(max_workers=w) as pool:
+        for ex, rej in pool.map(_knee_shard, jobs):
+            knee += ex
+            rejected.update(rej)
+    examples = base + knee
+    order = rng.permutation(len(examples))
+    examples = [examples[i] for i in order]
+    stats = {
+        "n": len(examples),
+        "base": args.base,
+        "by_dataset": dict(Counter(e["meta"]["dataset"] for e in examples)),
+        "by_scenario": dict(Counter(e["meta"]["scenario"] for e in examples)),
+        "rejected": dict(rejected),
+    }
+    write_dataset(examples, stats, args.out, card=DATASET_CARD_V2)
+    print(json.dumps(stats, indent=2))
+    return 0
+
+
 def cmd_eval_agent(args: argparse.Namespace) -> int:
     from orthoagent.evals.agent_eval import evaluate_agent
 
     store, reg = _registry(args)
-    res = evaluate_agent(_backend(args), reg, store, n=args.n, split=args.split, out_jsonl=args.out)
+    res = evaluate_agent(
+        _backend(args), reg, store, n=args.n or None, split=args.split, out_jsonl=args.out
+    )
     print(json.dumps(res, indent=2))
     return 0
 
@@ -184,6 +641,53 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--out", default=None, help="append one JSON row per variant here")
     b.set_defaults(fn=cmd_bench)
 
+    sm = sub.add_parser("sft-mix", help="SFT v2: v1 under the combined prompt + knee examples")
+    sm.add_argument("--base", default="data/sft-v1")
+    sm.add_argument("--out", default="data/sft-v2")
+    sm.add_argument("--knee-mri", type=int, default=364, help="train MRIs (364 = all)")
+    sm.add_argument("--knee-xr", type=int, default=800, help="train knee X-rays")
+    sm.add_argument("--workers", type=int, default=3)
+    sm.add_argument("--seed", type=int, default=0)
+    sm.add_argument("--knee-root", default="data/oaizib-u8")
+    sm.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
+    sm.add_argument("--kl-root", default="data/kneekl-224")
+    sm.add_argument("--kl-hub", default="Zainul123/orthoagent-data/kneekl-224")
+    sm.set_defaults(fn=cmd_sft_mix)
+
+    pf = sub.add_parser("prep-fracatlas", help="build the FracAtlas uint8 cache")
+    pf.add_argument("--src", required=True, help="unzipped FracAtlas/ folder")
+    pf.add_argument("--out", default="data/fracatlas-448")
+    pf.add_argument("--size", type=int, default=448)
+    pf.add_argument("--split-file", default="configs/splits/fracatlas.json")
+    pf.set_defaults(fn=cmd_prep_fracatlas)
+
+    pk = sub.add_parser("prep-kneekl", help="build the knee KL-grade X-ray cache (T-044)")
+    pk.add_argument("--src", required=True, help="the Chen 2018 / Kaggle zip")
+    pk.add_argument("--out", default="data/kneekl-224")
+    pk.set_defaults(fn=cmd_prep_kneekl)
+
+    em = sub.add_parser("eval-model", help="score a trained FracAtlas run on a split")
+    em.add_argument("--run", required=True, help="run dir (runs/<id>) or checkpoint .pt")
+    em.add_argument(
+        "--split",
+        default="val",
+        choices=["train", "val", "test", "auto_test"],
+        help="auto_test: knee KL only (the test patients, automatic crops; D-018)",
+    )
+    em.add_argument("--data-root", default=None, help="override the cache location")
+    em.add_argument("--out", default=None, help="per-image JSONL")
+    em.add_argument("--summary", default=None, help="summary JSON")
+    em.set_defaults(fn=cmd_eval_model)
+
+    ek = sub.add_parser("eval-knee", help="score a knee 3D segmentation run")
+    ek.add_argument("--run", required=True)
+    ek.add_argument("--split", default="val", choices=["train", "val", "test"])
+    ek.add_argument("--limit", type=int, default=0, help="first N volumes (0 = all)")
+    ek.add_argument("--data-root", default=None)
+    ek.add_argument("--out", default=None)
+    ek.add_argument("--summary", default=None)
+    ek.set_defaults(fn=cmd_eval_knee)
+
     r = sub.add_parser("run-id", help="print the run id of a config")
     r.add_argument("--config", required=True)
     r.set_defaults(fn=cmd_run_id)
@@ -196,6 +700,11 @@ def main(argv: list[str] | None = None) -> int:
     y.add_argument("--seed", type=int, default=0)
     y.set_defaults(fn=cmd_synth)
 
+    def kl_args(q: argparse.ArgumentParser) -> None:
+        q.add_argument("--kl-grader", default=None, help="KL classifier run (default: oracle)")
+        q.add_argument("--kl-root", default="data/kneekl-224")
+        q.add_argument("--kl-hub", default="Zainul123/orthoagent-data/kneekl-224")
+
     def agent_args(q: argparse.ArgumentParser) -> None:
         q.add_argument("--backend", choices=["rule", "openai"], default="rule")
         q.add_argument("--base-url", default="http://localhost:11434/v1")
@@ -205,8 +714,20 @@ def main(argv: list[str] | None = None) -> int:
             default=None,
             help="run dir or .pt of a trained classifier (replaces the oracle)",
         )
+        q.add_argument("--threshold", type=float, default=0.5, help="classifier threshold")
+        q.add_argument("--detector", default=None, help="run dir of a trained CenterNet")
+        q.add_argument("--det-threshold", type=float, default=0.3, help="detector threshold")
+        q.add_argument("--dataset", choices=["synthetic", "fracatlas"], default="synthetic")
+        q.add_argument("--data-root", default="data/fracatlas-448")
+        q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/fracatlas-448")
         q.add_argument("--size", type=int, default=128)
         q.add_argument("--seed", type=int, default=0)
+        # knee side, for --combined / ask (T-046)
+        q.add_argument("--segmenter", default=None, help="3D U-Net run (default: manual labels)")
+        q.add_argument("--device", default="cpu")
+        q.add_argument("--knee-root", default="data/oaizib-u8")
+        q.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
+        kl_args(q)
 
     tl = sub.add_parser("tools", help="print tool schemas")
     agent_args(tl)
@@ -217,12 +738,70 @@ def main(argv: list[str] | None = None) -> int:
     agent_args(a)
     a.set_defaults(fn=cmd_agent)
 
+    def knee_args(q: argparse.ArgumentParser) -> None:
+        q.add_argument("--backend", choices=["rule", "openai"], default="rule")
+        q.add_argument("--base-url", default="http://localhost:11434/v1")
+        q.add_argument("--model", default="medgemma2-e4b")
+        q.add_argument(
+            "--segmenter", default=None, help="3D U-Net run dir (default: manual labels)"
+        )
+        q.add_argument("--device", default="cpu")
+        q.add_argument("--data-root", default="data/oaizib-u8")
+        q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")
+        kl_args(q)
+
+    ak = sub.add_parser("ask", help="T-046: one agent for X-ray AND knee cases")
+    ak.add_argument("--case", default="synth-test-0001")
+    ak.add_argument("--question", default=None, help="free text (must contain the case id)")
+    agent_args(ak)
+    ak.set_defaults(fn=cmd_ask)
+
+    rg = sub.add_parser("regrade", help="re-score stored eval-scenarios rows with the current gate")
+    rg.add_argument("--rows", required=True)
+    rg.add_argument("--backend-name", default="stored")
+    rg.add_argument("--out", default=None)
+    rg.add_argument("--summary", default=None)
+    agent_args(rg)
+    rg.set_defaults(fn=cmd_regrade)
+
+    ka = sub.add_parser("knee-agent", help="run the knee agent (Module B) on one MRI")
+    ka.add_argument("--case", default="oaizib_001")
+    knee_args(ka)
+    ka.set_defaults(fn=cmd_knee_agent)
+
+    ke = sub.add_parser("eval-knee-agent", help="score the knee agent vs manual-label thickness")
+    ke.add_argument("--n", type=int, default=10, help="cases (0 = the whole split)")
+    ke.add_argument("--split", default="test")
+    ke.add_argument("--out", default=None)
+    ke.add_argument("--summary", default=None)
+    ke.add_argument("--combined", action="store_true", help="T-046: X-ray tools offered too")
+    knee_args(ke)
+    ke.set_defaults(fn=cmd_eval_knee_agent)
+
+    sd = sub.add_parser("sft-data", help="T-033 teacher trajectories for fine-tuning")
+    sd.add_argument("--n", type=int, default=4000)
+    sd.add_argument("--out", default="data/sft")
+    agent_args(sd)
+    sd.set_defaults(fn=cmd_sft_data)
+
     e = sub.add_parser("eval-agent", help="score an agent over N cases")
-    e.add_argument("--n", type=int, default=50)
+    e.add_argument("--n", type=int, default=50, help="cases (0 = the whole split)")
     e.add_argument("--split", default="test")
     e.add_argument("--out", default=None, help="per-case JSONL output")
     agent_args(e)
     e.set_defaults(fn=cmd_eval_agent)
+
+    es = sub.add_parser("eval-scenarios", help="T-032 harder agent eval")
+    es.add_argument("--split", default="test")
+    es.add_argument("--pool", type=int, default=200, help="cases to draw from (0 = whole split)")
+    es.add_argument("--per-scenario", type=int, default=20)
+    es.add_argument("--scenarios", default=None, help="comma list (default: all)")
+    es.add_argument("--out", default=None, help="per-run JSONL")
+    es.add_argument("--summary", default=None, help="summary JSON")
+    es.add_argument("-v", "--verbose", action="store_true")
+    es.add_argument("--combined", action="store_true", help="T-046: offer the knee tools too")
+    agent_args(es)
+    es.set_defaults(fn=cmd_eval_scenarios)
 
     args = p.parse_args(argv)
     return args.fn(args)

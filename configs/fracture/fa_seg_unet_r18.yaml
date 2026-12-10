@@ -1,0 +1,32 @@
+# T-024: our fracture-region segmentation (U-Net decoder, BCE + soft Dice) on FracAtlas masks.
+# ImageNet resnet18 encoder + U-Net decoder to stride 4. All train images (empty masks teach the
+# decoder to stay quiet). 3259 / 16 = ~204 steps per epoch -> 8000 steps ~ 39 epochs.
+name: fa-seg-unet-r18
+task: segmentation
+seed: 0
+data:
+  name: fracatlas
+  root: data/fracatlas-448
+  hub_dataset: Zainul123/orthoagent-data/fracatlas-448
+  image_size: 448
+  augment: true
+model:
+  name: unet_resnet18
+  pretrained: true
+train:
+  max_steps: 8000
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 300
+  max_grad_norm: 5.0
+  precision: fp16
+  eval_every_steps: 400
+  ckpt_every_steps: 1000
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

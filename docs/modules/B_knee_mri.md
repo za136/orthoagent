@@ -21,7 +21,7 @@ agent: segment → thickness → (grade) → report → grounding gate
 |---|---|---|
 | **OAI-ZIB** | 507 knee MRIs (3D DESS, 0.36×0.36×0.7 mm), all OA grades KL 0–4 | manual segmentation of femoral bone (1), femoral cartilage (2), tibial bone (3), tibial cartilage (4) |
 | **OAIZIB-CM** (HF `YongchengYAO/OAIZIB-CM`, Zenodo 10.5281/zenodo.14934086) | same images, tibial cartilage split into medial/lateral; 404 train / 103 test | 5 structures, NIfTI |
-| Knee X-ray KL datasets (OAI-derived, on Kaggle) | knee radiographs | KL grade 0–4 |
+| Knee X-ray KL dataset (Chen 2018, OAI-derived; D-018) | 8260 knee crops 224 px, patient-level split; `auto_test` = the test patients with automatic crops | KL grade 0–4 |
 
 Use OAIZIB-CM: it is already in NIfTI and split, and the HF download works from Colab and
 Kaggle.
@@ -36,21 +36,28 @@ Kaggle.
 - Baseline: nnU-Net on the same split, if compute allows (it is the strong default for this
   kind of data).
 
-## Tools
+## Tools (built: `tools/knee_tools.py`, T-045)
 | Tool | Output |
 |---|---|
-| `segment_knee(case_id)` | status, label volume id, per-structure volume (mm³), source |
-| `cartilage_thickness(case_id, structure)` | mean/median/min thickness (mm) per region, % area below a threshold |
-| `kl_grade(xray_id)` | grade 0–4, probabilities |
+| `segment_knee(case_id)` | status, `volumes_ml` per structure, source (oracle or `model:<run>@step`) |
+| `cartilage_thickness(case_id, structure)` | status, mean/median/p5/max mm, `pct_below_thin` (< 1.5 mm), n_points; femoral also medial/lateral regions. `structure` is a schema enum |
+| `kl_grade(case_id)` | knee X-ray (`kneexr-<split>-<stem>`): grade 0–4, grade_name, probability of that grade, all 5 probabilities, source (`oracle:reference-grade` or `model:<run>`). Built by `build_kl_registry(KneeXrayStore, grader)`; the CLI merges it in when the KL cache is available (`--kl-grader runs/<kl run>`) |
+
+Agent: `orthoagent knee-agent --case oaizib_401 [--segmenter runs/<knee run>]`, teacher
+`KneeRuleBackend`, contract `KneeReport`, prompt `KNEE_SYSTEM_PROMPT`. Example (manual labels,
+oaizib_401): femoral 2.31 mm, medial tibial 1.47 mm, lateral tibial 1.58 mm, grounded.
 
 ### Cartilage thickness (deterministic, T-043)
-For each cartilage voxel on the bone–cartilage interface, measure the distance to the
-outer cartilage surface along the surface normal, or as a robust first version, 2× the
-Euclidean distance transform of the cartilage mask at its medial axis. Convert with the real
-voxel spacing (anisotropic: 0.36×0.36×0.7 mm). Tests use synthetic shells of known thickness.
-A pure-Python reference stays even if a faster version comes later.
+Built (`tools/cartilage.py`): for every cartilage voxel on the bone–cartilage interface, the
+Euclidean distance (real anisotropic spacing, scipy EDT with `sampling`) to the nearest outer
+cartilage surface voxel, plus one voxel step. Femoral cartilage is split medial/lateral at the
+mid-plane between the tibial plates. Tested on synthetic shells of known thickness and against a
+brute-force numpy reference. Caveat: plate edges are thin by construction, so `p5_mm` and
+`pct_below_thin` include an edge effect; compare them between knees, not to clinical cut-offs.
 
 ## Eval
+`orthoagent eval-knee --run R --split test` (Dice + thickness error per volume) and
+`orthoagent eval-knee-agent --segmenter R` (agent reports vs manual-label thickness). Planned:
 Dice per structure; thickness error vs thickness computed from the manual labels (ground
 truth); KL kappa; agent grounded_rate and report accuracy against label-derived truth.
 

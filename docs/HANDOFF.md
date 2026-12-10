@@ -1,47 +1,72 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-07 (session 4)._ Keep this short: current state, next task,
+_Last updated: 2026-12-08 (session 5, evening)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
-- **Phase 0 complete** (T-001…T-009). **T-010, T-012, T-013 (T4) done; T-011 done except the Kaggle secret.**
-- Dev machine is the 16 GB laptop (`zainstudio01`). `scripts/verify.sh` green: 54 tests + smoke.
-- **First real cloud run (T-012)**, run `cls-synth-gpu-0744136a` in HF repo
-  `Zainul123/orthoagent-runs` (private):
-  - Colab T4 VM #1 trained to step 800 (checkpoint at 500 pushed), then `kill -9` + VM deleted.
-  - Fresh Colab T4 VM #2 pulled step 500 from the Hub and resumed. The first resume crashed:
-    `torch.set_rng_state` got a CUDA tensor (checkpoint loaded with `map_location=cuda`).
-    Fixed in `core/rng.py` + regression test (commit `217d4eb`). Second resume ran to 3000.
-  - Resumed losses match the pre-kill run to ~4 significant digits (fp16, non-deterministic
-    cudnn); val at step 750 identical. Final val_auroc 1.0 (task is too easy: IDEAS P-9).
-  - `meta.json` has segments from 2 hosts; Hub prune keeps the last 2 checkpoints. `HubStore`
-    is now verified live.
-- GPU runs go through the **`colab` CLI** from the laptop (D-011), now one command:
-  `scripts/colab/launch.sh CONFIG` + `scripts/colab/ctl.sh peek|kill|stop SESSION` (P-8, done).
-  Verified live on a T4: setup at the pushed SHA, Hub pull of step 3000, `STATUS FINISHED exit=0`.
-  Gotcha found: legacy-tunnel `colab exec` hangs forever on most calls; the scripts use
-  `--public-api` for exec only (RUNBOOK). Colab T4 = 2 vCPUs: torch warns that `num_workers: 4`
-  is too many (input for T-013).
-- PRs #1 (T-012) and #2 (P-8 Colab launcher) are merged into `main`.
-- **T-013 throughput lab** (`docs/experiments/T-013.md`): new `orthoagent bench` (loader /
-  compute-only / end-to-end images/s per settings variant) and train options `channels_last`,
-  `compile` (hashed only when set, D-012: old run ids unchanged). On a Colab T4: GPU ceiling
-  ~950 img/s (fp16 + channels_last), but training gets only ~300 img/s because CPU rendering of
-  synthetic X-rays is the bottleneck (2 vCPUs). Winners in `configs/fracture/cls_synth_gpu_t4.yaml`.
-  `launch.sh --cmd bench` runs the grid on Colab.
+- Branch `feat/t03x-llm-agent` (pushed) holds all session-5 work on top of `feat/t020-fracatlas`.
+  Not merged to `main` yet: open a PR once the GPU jobs below are written up.
+- **Module A, real data (T-020…T-025), done except the YOLO baseline and A-1 (real angulation).**
+  FracAtlas cache `data/fracatlas-448`, split D-013, on the Hub at
+  `Zainul123/orthoagent-data/fracatlas-448`. Results in `docs/experiments/T-021…T-025.md`:
+  resnet18 test AUROC 0.889, convnext 0.899, CenterNet (ours) test AP50 0.275, U-Net seg Dice
+  0.31; classifier+detector fused (D-016) test AUROC 0.933. Agent "rule + our models" grounded 1.0.
+- **Agent / LLM (T-030…T-035).**
+  - Grounding gate is generic and field-aware (each report field names its tool keys;
+    D-017: lenient format, strict content). Hyphen-joined digits are identifiers, not claims
+    (fixed after T-031 showed false positives). `orthoagent regrade` re-scores stored
+    trajectories under the current gate.
+  - T-033 SFT v1: 4000 teacher trajectories (X-ray only), private `Zainul123/orthoagent-sft/v1`.
+    SFT v2 (T-046, `orthoagent sft-mix`): v1 under the combined prompt + 397 knee-MRI + 867
+    knee-X-ray runs = 5264, `.../v2` (CC BY-NC: OAIZIB-CM). The fine-tune trains on v2.
+  - T-031 MedGemma 2 E4B Q4 on Colab L4: **running** (session `oa-llm`, autostop watcher).
+    Partial think/synthetic: standard 20/20, paraphrase 20/20, injection 17/20, tool_error 18/20,
+    unknown_case 18/20 after regrade (13 of those were silent: empty final answer).
+    Results are pushed to the Hub after every step: `Zainul123/orthoagent-runs/llm_eval/<TAG>/`.
+  - T-034/T-035 (D-019): student = Gemma 4 E4B-it (MedGemma safetensors are gated). QLoRA with
+    tool-output masking: `scripts/sft/train_gemma4_qlora.py`; end to end (train, GGUF, eval of
+    SFT and base Gemma 4 with `--stages xray,knee,combined`): `scripts/colab/sft_e2e.sh`.
+    **Queued** behind the MedGemma eval on an L4 (laptop chain script); LoRA checkpoints go to
+    `Zainul123/orthoagent-gemma4-e4b-sft-lora` (resumes after a lost VM), GGUF to `...-gguf`.
+- **Module B, knee (T-040…T-046).**
+  - OAIZIB cache `data/oaizib-u8` (Hub `.../oaizib-u8`), split D-014. 3D U-Net
+    `knee-seg3d-unet-3e9415e0` **training** on Colab T4 (`oa-t4`, 16000 steps, ~0.6 it/s; step
+    2000 val Dice: femoral cart 0.79, medial tib 0.41, lateral tib 0.55).
+  - Knee agent (T-045): `segment_knee`, `cartilage_thickness`, and `kl_grade` (knee X-rays),
+    `KneeReport`, `KneeRuleBackend`, `orthoagent knee-agent` / `eval-knee-agent`. With manual
+    labels: grounded 1.0, thickness error 0.
+  - KL (T-044, D-018): Chen 2018 data, cache `data/kneekl-224` (Hub `.../kneekl-224`).
+    `auto_test` = the same test patients with automatic crops (not an independent test set).
+    `configs/knee/kl_r18.yaml` **queued** on T4 after the U-Net.
+  - T-046: one agent for both modules (`orthoagent ask`, `eval-scenarios --combined`,
+    `eval-knee-agent --combined`); the rule teacher passes everything.
+- **GPU queue (laptop chain scripts in the session scratchpad; they die with the laptop):**
+  T4: U-Net → KL r18 → YOLO baseline (`scripts/baselines/yolo_fracatlas.sh`) → T-042 bench
+  (`scripts/colab/bench3d.sh`). L4: MedGemma eval → `sft_e2e.sh`. All results go to the Hub.
+  If the chains were lost, relaunch by hand with the commands in those scripts' headers.
 
-## Unverified (written, never run against the real service)
-- **Kaggle launcher live:** kernel `muhammadzainulabedin/oa-cls-synth-gpu-0744136a` was still
-  `QUEUED` at 13:50 UTC 2026-12-07 (pushed 10:11). It runs SHA `3ece524`, which has the RNG bug.
-  If it ever starts it pulls the finished run (step 3000) and crashes in `restore_rng`: harmless,
-  but cancel it in the Kaggle UI. Still unverified: T4x2 DDP on real GPUs, Kaggle secrets.
-- `OpenAICompatBackend` against a real Ollama/llama.cpp server.
+## Unverified / known issues
+- `train_gemma4_qlora.py` has not run yet (needs a GPU + Unsloth); the masking is tested on the
+  real Gemma 4 tokenizer. Unsloth's `save_pretrained_gguf` for Gemma 4 is untested here.
+- The strict gate flags an impression that quotes the user's (wrong) number to refute it
+  ("differs from the previous report of 41.5 degrees"). Kept strict on purpose; see T-031.
+- Kaggle T4x2 DDP still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
+- Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 
 ## Next task
-1. T-020 FracAtlas adapter. Fold in IDEAS P-10: store images pre-resized as uint8 arrays so the
-   2-vCPU Colab VMs can feed the GPU (T-013 showed the GPU idles ~2/3 of the time otherwise).
-2. T-013 leftovers when hardware allows: bf16 on L4/A100 (both HTTP 503 on 2026-12-07) and
-   1 vs 2 GPUs on Kaggle T4x2. Same `bench` grid; append rows to `docs/experiments/T-013.md`.
+1. When the L4 jobs finish: `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4
+   gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/` → write
+   `docs/experiments/T-031.md` (base models) and `T-034.md` (fine-tuned vs base).
+2. When the U-Net finishes: pull the run, `orthoagent eval-knee --run runs/knee-seg3d-unet-3e9415e0
+   --split test` → `docs/experiments/T-041.md`; `eval-knee-agent --segmenter runs/...` for the
+   model row of the knee agent grid.
+3. When KL finishes: `eval-model --split test` (and `auto_test`) → `docs/experiments/T-044.md`;
+   `knee-agent --kl-grader runs/knee-kl-r18-79cd8080`.
+4. YOLO results (`orthoagent-runs/baselines/`) → T-023.md; bench (`orthoagent-runs/bench/`) →
+   `docs/experiments/T-042.md`.
+5. PR `feat/t03x-llm-agent` → `main`.
 
 ## Open questions for the human
-- Before T-030: which local LLM runtime on the 16 GB laptop (Ollama simplest; llama.cpp more control).
+- MedGemma 2 safetensors are gated (HAI-DEF terms). If you accept them on
+  huggingface.co/google/medgemma-2-E4B-it, `train_gemma4_qlora.py --model google/medgemma-2-E4B-it`
+  fine-tunes MedGemma itself (D-019).

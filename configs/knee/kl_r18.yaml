@@ -1,0 +1,35 @@
+# T-044: knee X-ray Kellgren-Lawrence grade (0-4) classifier, ImageNet resnet18 at the native
+# 224 px. Data: Chen 2018 (CC BY 4.0, OAI-derived), official patient-level split (D-018), uint8
+# cache from `orthoagent prep-kneekl`, pulled from the HF dataset repo on Colab.
+# Plain cross-entropy over 5 grades; val metrics: QWK (headline), accuracy, MAE in grades,
+# AUROC for KL>=2. 5778 train images / 64 = ~90 steps per epoch -> 3000 steps ~ 33 epochs.
+name: knee-kl-r18
+task: classification
+seed: 0
+data:
+  name: kneekl
+  root: data/kneekl-224
+  hub_dataset: Zainul123/orthoagent-data/kneekl-224
+  image_size: 224
+  augment: true
+model:
+  name: resnet18
+  pretrained: true
+  num_classes: 5
+  dropout: 0.2
+train:
+  max_steps: 3000
+  batch_size: 64
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 200
+  precision: fp16
+  eval_every_steps: 200
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

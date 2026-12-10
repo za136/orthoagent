@@ -33,35 +33,35 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 ### 1b. Real data and our own perception models
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
-| T-020 | FracAtlas: download → Kaggle Dataset + HF dataset mirror; adapter `data/fracatlas.py` (verify the real folder layout first); fixed train/val/test split file | adapter test on a fake layout; split committed in `configs/splits/` | ⬜ |
-| T-021 | Fracture classifier on FracAtlas (resnet18 → convnext_tiny), ImageNet-pretrained | val AUROC reported; error analysis by body region in `docs/experiments/` | ⬜ |
+| T-020 | FracAtlas: download → Kaggle Dataset + HF dataset mirror; adapter `data/fracatlas.py` (verify the real folder layout first); fixed train/val/test split file | adapter test on a fake layout; split committed in `configs/splits/` | ✅ HF mirror (Kaggle Dataset skipped: Colab is the GPU) |
+| T-021 | Fracture classifier on FracAtlas (resnet18 → convnext_tiny), ImageNet-pretrained | val AUROC reported; error analysis by body region in `docs/experiments/` | ✅ test AUROC r18 0.889 / convnext 0.899 |
 | T-022 | GRAZPEDWRI-DX adapter; pretrain on wrist (20k) → fine-tune on FracAtlas | measured gain (or not) vs T-021 | ⬜ |
-| T-023 | Own detector: CenterNet-style heatmap head on a pretrained backbone (written by us), mAP@0.5 eval | mAP reported; compared against an off-the-shelf YOLO baseline trained on the same split | ⬜ |
-| T-024 | Fracture-region segmentation (U-Net head) on FracAtlas masks | Dice reported | ⬜ |
-| T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | ⬜ |
+| T-023 | Own detector: CenterNet-style heatmap head on a pretrained backbone (written by us), mAP@0.5 eval | mAP reported; compared against an off-the-shelf YOLO baseline trained on the same split | ✅ CenterNet test AP50 0.275 (fractured-only 0.321) vs YOLO11s 0.321 (0.332), T-023.md |
+| T-024 | Fracture-region segmentation (U-Net head) on FracAtlas masks | Dice reported | ✅ test Dice 0.31 (bimodal: 23/63 > 0.5, 32/63 = 0) |
+| T-025 | Swap oracles for our models in tools (`ModelFracturePredictor`, detector boxes) | `eval-agent --checkpoint` grid row "rule + our models" filled | ✅ grounded 1.0; sens 0.79 / spec 0.89 (fused) |
 | T-026 | Real-image angulation (open problem A-1, see module doc): synthetic→real fragment segmentation and/or hand-labelled axis set | angulation MAE on a labelled real subset | ⬜ |
 
 ### 1c. The LLM agent
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
-| T-030 | Local LLM backend: MedGemma 2 E4B (4-bit GGUF) via Ollama or llama.cpp on the 16 GB laptop | `orthoagent agent --backend openai` returns a parsed report | ⬜ |
-| T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | ⬜ |
-| T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ⬜ |
-| T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ⬜ |
-| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | ⬜ |
+| T-030 | Local LLM backend: MedGemma 2 E4B (4-bit GGUF) via Ollama or llama.cpp on the 16 GB laptop | `orthoagent agent --backend openai` returns a parsed report | ✅ llama.cpp (D-015) |
+| T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | 🔄 running on Colab L4 |
+| T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ✅ 7 scenarios |
+| T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ✅ 4000 (private `Zainul123/orthoagent-sft/v1`) |
+| T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | fine-tuned model beats base on T-031/T-032 | 🟡 scripts/sft/train_gemma4_qlora.py, scripts/colab/sft_e2e.sh; student Gemma 4 E4B (D-019) |
 | T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | ⬜ |
 
 ## Phase 2: Module B, knee bone + cartilage
 
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
-| T-040 | OAI-ZIB (OAIZIB-CM on HF): adapter for 3D NIfTI, spacing-aware, patch sampler | adapter test on a tiny fake volume | ⬜ |
-| T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | ⬜ |
+| T-040 | OAI-ZIB (OAIZIB-CM on HF): adapter for 3D NIfTI, spacing-aware, patch sampler | adapter test on a tiny fake volume | ✅ |
+| T-041 | 3D U-Net task written by us: Dice+CE loss, patch training, sliding-window inference | per-structure Dice (FB, FC, TB, TC) reported | 🔄 code + config done, not trained |
 | T-042 | 3D GPU lessons: AMP, gradient checkpointing, batch/patch trade-offs, memory profiling | `docs/experiments/T-042.md` with peak-memory table | ⬜ |
-| T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ⬜ |
-| T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ⬜ |
-| T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | ⬜ |
-| T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | ⬜ |
+| T-043 | Cartilage thickness tool (deterministic): thickness maps, medial/lateral regional mean/min | unit tests on synthetic shells of known thickness | ✅ |
+| T-044 | Knee X-ray KL-grade classifier (OAI-derived Kaggle dataset) | quadratic-weighted kappa reported | ✅ test QWK 0.811, acc 0.661, AUROC KL≥2 0.920 (docs/experiments/T-044.md); `kl_grade` tool |
+| T-045 | Knee agent: tools (segment_knee, cartilage_thickness, kl_grade) + report contract + grounding + eval | eval grid filled for module B | 🔄 tools, report, gate, rule teacher, eval done; model row pending |
+| T-046 | One LLM for both modules: multi-module tool registry, fine-tune on mixed trajectories | no regression on module A eval | 🔄 combined registry/prompt/router teacher done, rule passes all; LLM run pending |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),

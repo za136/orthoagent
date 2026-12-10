@@ -89,3 +89,13 @@ class ToolRegistry:
                 call_id=cid, tool=name, args=args, ok=False, error=f"{type(e).__name__}: {e}"
             )
         return ToolResult(call_id=cid, tool=name, args=args, ok=True, output=out)
+
+
+def merge_registries(*regs: ToolRegistry) -> ToolRegistry:
+    """One registry offering every tool of `regs` (T-046: one agent for several modules).
+    Duplicate tool names are an error, never a silent override."""
+    out = ToolRegistry()
+    for reg in regs:
+        for name in reg.names():
+            out.register(reg._tools[name])
+    return out
