@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-10 ~16:05 CET (session 8)._ Keep this short: current state, next task,
+_Last updated: 2026-12-10 ~16:45 CET (session 8)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
@@ -14,8 +14,9 @@ what is unverified. History goes in git and DECISIONS.md.
     automatically for the calibrated run (`configs/calibration/`). Test bias fell from
     0.10-0.13 mm to 0.02-0.04 mm. The < 0.03 mm target is met on femoral only: 40 val volumes
     cannot certify it (D-027).
-  - **T-022 answered:** GRAZ wrist pretraining gives no gain on FracAtlas test (0.882 vs 0.889,
-    paired DeLong p = 0.69). ImageNet init stays (D-029). The SKELEX reference row is queued.
+  - **T-022 ✅** GRAZ wrist pretraining gives no gain on FracAtlas test (0.882 vs 0.889, paired
+    DeLong p = 0.69). ImageNet init stays (D-029). SKELEX (ViT-L MSK encoder, 224 px,
+    research-only) does no better: 0.863 vs 0.889, p = 0.23.
   - **T-026 ✅** GRAZ cache with the Lübeck fragment axes (private Hub
     `orthoagent-data/grazpedwri-448`) and a 4-channel line U-Net with the paper's
     post-processing (D-026).
@@ -49,10 +50,11 @@ They die if the laptop suspends or the Claude session ends, and Colab then recla
 | session | GPU | job | started |
 |---|---|---|---|
 | `oa-llm2` | L4 | `seq.sh`: SFT v3 eval (tag `gemma4-e4b-sft-v3`, nothink, X-ray / knee / combined), then MedGemma 2 nothink (fracatlas, knee, combined) | 15:41 |
-| `oa-skelex2` | T4 | `scripts/baselines/skelex_fracatlas.sh` (T-022 SKELEX row, metrics only) | 15:16 |
-| `oa-t4d` | T4 | A-x15: `graz_axis_unet_r18_f0_ulnaunk.yaml` (fold 0, unlabelled ulnae left out of the loss) | after SKELEX |
+| `oa-t4d` | T4 | A-x15: `graz_axis_unet_r18_f0_ulnaunk.yaml` (fold 0, unlabelled ulnae left out of the loss) | 16:37 |
 
-T-026 fold 4 finished (folds 1-4 are reported in T-026.md).
+T-026 fold 4 and SKELEX finished (T-026.md, T-022.md). After the eval chain, `oa-llm2` runs the
+T-039 round on the same VM (chain `rft-chain.sh` in the session scratchpad: it reads the round's
+knobs from `rft-knobs.txt`; the recipe is in step 4 below).
 
 **All four VMs were lost on 2026-12-10, around 12:50 and 14:00.** The cause is in
 `~/.config/colab-cli/colab.log`. A session's proxy token lasts about 1 hour. With `--public-api`,
@@ -69,8 +71,6 @@ a small diagnostic script (log size and age, `ps`, `nvidia-smi`).
 If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.sh autostop <session> 5`:
 - `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --gpu L4 --session oa-llm2 --cmd shell --train-args "scripts/colab/seq.sh 'scripts/colab/llm_eval.sh Zainul123/orthoagent-gemma4-e4b-sft-v3-gguf gemma4-e4b-sft-Q4_K_M.gguf gemma4-e4b-sft-v3 --stages xray,knee,combined --modes nothink --per-scenario 20' 'scripts/colab/llm_eval.sh unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf medgemma2-e4b-q4 --stages xray,knee,combined --modes nothink --per-scenario 20'"`
   (the config only names the commit; finished cells are skipped)
-- `scripts/colab/launch.sh configs/fracture/fa_cls_skelex.yaml --gpu T4 --session oa-skelex2 --cmd shell --train-args "scripts/baselines/skelex_fracatlas.sh"`
-  (no Hub checkpoints: a lost VM restarts from scratch)
 
 ## When each job lands
 1. **T-026 folds 1-4 (done 2026-12-10; kept as the recipe for a rerun).** Pull each run, score
@@ -85,7 +85,7 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
    in `data/raw/rbpe`, see `fracture_axes.fetch_pinned`):
    `uv run python scripts/analysis/t026_vs_paper.py --rows runs/t026-folds1-4.jsonl --out docs/experiments/T-026/vs-paper.json`.
    Fill the T-026.md table (folds 1-2 are already in), then tick SPEC T-026.
-2. **SKELEX.** `snapshot_download('Zainul123/orthoagent-runs', allow_patterns='baselines/skelex-fracatlas/*', local_dir='runs/hub')`,
+2. **SKELEX (done 2026-12-10).** `snapshot_download('Zainul123/orthoagent-runs', allow_patterns='baselines/skelex-fracatlas/*', local_dir='runs/hub')`,
    then `uv run orthoagent compare-auroc --a runs/hub/baselines/skelex-fracatlas/fa-cls-skelex-e6fda8fe/test.jsonl --b docs/experiments/T-021/r18-test.jsonl --names skelex imagenet-r18 --out docs/experiments/T-022/skelex-vs-r18-delong.json`.
    Fill the T-022.md row, then tick SPEC T-022 ✅.
 3. **MedGemma nothink (oa-llm2, after v3).** `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4 gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/`
@@ -104,8 +104,6 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
 - The gate checks bone attribution per finding, not inside the impression text (D-028).
 - Kaggle T4x2 DDP is still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
-- SKELEX runs at 224 px against our 448 px (not like-for-like). ViT-L at 16 × 2 accumulation on
-  a T4 is untested for memory.
 - T-026 misses 20 of 30 ulnae on folds 1-4, mostly frontal views. Likely cause: sparse ulna
   labels, with 99 fractured ulnae left unlabelled (IDEAS A-x15). Any fix is tuned on fold 0
   only. A rerun of folds 1-4 is then a second look and must be reported as one.
