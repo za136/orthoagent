@@ -260,6 +260,15 @@ def cmd_prep_grazpedwri(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_device(choice: str) -> str:
+    """--device auto = the GPU when there is one (a VM), else the CPU (the laptop)."""
+    if choice != "auto":
+        return choice
+    import torch
+
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 def cmd_eval_model(args: argparse.Namespace) -> int:
     import numpy as np
 
@@ -274,7 +283,9 @@ def cmd_eval_model(args: argparse.Namespace) -> int:
     )
 
     if load_run(args.run)[0].data.name == "kneekl":  # T-044: grades, no threshold
-        info, rows = predict_kl_split(args.run, args.split, data_root=args.data_root)
+        info, rows = predict_kl_split(
+            args.run, args.split, data_root=args.data_root, device=_eval_device(args.device)
+        )
         if args.out:
             write_jsonl(rows, args.out)
         text = json.dumps({**info, **summarize_kl(rows)}, indent=2)
@@ -284,12 +295,13 @@ def cmd_eval_model(args: argparse.Namespace) -> int:
         print(text)
         return 0
     threshold = None
+    device = _eval_device(args.device)
     if args.split != "val":  # operating point chosen on val, applied unchanged to test
-        _, val_rows = predict_split(args.run, "val", data_root=args.data_root)
+        _, val_rows = predict_split(args.run, "val", data_root=args.data_root, device=device)
         threshold = youden_threshold(
             np.array([r["score"] for r in val_rows]), np.array([r["label"] for r in val_rows])
         )
-    info, rows = predict_split(args.run, args.split, data_root=args.data_root)
+    info, rows = predict_split(args.run, args.split, data_root=args.data_root, device=device)
     if args.out:
         write_jsonl(rows, args.out)
     summary = {**info, **summarize(rows, info["task"], threshold)}
@@ -1122,6 +1134,9 @@ def build_parser() -> argparse.ArgumentParser:
     em.add_argument("--data-root", default=None, help="override the cache location")
     em.add_argument("--out", default=None, help="per-image JSONL")
     em.add_argument("--summary", default=None, help="summary JSON")
+    em.add_argument(
+        "--device", default="auto", choices=["auto", "cpu", "cuda"], help="auto: GPU if any"
+    )
     em.set_defaults(fn=cmd_eval_model)
 
     ek = sub.add_parser("eval-knee", help="score a knee 3D segmentation run")
