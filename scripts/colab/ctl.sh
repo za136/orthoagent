@@ -13,11 +13,18 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $# -ge 2 ]] || { echo "usage: $0 peek|kill|stop|autostop SESSION [LINES|MIN]" >&2; exit 2; }
 ACTION=$1; SESSION=$2
-# exec via the public API: see launch.sh.
+# exec via the public API: see launch.sh. But a session's runtime proxy token lasts ~1 h, and the
+# CLI refreshes it with the same API's runtime listing (GET /v1beta/runtimes), which answers 403
+# on this account. Then every exec fails from ~1 h after `colab new`, nothing talks to the VM, and
+# Colab reclaims it ~20 min later (2026-12-10: four VMs lost mid-job). The legacy tunnel listing
+# works, and `colab sessions` refreshes every local session's token through it, so refresh first.
+refresh() { timeout 90 colab --no-public-api sessions >/dev/null 2>&1 || true; }
 case $ACTION in
-  peek) timeout 120 colab --public-api exec -s "$SESSION" -f scripts/colab/remote.py --env OA_ACTION=peek \
+  peek) refresh
+        timeout 120 colab --public-api exec -s "$SESSION" -f scripts/colab/remote.py --env OA_ACTION=peek \
           --env "OA_TAIL=${3:-15}" --env "OA_STALL_MIN=${OA_STALL_MIN:-60}" ;;
-  kill) timeout 120 colab --public-api exec -s "$SESSION" -f scripts/colab/remote.py --env OA_ACTION=kill ;;
+  kill) refresh
+        timeout 120 colab --public-api exec -s "$SESSION" -f scripts/colab/remote.py --env OA_ACTION=kill ;;
   stop) colab stop -s "$SESSION" ;;
   autostop)
     misses=0
