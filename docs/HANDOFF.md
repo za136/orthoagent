@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-10 ~15:45 CET (session 8)._ Keep this short: current state, next task,
+_Last updated: 2026-12-10 ~16:05 CET (session 8)._ Keep this short: current state, next task,
 what is unverified. History goes in git and DECISIONS.md.
 
 ## State
@@ -50,6 +50,7 @@ They die if the laptop suspends or the Claude session ends, and Colab then recla
 |---|---|---|---|
 | `oa-llm2` | L4 | `seq.sh`: SFT v3 eval (tag `gemma4-e4b-sft-v3`, nothink, X-ray / knee / combined), then MedGemma 2 nothink (fracatlas, knee, combined) | 15:41 |
 | `oa-skelex2` | T4 | `scripts/baselines/skelex_fracatlas.sh` (T-022 SKELEX row, metrics only) | 15:16 |
+| `oa-t4d` | T4 | A-x15: `graz_axis_unet_r18_f0_ulnaunk.yaml` (fold 0, unlabelled ulnae left out of the loss) | after SKELEX |
 
 T-026 fold 4 finished (folds 1-4 are reported in T-026.md).
 
@@ -112,7 +113,13 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
 ## Next task (after the jobs above)
 1. Close T-026, T-022, T-031/T-034 and T-038 from their results (recipes above). Then merge the PR.
 2. T-039 RFT, only if v3 falls short of the teacher (recipe in step 4 above).
-3. A-x15 (ulna coverage), T-048 follow-up (out-of-fold calibration on the train volumes: GPU).
+3. **A-x15 result** (when `oa-t4d` lands): pull `graz-axis-unet-r18-f0-ulnaunk-0d04e098`, then
+   `uv run orthoagent eval-axis --run runs/graz-axis-unet-r18-f0-ulnaunk-0d04e098 runs/graz-axis-unet-r18-f0-05842730 --summary docs/experiments/T-026/f0-ulnaunk.json`.
+   Ulna coverage on fold 0 was 5/11 (angle error 2.75° mean). If coverage rises and the error
+   holds, rerun folds 1-4 with the setting and report them as a second look (D-023).
+4. **T-035** (an L4 hour): `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-t035 --gpu L4 --train-args "scripts/colab/t035_bf16.sh Zainul123/orthoagent-gemma4-e4b-sft-v3-lora gemma4-e4b-sft-v3"`,
+   then `llm_table.py gemma4-e4b-sft-v3 gemma4-e4b-sft-v3-bf16`. Q4_K_M vs bf16, same grid.
+5. T-048 follow-up (out-of-fold calibration on the train volumes: GPU).
 
 ## Open questions for the owner
 - **T-047:** accept the rules of the Kaggle competition "RSNA Knee Abnormality Detection"
