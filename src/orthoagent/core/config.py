@@ -49,6 +49,7 @@ class ModelConfig(_Strict):
         "resnet50",
         "convnext_tiny",
         "efficientnet_b0",
+        "skelex",  # T-022 research-only baseline (D-024): ViT-L/16 MAE, needs --extra skelex
         "centernet_resnet18",  # detection (T-023): models/dense.py
         "centernet_resnet34",
         "unet_resnet18",  # segmentation (T-024): models/dense.py

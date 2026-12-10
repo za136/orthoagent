@@ -20,6 +20,8 @@ knee = [
     "nibabel>=5.4.2",
     "scipy>=1.15.3",
 ]
+# T-022 baseline only (D-024): SKELEX (ViT-MAE) through transformers; research-only weights
+skelex = ["transformers>=4.50"]
 mcp = [
     "mcp>=2.3,<3",  # T-037: the 2.x API (mcp_types, lowlevel Server on_* handlers, Client)
 ]
