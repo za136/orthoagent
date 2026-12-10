@@ -1,0 +1,11 @@
+{
+  "run_id": "knee-seg3d-unet-3e9415e0",
+  "fitted_on": "val",
+  "n": 40,
+  "method": "mean(pred - manual) of the per-volume mean thickness, per plate",
+  "mean_offset_mm": {
+    "femoral_cartilage": 0.1047,
+    "medial_tibial_cartilage": 0.139,
+    "lateral_tibial_cartilage": 0.0708
+  }
+}

@@ -372,3 +372,54 @@ Multi-turn GRPO for Gemma 4 tool calls is still broken in TRL/Unsloth (TRL #7503
 
 **Revisit if** SFT v3 already matches the teacher everywhere: then skip T-039 and spend the GPU on
 perception.
+
+## D-026: T-026 design: one U-Net, four line channels, the paper's post-processing, honest coverage
+
+**Context.** D-023 gives fragment-axis labels for 167 GRAZPEDWRI-DX wrists in the authors' 5-fold
+patient split. Their method is a line-segmentation U-Net, then MorphCC (opening and closing r=1,
+largest component), then PCA. It scores 4.10° mean / 3.05° median on folds 1-4; fold 0 was
+their tuning fold. Their mean skips images where a fragment mask is empty.
+
+**Decision.**
+1. **Model.** Our ResNet18 U-Net (models/dense.py SegNet, ImageNet encoder) with four sigmoid
+   channels: radius proximal/distal, ulna proximal/distal. Targets are the label axes drawn
+   ~5 px wide after the augmentation warp. Loss is BCE + soft Dice per channel; lines cover
+   ~1% of pixels. Augmentation is the classifier's (D-008 style), 3000 steps at bs 16, 448 px.
+2. **Post-processing = the paper's, unchanged.** Threshold 0.5, MorphCC, PCA. It lives in
+   data/fracture_axes.py (torch-free), so the training metric, `eval-axis` and the agent's
+   measure_angulation run the same code. We also built a faint-fragment fallback (retry at a
+   fraction of the channel peak) and tested it on fold 0 (dev). It changed nothing: every miss
+   on fold 0 is an ulna with peak probability 0.00. So it stays off (rel=None).
+3. **Protocol.** Settings are chosen on fold 0 only (also the authors' tuning fold). Folds 1-4
+   run with identical configs and are reported against 4.10° / 3.05°. Coverage (labelled
+   bones that got an angle) is reported per bone next to the mean, because the paper's mean
+   hides misses. A missed bone in the tool is `NO_FRAGMENTS`, never a guess.
+4. **Tool shape.** measure_angulation on GRAZ cases reports `bones: {radius, ulna}`, each with
+   its own status, angle and axes in original pixels. The headline `angulation_deg` is the
+   first measured bone (radius before ulna). Today's rule teacher and report contract keep one
+   finding per case. Per-bone findings are IDEAS A-x14.
+
+**Result on fold 0 (dev, 27 images):** mean 2.75°, median 1.44°, SD 2.68°. Coverage: radius
+27/27, ulna 5/11 (5 of 6 misses are lateral views, where the ulna overlaps the radius).
+
+**Revisit if** folds 1-4 come in far above fold 0, or the ulna misses matter clinically. Then try
+a class-balanced ulna loss or a lateral-view flag (IDEAS A-x15).
+
+## D-027: knee thickness calibration: a val-fitted per-plate offset on the mean, reported openly
+
+**Context.** T-041's U-Net overestimates mean cartilage thickness by about 0.1 mm on every plate,
+systematically. T-048 asked for a correction with |test bias| < 0.03 mm per plate.
+
+**Decision.** The knee tool subtracts a per-plate offset, mean(pred − manual) over the 40 val
+volumes, from `mean_mm` when the segmenter is the calibrated run. It reports `raw_mean_mm` and the
+calibration next to it. Only the mean is corrected. The file is `configs/calibration/<run_id>.json`
+(three numbers derived from OAIZIB-CM labels; non-commercial like the rest of Module B, D-021).
+
+**Outcome (docs/experiments/T-048.md).** On test, |bias| falls from 0.10-0.13 mm to 0.02-0.04 mm
+and MAE improves on every plate. The 0.03 mm target is met on the femoral plate only (medial
+−0.040, lateral +0.034). The val offsets' own standard errors (0.017-0.033 mm) are as large as
+the target, so T-048 stays 🟡. We do not loosen the criterion: certifying it needs more held-out
+volumes.
+
+**Revisit** with out-of-fold predictions on the train volumes (k-fold, GPU), which would cut the
+offset SE about 3x.

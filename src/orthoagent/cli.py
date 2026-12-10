@@ -377,6 +377,7 @@ def _knee(args: argparse.Namespace):
         from orthoagent.tools.predictors import ModelKneeSegmenter
 
         seg = ModelKneeSegmenter(args.segmenter, device=args.device)
+        seg.calibration = _thickness_calibration(args, seg.run_id)
     else:
         seg = OracleKneeSegmenter()
     backend = (
@@ -385,6 +386,47 @@ def _knee(args: argparse.Namespace):
         else OpenAICompatBackend(args.base_url, args.model)
     )
     return store, _with_kl(args, build_knee_registry(store, seg)), backend
+
+
+def _thickness_calibration(args: argparse.Namespace, run_id: str) -> dict | None:
+    """T-048: --calibration PATH, or 'none', or configs/calibration/<run_id>.json if it exists."""
+    choice = getattr(args, "calibration", None)
+    if choice == "none":
+        return None
+    path = Path(choice) if choice else Path("configs/calibration") / f"{run_id}.json"
+    if not path.exists():
+        if choice:
+            raise FileNotFoundError(path)
+        return None
+    cal = json.loads(path.read_text())
+    if cal.get("run_id") != run_id:
+        raise ValueError(f"{path} calibrates {cal.get('run_id')}, not {run_id}")
+    return cal
+
+
+def cmd_calibrate_thickness(args: argparse.Namespace) -> int:
+    """T-048: fit the per-plate thickness bias on val rows; Bland-Altman before/after."""
+    from orthoagent.evals.knee_eval import bland_altman, fit_thickness_offsets
+
+    def rows(path: str) -> list[dict]:
+        return [json.loads(x) for x in Path(path).read_text().splitlines() if x.strip()]
+
+    val = rows(args.val)
+    cal = fit_thickness_offsets(val, run_id=args.run_id, split="val")
+    report = {"calibration": cal, "val": {}, "test": {}}
+    for name, rs in (("val", val), ("test", rows(args.test) if args.test else None)):
+        if rs is not None:
+            report[name] = {
+                "raw": bland_altman(rs, {}),
+                "calibrated": bland_altman(rs, cal["mean_offset_mm"]),
+            }
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(cal, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
+    if args.summary:
+        Path(args.summary).write_text(json.dumps(report, indent=2) + "\n")
+    return 0
 
 
 def _with_kl(args: argparse.Namespace, reg):
@@ -803,6 +845,14 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--out", default=None, help="append one JSON row per variant here")
     b.set_defaults(fn=cmd_bench)
 
+    ct = sub.add_parser("calibrate-thickness", help="T-048: knee thickness bias fitted on val")
+    ct.add_argument("--val", required=True, help="eval-knee per-volume JSONL on val")
+    ct.add_argument("--test", default=None, help="same on test: Bland-Altman check only")
+    ct.add_argument("--run-id", required=True)
+    ct.add_argument("--out", default=None, help="write the calibration (configs/calibration/)")
+    ct.add_argument("--summary", default=None)
+    ct.set_defaults(fn=cmd_calibrate_thickness)
+
     ea = sub.add_parser("eval-axis", help="T-026: fragment-axis angle error (D-023 labels)")
     ea.add_argument("--run", required=True, help="axis run dir or .pt, or 'oracle' (labels)")
     ea.add_argument("--fold", type=int, default=None, help="default: the run's data.fold")
@@ -926,6 +976,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--seed", type=int, default=0)
         # knee side, for --combined / ask (T-046)
         q.add_argument("--segmenter", default=None, help="3D U-Net run (default: manual labels)")
+        q.add_argument("--calibration", default=None, help="T-048 thickness calibration or none")
         q.add_argument("--device", default="cpu")
         q.add_argument("--knee-root", default="data/oaizib-u8")
         q.add_argument("--knee-hub", default="Zainul123/orthoagent-data/oaizib-u8")
@@ -952,6 +1003,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument(
             "--segmenter", default=None, help="3D U-Net run dir (default: manual labels)"
         )
+        q.add_argument("--calibration", default=None, help="T-048 thickness calibration or none")
         q.add_argument("--device", default="cpu")
         q.add_argument("--data-root", default="data/oaizib-u8")
         q.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/oaizib-u8")

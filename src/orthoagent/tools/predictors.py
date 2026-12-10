@@ -136,12 +136,24 @@ class ModelKneeSegmenter:
     use device="cuda" for evals.
     """
 
-    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu", overlap: float = 0.5):
+    def __init__(
+        self,
+        run_or_ckpt: str | Path,
+        *,
+        device: str = "cpu",
+        overlap: float = 0.5,
+        calibration: dict | None = None,
+    ):
         from orthoagent.models.unet3d import UNet3D
 
         torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
         if self.cfg.task != "segmentation3d":
             raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not segmentation3d")
+        self.run_id = state["run_id"]
+        # T-048: val-fitted thickness bias of THIS run (evals.knee_eval.fit_thickness_offsets)
+        if calibration is not None and calibration.get("run_id") != self.run_id:
+            raise ValueError(f"calibration is for {calibration.get('run_id')}, not {self.run_id}")
+        self.calibration = calibration
         m = self.cfg.model
         self.n_classes = 6
         self.model = UNet3D(n_classes=self.n_classes, base=m.base_channels).to(device).eval()

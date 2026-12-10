@@ -1,0 +1,157 @@
+{
+  "calibration": {
+    "run_id": "knee-seg3d-unet-3e9415e0",
+    "fitted_on": "val",
+    "n": 40,
+    "method": "mean(pred - manual) of the per-volume mean thickness, per plate",
+    "mean_offset_mm": {
+      "femoral_cartilage": 0.1047,
+      "medial_tibial_cartilage": 0.139,
+      "lateral_tibial_cartilage": 0.0708
+    }
+  },
+  "val": {
+    "raw": {
+      "femoral_cartilage": {
+        "n": 40,
+        "bias_mm": 0.1047,
+        "sd_mm": 0.1075,
+        "loa_mm": [
+          -0.1059,
+          0.3154
+        ],
+        "mae_mm": 0.1197,
+        "bias_se_mm": 0.017
+      },
+      "medial_tibial_cartilage": {
+        "n": 40,
+        "bias_mm": 0.139,
+        "sd_mm": 0.209,
+        "loa_mm": [
+          -0.2707,
+          0.5487
+        ],
+        "mae_mm": 0.1985,
+        "bias_se_mm": 0.0331
+      },
+      "lateral_tibial_cartilage": {
+        "n": 40,
+        "bias_mm": 0.0708,
+        "sd_mm": 0.1551,
+        "loa_mm": [
+          -0.2332,
+          0.3747
+        ],
+        "mae_mm": 0.1277,
+        "bias_se_mm": 0.0245
+      }
+    },
+    "calibrated": {
+      "femoral_cartilage": {
+        "n": 40,
+        "bias_mm": 0.0001,
+        "sd_mm": 0.1075,
+        "loa_mm": [
+          -0.2106,
+          0.2107
+        ],
+        "mae_mm": 0.0867,
+        "bias_se_mm": 0.017
+      },
+      "medial_tibial_cartilage": {
+        "n": 40,
+        "bias_mm": 0.0,
+        "sd_mm": 0.209,
+        "loa_mm": [
+          -0.4097,
+          0.4097
+        ],
+        "mae_mm": 0.1685,
+        "bias_se_mm": 0.0331
+      },
+      "lateral_tibial_cartilage": {
+        "n": 40,
+        "bias_mm": -0.0001,
+        "sd_mm": 0.1551,
+        "loa_mm": [
+          -0.304,
+          0.3039
+        ],
+        "mae_mm": 0.1234,
+        "bias_se_mm": 0.0245
+      }
+    }
+  },
+  "test": {
+    "raw": {
+      "femoral_cartilage": {
+        "n": 103,
+        "bias_mm": 0.128,
+        "sd_mm": 0.1041,
+        "loa_mm": [
+          -0.0761,
+          0.332
+        ],
+        "mae_mm": 0.1383,
+        "bias_se_mm": 0.0103
+      },
+      "medial_tibial_cartilage": {
+        "n": 103,
+        "bias_mm": 0.0988,
+        "sd_mm": 0.1817,
+        "loa_mm": [
+          -0.2574,
+          0.455
+        ],
+        "mae_mm": 0.1649,
+        "bias_se_mm": 0.0179
+      },
+      "lateral_tibial_cartilage": {
+        "n": 103,
+        "bias_mm": 0.1048,
+        "sd_mm": 0.1712,
+        "loa_mm": [
+          -0.2307,
+          0.4402
+        ],
+        "mae_mm": 0.1607,
+        "bias_se_mm": 0.0169
+      }
+    },
+    "calibrated": {
+      "femoral_cartilage": {
+        "n": 103,
+        "bias_mm": 0.0233,
+        "sd_mm": 0.1041,
+        "loa_mm": [
+          -0.1808,
+          0.2273
+        ],
+        "mae_mm": 0.0818,
+        "bias_se_mm": 0.0103
+      },
+      "medial_tibial_cartilage": {
+        "n": 103,
+        "bias_mm": -0.0402,
+        "sd_mm": 0.1817,
+        "loa_mm": [
+          -0.3964,
+          0.316
+        ],
+        "mae_mm": 0.1447,
+        "bias_se_mm": 0.0179
+      },
+      "lateral_tibial_cartilage": {
+        "n": 103,
+        "bias_mm": 0.034,
+        "sd_mm": 0.1712,
+        "loa_mm": [
+          -0.3015,
+          0.3694
+        ],
+        "mae_mm": 0.1359,
+        "bias_se_mm": 0.0169
+      }
+    }
+  }
+}
