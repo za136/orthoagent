@@ -16,12 +16,7 @@ set -euo pipefail
 export PYTHONUNBUFFERED=1  # loss lines reach the log as they happen (peek)
 OUT_REPO=$1; STEPS=$2; shift 2
 cd /content/orthoagent
-# Unsloth's Colab install for Gemma 4 (from its Gemma4_(E4B)-Text notebook, 2026-12)
-pip install -q sentencepiece protobuf "datasets==4.3.0" "huggingface_hub>=0.34.0" hf_transfer
-pip install -q --no-deps unsloth_zoo bitsandbytes accelerate peft trl triton unsloth
-pip install -q --no-deps transformers==5.5.0 "tokenizers>=0.22.0,<=0.23.0"
-pip install -q "huggingface_hub>=1.5.0,<2.0"
-pip install -q --no-deps --upgrade timm
+bash scripts/colab/unsloth_install.sh
 # shellcheck disable=SC2086  # SFT_ARGS is a list of words on purpose
 [[ "$STEPS" == 0 ]] || python scripts/sft/train_gemma4_qlora.py --out-repo "$OUT_REPO" \
   --max-steps "$STEPS" --data-dir "${DATA_DIR:-v2}" ${SFT_ARGS:-}

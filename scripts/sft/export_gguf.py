@@ -86,6 +86,8 @@ def main() -> None:
     ap.add_argument("--base", default="unsloth/gemma-4-E4B-it")  # bf16 twin of the 4-bit base
     ap.add_argument("--out-repo", required=True)
     ap.add_argument("--name", default="gemma4-e4b-sft")
+    # "none" (T-035): stop at the bf16 GGUF in --work, no upload: the unquantized twin of a GGUF
+    # we serve, evaluated on the same VM (~16 GB, not worth a Hub copy)
     ap.add_argument("--quant", default="Q4_K_M")
     ap.add_argument("--work", default="/content/sft")
     args = ap.parse_args()
@@ -110,6 +112,10 @@ def main() -> None:
     bf16 = work / f"{args.name}-bf16.gguf"
     convert = [sys.executable, str(LLAMA_SRC / "convert_hf_to_gguf.py"), str(merged)]
     subprocess.run([*convert, "--outtype", "bf16", "--outfile", str(bf16)], check=True, env=env)
+    if args.quant.lower() == "none":
+        print("EXPORT_DONE", json.dumps({"lora_repo": args.lora_repo, "lora_sha": lora_sha,
+                                         "quant": "none", "file": str(bf16)}))  # fmt: skip
+        return
     q = gguf_dir / f"{args.name}-{args.quant}.gguf"
     lib = f"{LLAMA_BIN}:{os.environ.get('LD_LIBRARY_PATH', '/usr/lib64-nvidia')}"
     quantize = [str(LLAMA_BIN / "llama-quantize"), str(bf16), str(q), args.quant]

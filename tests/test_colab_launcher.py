@@ -203,3 +203,13 @@ def test_rft_round_takes_known_knobs_as_arguments():
     rft = Path(__file__).parents[1] / "scripts/colab/rft.sh"
     r = subprocess.run(["bash", str(rft), "REPEAT=6"], capture_output=True, text=True)
     assert r.returncode == 2 and "unknown knob: REPEAT=6" in r.stderr
+
+
+def test_unsloth_version_pins_live_in_one_script():
+    """Every job that trains or merges a LoRA installs Unsloth the same way (T-035 compares a
+    merge against GGUFs that sft_e2e.sh exported: a drifted pin would confound it)."""
+    colab = Path(__file__).parents[1] / "scripts/colab"
+    pinned = sorted(f.name for f in colab.glob("*.sh") if "transformers==" in f.read_text())
+    assert pinned == ["unsloth_install.sh"]
+    for name in ("sft_e2e.sh", "t035_bf16.sh"):
+        assert "bash scripts/colab/unsloth_install.sh" in (colab / name).read_text(), name
