@@ -28,8 +28,14 @@ what is unverified. History goes in git and DECISIONS.md.
       10/30 (A-x15). Details in T-026.md.
   - **T-038 🔄** SFT v3 is trained (private `orthoagent-gemma4-e4b-sft-v3-lora`, `final/`) and
     exported (private `...-sft-v3-gguf`). Its eval under every prompt is running.
+  - **T-039 🟡** RFT tooling is ready (D-033). `eval-scenarios` samples training
+    trajectories (`--prompts train --repeats R --with-tools --temperature T`). `sft-from-runs
+    [--base-data v3]` keeps the passing, re-gated, distinct runs and mixes them into v3.
+    `scripts/colab/rft.sh` runs a whole round on an L4.
+  - **T-049 ✅** calibration: the KL grader (temperature 3.02) and the D-016 ensemble (Platt plus
+    its operating point, D-032). Both are applied automatically by run id.
   - New tools: `compare-auroc` (paired DeLong), `eval-axis` with several runs (pooled folds),
-    `calibrate-thickness`, `eval-agent --axis-fold`.
+    `calibrate-thickness`, `calibrate-ensemble`, `eval-agent --axis-fold`.
 - **The GitHub repo is PUBLIC.** Lübeck-derived per-image data (label angles, the list of
   labelled images) never goes in git. Commit T-026 aggregates only; per-image rows go to `runs/`
   (D-023). SKELEX weights never leave the VM (D-024).
@@ -81,12 +87,15 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
 2. **SKELEX.** `snapshot_download('Zainul123/orthoagent-runs', allow_patterns='baselines/skelex-fracatlas/*', local_dir='runs/hub')`,
    then `uv run orthoagent compare-auroc --a runs/hub/baselines/skelex-fracatlas/fa-cls-skelex-e6fda8fe/test.jsonl --b docs/experiments/T-021/r18-test.jsonl --names skelex imagenet-r18 --out docs/experiments/T-022/skelex-vs-r18-delong.json`.
    Fill the T-022.md row, then tick SPEC T-022 ✅.
-3. **oa-llm.** `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4 gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/`
+3. **MedGemma nothink (oa-llm2, after v3).** `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4 gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/`
    → `T-031.md` (base models) and `T-034.md` (SFT v2 vs base, per prompt).
-4. **oa-sft3.** Run `llm_table.py gemma4-e4b-base gemma4-e4b-sft gemma4-e4b-sft-v3 --out docs/experiments/T-038/ --compare gemma4-e4b-base gemma4-e4b-sft-v3`,
+4. **SFT v3 (oa-llm2).** Run `llm_table.py gemma4-e4b-base gemma4-e4b-sft gemma4-e4b-sft-v3 --out docs/experiments/T-038/ --compare gemma4-e4b-base gemma4-e4b-sft-v3`,
    then the same with `--compare gemma4-e4b-sft gemma4-e4b-sft-v3 --only combined`. T-038 passes
    if the first verdict is ACCEPT and the second shows no regression (D-031, fixed before the
-   result). Go to T-039 (RFT) only if it falls short.
+   result). Go to T-039 (RFT) only if it falls short of the teacher (D-025). Then sample the weak
+   scenarios (about 4 h on an L4: sampling, training, eval):
+   `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-rft --gpu L4 --train-args "scripts/colab/rft.sh SCENARIOS=injection,unknown_case"`
+   (knobs: D-033). Judge rft1 vs v3 with `llm_table.py ... --compare gemma4-e4b-sft-v3 gemma4-e4b-rft1`.
 
 ## Unverified / known issues
 - The strict gate flags an impression that quotes the user's (wrong) number to refute it. Kept
@@ -102,7 +111,7 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
 
 ## Next task (after the jobs above)
 1. Close T-026, T-022, T-031/T-034 and T-038 from their results (recipes above). Then merge the PR.
-2. T-039 RFT, only if v3 falls short of the teacher.
+2. T-039 RFT, only if v3 falls short of the teacher (recipe in step 4 above).
 3. A-x15 (ulna coverage), T-048 follow-up (out-of-fold calibration on the train volumes: GPU).
 
 ## Open questions for the owner

@@ -10,14 +10,20 @@
 #  3. QLoRA from the base model on the mix (ReST-EM restarts every round from the base), about one
 #     epoch; export a GGUF and evaluate it under every prompt (tag gemma4-e4b-$ROUND): sft_e2e.sh.
 #   scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-rft \
-#     --gpu L4 --train-args "scripts/colab/rft.sh"
-# Knobs (env): ROUND (rft1), SCENARIOS (comma list; default all), PER_SCENARIO (20), REPEATS (4),
-#   TEMP (0.8), STUDENT_REPO / STUDENT_FILE (the v3 GGUF), BASE_DATA (v3).
+#     --gpu L4 --train-args "scripts/colab/rft.sh [KNOB=VALUE ...]"
+# Knobs (arguments or env): ROUND (rft1), SCENARIOS (comma list; default all), PER_SCENARIO (20),
+#   REPEATS (4), TEMP (0.8), STUDENT_REPO / STUDENT_FILE (the v3 GGUF), BASE_DATA (v3).
 # Resumable: each sampled cell is pushed to <results repo>/rft/$ROUND/ and skipped on a new VM;
 # the data build is deterministic; training resumes from the Hub; finished eval cells are skipped.
 set -euo pipefail
 export PYTHONUNBUFFERED=1
 cd "$(dirname "$0")/../.."
+for kv in "$@"; do
+  case ${kv%%=*} in
+    ROUND|SCENARIOS|PER_SCENARIO|REPEATS|TEMP|STUDENT_REPO|STUDENT_FILE|BASE_DATA) export "${kv?}" ;;
+    *) echo "unknown knob: $kv (ROUND SCENARIOS PER_SCENARIO REPEATS TEMP STUDENT_REPO STUDENT_FILE BASE_DATA)" >&2; exit 2 ;;
+  esac
+done
 ROUND=${ROUND:-rft1}; SCENARIOS=${SCENARIOS:-}; PER=${PER_SCENARIO:-20}; REPEATS=${REPEATS:-4}
 TEMP=${TEMP:-0.8}; BASE_DATA=${BASE_DATA:-v3}
 STUDENT_REPO=${STUDENT_REPO:-Zainul123/orthoagent-gemma4-e4b-sft-v3-gguf}

@@ -535,3 +535,34 @@ without `--threshold`. Test ECE 0.055 → 0.030.
 
 **Revisit if** the ensemble's members change: a new run pair needs its own file.
 
+
+## D-033: one RFT round = student samples on train cases, filtered, mixed into v3, retrained from base (decided before any v3 result)
+
+**Context.** D-025 makes T-039 a rejection-sampling round after SFT v3. Prior work agrees on the
+shape:
+- STaR (Zelikman et al. 2022) and ReST-EM (Singh et al. 2023) fine-tune the base model again in
+  every round on verifier-filtered samples of the current model. They do not continue training
+  the last model, which overfits.
+- RFT (Yuan et al. 2023) gains from distinct correct paths, not from more copies of one path.
+
+Our verifier is the scenario check plus the grounding gate, the same as the eval's (T-032). So
+the open questions were where to sample and how to keep the round from touching the eval.
+
+**Decision (`scripts/colab/rft.sh`, `eval-scenarios --prompts train --repeats --with-tools
+--temperature`, `sft-from-runs --base-data`).**
+- **Sample:** the v3 GGUF, nothink as it is evaluated, temperature 0.8, 4 runs per request.
+  Only TRAIN cases and the train-only prompt, injection and distractor pools (T-033). Four
+  cells: the X-ray and the combined prompt × synthetic and FracAtlas.
+- **Filter:** a run is kept if it passes its scenario and the re-run gate (`regate`). Runs that
+  differ only in call ids count as one. At most 2 distinct runs per request.
+- **Train:** on v3's data plus the kept runs, from the base model, for one epoch with v3's
+  recipe (max-seq 2560). The round is named `rft1`; eval tag `gemma4-e4b-rft1`.
+- **Accept (D-031's rule):** rft1 vs v3, every prompt, no regression and a pooled pass rate ≥
+  v3's. Also rft1 vs base, under T-034's rule.
+- **Not sampled:** the knee agent (`eval-knee-agent` has no sampling mode). SFT v2 was already
+  20/20 on knee cells under both prompts.
+- **Run only if** v3 falls short of the teacher (D-025). Knobs: `SCENARIOS` (default all),
+  `PER_SCENARIO` 20, `REPEATS` 4.
+
+**Revisit if** a weak cell's sample pass rate is near 0: there is nothing to keep, and RFT
+cannot fix that cell. Up-weight teacher data for it instead (as v3 did for unknown_case).

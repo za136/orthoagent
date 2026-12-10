@@ -193,3 +193,13 @@ def test_rft_round_samples_train_cases_with_train_prompts_only():
         assert flag in sampling or flag in text.split("LLM=(")[1].split(")")[0], flag
     assert "--base-data" in text and "SKIP_BASE=1" in text
     assert re.search(r"^\s*wait\s*$", text, re.M) is None
+
+
+def test_rft_round_takes_known_knobs_as_arguments():
+    """launch.sh --cmd shell runs `bash <script> <args>`: no env reaches the script, so knobs come
+    as KEY=VALUE arguments. An unknown one stops the script before it touches anything."""
+    import subprocess
+
+    rft = Path(__file__).parents[1] / "scripts/colab/rft.sh"
+    r = subprocess.run(["bash", str(rft), "REPEAT=6"], capture_output=True, text=True)
+    assert r.returncode == 2 and "unknown knob: REPEAT=6" in r.stderr
