@@ -1,0 +1,77 @@
+{
+  "calibration": {
+    "run_id": "fa-cls-r18-2ce8f816+fa-det-centernet-r18-b2c1ac65",
+    "fitted_on": "val",
+    "n": 465,
+    "method": "platt",
+    "a": 1.0205,
+    "b": 0.9739,
+    "threshold": 0.084
+  },
+  "val": {
+    "raw": {
+      "n": 465,
+      "ece": 0.05350825739731489,
+      "nll": 0.2576251107994928,
+      "brier": 0.06787587645557074,
+      "mean_p": 0.12283582862419047,
+      "rate": 0.17634408602150536,
+      "confident_negatives": {
+        "below": 0.01,
+        "n": 141,
+        "positive": 2
+      }
+    },
+    "calibrated": {
+      "n": 465,
+      "ece": 0.015719604137950524,
+      "nll": 0.2316330968011299,
+      "brier": 0.0624363124006836,
+      "mean_p": 0.17634846262926793,
+      "rate": 0.17634408602150536,
+      "confident_negatives": {
+        "below": 0.01,
+        "n": 16,
+        "positive": 0
+      }
+    },
+    "operating_point": {
+      "threshold": 0.084,
+      "sensitivity": 0.8170731707317073,
+      "specificity": 0.9164490861618799
+    }
+  },
+  "test": {
+    "raw": {
+      "n": 359,
+      "ece": 0.0551655172115625,
+      "nll": 0.2491967446317749,
+      "brier": 0.06912493337425028,
+      "mean_p": 0.12032194796949598,
+      "rate": 0.17548746518105848,
+      "confident_negatives": {
+        "below": 0.01,
+        "n": 94,
+        "positive": 1
+      }
+    },
+    "calibrated": {
+      "n": 359,
+      "ece": 0.029657317614917442,
+      "nll": 0.22312902350456426,
+      "brier": 0.06338325756034201,
+      "mean_p": 0.17850766435775584,
+      "rate": 0.17548746518105848,
+      "confident_negatives": {
+        "below": 0.01,
+        "n": 24,
+        "positive": 0
+      }
+    },
+    "operating_point": {
+      "threshold": 0.084,
+      "sensitivity": 0.7936507936507936,
+      "specificity": 0.8918918918918919
+    }
+  }
+}

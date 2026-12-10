@@ -4,6 +4,7 @@
     DetectorFracturePredictor  CenterNet run  -> top peak score + its box           T-023
     ModelKneeSegmenter         3D U-Net run -> label volume for the knee tools        T-045
     ModelKLGrader              KL classifier run -> grade probabilities (kl_grade)   T-044
+    ModelAxisSegmenter         axis U-Net run -> per-bone fragment axes + angulation  T-026
     EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
                                box from the detector when the fused score says "fracture" T-025
 
@@ -15,6 +16,7 @@ Thresholds are operating points chosen on VAL (`orthoagent eval-model` prints th
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -43,9 +45,47 @@ def _check_size(case: Case, want: int) -> None:
         raise ValueError(f"image is {h}x{w}; model trained on {want}x{want}")
 
 
-class ModelFracturePredictor:
+class _Calibrated:
+    """T-049: a temperature fitted on val for exactly this run (configs/calibration/)."""
+
+    run_id: str
+    _calibration: dict | None = None
+    _applies_to = "probability"
+
+    @property
+    def calibration(self) -> dict | None:
+        return self._calibration
+
+    @calibration.setter
+    def calibration(self, cal: dict | None) -> None:
+        if cal is not None and (cal.get("run_id") != self.run_id or "temperature" not in cal):
+            raise ValueError(f"calibration calibrates {cal.get('run_id')}, not {self.run_id}")
+        self._calibration = cal
+
+    def _calibration_block(self) -> dict:
+        cal = self._calibration or {}
+        return {
+            "method": "temperature",
+            "temperature": float(cal["temperature"]),
+            "fitted_on": cal.get("fitted_on"),
+            "n": cal.get("n"),
+            "applies_to": self._applies_to,
+        }
+
+
+class ModelFracturePredictor(_Calibrated):
+    """Our classifier run as detect_fracture's predictor. With a T-049 calibration (a
+    temperature fitted on val, configs/calibration/<run_id>.json) the reported probability is
+    calibrated and the raw one is kept next to it. The decision and `probability()` (what the
+    D-016 ensemble fuses) stay on the raw score, so thresholds keep their meaning."""
+
     def __init__(
-        self, run_or_ckpt: str | Path, *, threshold: float = 0.5, device: str = "cpu"
+        self,
+        run_or_ckpt: str | Path,
+        *,
+        threshold: float = 0.5,
+        device: str = "cpu",
+        calibration: dict | None = None,
     ) -> None:
         from orthoagent.models.classifier import build_classifier
 
@@ -56,17 +96,30 @@ class ModelFracturePredictor:
         self.model = build_classifier(arch).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.threshold, self.device, self._torch = threshold, device, torch
+        self.run_id = state["run_id"]
+        self.calibration = calibration
 
-    def probability(self, case: Case) -> float:
+    def _logits(self, case: Case):
         _check_size(case, self.cfg.data.image_size)
         torch = self._torch
         with torch.no_grad():
             x = torch.from_numpy(case.image)[None, None].to(self.device)
-            return float(self.model(x).softmax(-1)[0, 1])
+            return self.model(x)
+
+    def probability(self, case: Case) -> float:
+        """The raw softmax probability, as trained."""
+        return float(self._logits(case).softmax(-1)[0, 1])
 
     def predict(self, case: Case) -> dict:
-        prob = self.probability(case)
-        return {"fracture_present": prob >= self.threshold, "probability": prob, "box_xyxy": None}
+        logits = self._logits(case)
+        prob = float(logits.softmax(-1)[0, 1])
+        out = {"fracture_present": prob >= self.threshold, "probability": prob, "box_xyxy": None}
+        if self._calibration is not None:
+            t = float(self._calibration["temperature"])
+            out["probability"] = float((logits / t).softmax(-1)[0, 1])
+            out["raw_probability"] = prob
+            out["calibration"] = self._calibration_block()
+        return out
 
 
 class DetectorFracturePredictor:
@@ -82,6 +135,7 @@ class DetectorFracturePredictor:
         self.model = CenterNet(backbone).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.threshold, self.device, self._torch = threshold, device, torch
+        self.run_id = state["run_id"]
 
     def boxes(self, case: Case, k: int = 5) -> list[tuple[list[float], float]]:
         """Top-k (box_xyxy in model px, score), best first."""
@@ -108,24 +162,73 @@ class EnsemblePredictor:
     """Fused score = mean(classifier probability, detector peak score); the detector says where.
 
     D-016: on FracAtlas val the mean beats both members (AUROC 0.910 vs 0.881 / 0.892), with no
-    tuned weights. `threshold` applies to the fused score; it defaults to the classifier's.
+    tuned weights. The fused score is not a probability (its operating point is 0.084). With a
+    T-049 calibration (configs/calibration/<cls run>+<det run>.json, fitted on val) the reported
+    probability is Platt-scaled, `raw_probability` keeps the fused score, and the decision stays
+    on the fused score at the file's val operating point. `threshold` overrides that point;
+    without either, the classifier's threshold applies.
     """
 
-    def __init__(self, classifier, detector, *, threshold: float | None = None):
+    def __init__(
+        self,
+        classifier,
+        detector,
+        *,
+        threshold: float | None = None,
+        calibration: dict | None = None,
+    ):
         self.classifier, self.detector = classifier, detector
-        self.threshold = classifier.threshold if threshold is None else threshold
         self.name = f"{classifier.name}+{detector.name}"
+        self.run_id = "+".join(getattr(m, "run_id", m.name) for m in (classifier, detector))
+        self._threshold, self.calibration = threshold, calibration
+
+    @property
+    def calibration(self) -> dict | None:
+        return self._calibration
+
+    @calibration.setter
+    def calibration(self, cal: dict | None) -> None:
+        if cal is not None and (
+            cal.get("run_id") != self.run_id or cal.get("method") != "platt"
+            or not {"a", "b"} <= set(cal)
+        ):  # fmt: skip
+            raise ValueError(f"calibration calibrates {cal.get('run_id')}, not {self.run_id}")
+        self._calibration = cal
+
+    @property
+    def threshold(self) -> float:
+        if self._threshold is not None:
+            return self._threshold
+        if self._calibration is not None and "threshold" in self._calibration:
+            return float(self._calibration["threshold"])
+        return self.classifier.threshold
 
     def predict(self, case: Case) -> dict:
         p_cls = self.classifier.probability(case)
         box, p_det = self.detector.boxes(case, k=1)[0]
         prob = (p_cls + p_det) / 2
         present = prob >= self.threshold
-        return {
+        out = {
             "fracture_present": present,
             "probability": prob,
             "box_xyxy": box if present else None,
         }
+        if self._calibration is not None:
+            cal = self._calibration
+            q = min(max(prob, 1e-12), 1 - 1e-12)  # the clip of evals.calibration._logit
+            z = math.log(q / (1 - q))
+            out["probability"] = 1 / (1 + math.exp(-(float(cal["a"]) * z + float(cal["b"]))))
+            out["raw_probability"] = prob
+            out["calibration"] = {
+                "method": "platt",
+                "a": float(cal["a"]),
+                "b": float(cal["b"]),
+                "threshold": self.threshold,
+                "fitted_on": cal.get("fitted_on"),
+                "n": cal.get("n"),
+                "applies_to": "probability",
+            }
+        return out
 
 
 class ModelKneeSegmenter:
@@ -135,12 +238,24 @@ class ModelKneeSegmenter:
     use device="cuda" for evals.
     """
 
-    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu", overlap: float = 0.5):
+    def __init__(
+        self,
+        run_or_ckpt: str | Path,
+        *,
+        device: str = "cpu",
+        overlap: float = 0.5,
+        calibration: dict | None = None,
+    ):
         from orthoagent.models.unet3d import UNet3D
 
         torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
         if self.cfg.task != "segmentation3d":
             raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not segmentation3d")
+        self.run_id = state["run_id"]
+        # T-048: val-fitted thickness bias of THIS run (evals.knee_eval.fit_thickness_offsets)
+        if calibration is not None and calibration.get("run_id") != self.run_id:
+            raise ValueError(f"calibration is for {calibration.get('run_id')}, not {self.run_id}")
+        self.calibration = calibration
         m = self.cfg.model
         self.n_classes = 6
         self.model = UNet3D(n_classes=self.n_classes, base=m.base_channels).to(device).eval()
@@ -165,10 +280,16 @@ class ModelKneeSegmenter:
         return probs.argmax(0).to(torch.uint8).cpu().numpy()
 
 
-class ModelKLGrader:
-    """Our KL-grade classifier run (T-044) behind the kl_grade tool: softmax over grades 0-4."""
+class ModelKLGrader(_Calibrated):
+    """Our KL-grade classifier run (T-044) behind the kl_grade tool: softmax over grades 0-4.
+    `probabilities()` is the raw softmax; `predict()` is what the tool reports, calibrated when
+    a T-049 calibration is set (the grade, the argmax, never moves)."""
 
-    def __init__(self, run_or_ckpt: str | Path, *, device: str = "cpu") -> None:
+    _applies_to = "probabilities"
+
+    def __init__(
+        self, run_or_ckpt: str | Path, *, device: str = "cpu", calibration: dict | None = None
+    ) -> None:
         from orthoagent.models.classifier import build_classifier
 
         torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
@@ -178,8 +299,10 @@ class ModelKLGrader:
         self.model = build_classifier(arch).to(device).eval()
         self.model.load_state_dict(state["model"])
         self.device, self._torch = device, torch
+        self.run_id = state["run_id"]
+        self.calibration = calibration
 
-    def probabilities(self, case) -> list[float]:
+    def _logits(self, case):
         torch = self._torch
         img = np.asarray(case.image, np.float32) / 255.0
         x = torch.from_numpy(img)[None, None].to(self.device)
@@ -187,4 +310,57 @@ class ModelKLGrader:
         if x.shape[-1] != size:
             x = torch.nn.functional.interpolate(x, size=(size, size), mode="bilinear")
         with torch.no_grad():
-            return self.model(x).float().softmax(-1)[0].cpu().tolist()
+            return self.model(x).float()[0]
+
+    def probabilities(self, case) -> list[float]:
+        return self._logits(case).softmax(-1).cpu().tolist()
+
+    def predict(self, case) -> dict:
+        z = self._logits(case)
+        raw = z.softmax(-1).cpu().tolist()
+        if self._calibration is None:
+            return {"probabilities": raw}
+        t = float(self._calibration["temperature"])
+        return {
+            "probabilities": (z / t).softmax(-1).cpu().tolist(),
+            "raw_probabilities": raw,
+            "calibration": self._calibration_block(),
+        }
+
+
+class ModelAxisSegmenter:
+    """T-026: an axis run (SegNet, one sigmoid channel per fracture_axes.CHANNELS) as the
+    per-bone segmenter of measure_angulation. Post-processing = fracture_axes.predicted_bones:
+    threshold, MorphCC, PCA; rel = fallback for a faint fragment (chosen on fold 0, D-026)."""
+
+    def __init__(
+        self,
+        run_or_ckpt: str | Path,
+        *,
+        threshold: float = 0.5,
+        rel: float | None = None,
+        device: str = "cpu",
+    ) -> None:
+        from orthoagent.data.fracture_axes import CHANNELS
+        from orthoagent.models.dense import SegNet
+
+        torch, self.cfg, state, self.name = _load(run_or_ckpt, device)
+        if self.cfg.task != "axis":
+            raise ValueError(f"{run_or_ckpt} is a {self.cfg.task} run, not axis")
+        backbone = self.cfg.model.name.removeprefix("unet_")
+        self.model = SegNet(backbone, False, classes=len(CHANNELS)).to(device).eval()
+        self.model.load_state_dict(state["model"])
+        self.threshold, self.rel, self.device, self._torch = threshold, rel, device, torch
+
+    def probabilities(self, case: Case) -> np.ndarray:
+        """[len(CHANNELS), H, W] sigmoid probabilities in the case image's pixels."""
+        _check_size(case, self.cfg.data.image_size)
+        torch = self._torch
+        with torch.no_grad():
+            x = torch.from_numpy(case.image)[None, None].to(self.device)
+            return self.model(x).float().sigmoid()[0].cpu().numpy()
+
+    def bones(self, case: Case) -> dict[str, dict]:
+        from orthoagent.data.fracture_axes import predicted_bones
+
+        return predicted_bones(self.probabilities(case), self.threshold, self.rel)

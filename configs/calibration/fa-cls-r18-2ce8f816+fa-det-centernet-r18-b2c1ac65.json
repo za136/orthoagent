@@ -1,0 +1,9 @@
+{
+  "run_id": "fa-cls-r18-2ce8f816+fa-det-centernet-r18-b2c1ac65",
+  "fitted_on": "val",
+  "n": 465,
+  "method": "platt",
+  "a": 1.0205,
+  "b": 0.9739,
+  "threshold": 0.084
+}

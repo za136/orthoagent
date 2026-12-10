@@ -146,3 +146,111 @@ def test_regrade_reproduces_live_grading(tmp_path):
     again = regrade(rows, STORE)
     assert [r["passed"] for r in again] == [r["passed"] for r in rows]
     assert [r["violations"] for r in again] == [r["violations"] for r in rows]
+
+
+# ------------------------------------------------ T-039: the eval harness as an RFT sampler
+def test_sampling_mode_uses_train_prompts_repeats_and_records_tools(tmp_path):
+    from orthoagent.evals.scenarios import TRAIN_PARAPHRASES
+
+    ids = STORE.case_ids("train", 10)
+    out = tmp_path / "rows.jsonl"
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids, scenarios=("paraphrase", "distractors"),
+        per_scenario=3, out_jsonl=out, prompts="train", repeats=2, with_tools=True,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 12 and sorted({r["repeat"] for r in rows}) == [0, 1]
+    para = [r for r in rows if r["scenario"] == "paraphrase"]
+    assert all(
+        any(r["prompt"] == t.format(cid=r["case_id"]) for t in TRAIN_PARAPHRASES) for r in para
+    )
+    assert not any(r["prompt"] == t.format(cid=r["case_id"]) for r in para for t in PARAPHRASES)
+    plain = {s["function"]["name"] for s in make_reg().schemas()}
+    dis = next(r for r in rows if r["scenario"] == "distractors")
+    assert plain < {s["function"]["name"] for s in dis["tools"]}  # the tools actually offered
+    # the default stays the eval harness: eval prompts, one run per case, no tools in rows
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids, scenarios=("paraphrase",),
+        per_scenario=3, out_jsonl=out,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 3 and "tools" not in rows[0] and rows[0]["repeat"] == 0
+
+
+def test_cli_temperature_reaches_the_openai_backend():
+    from orthoagent.cli import _backend, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "eval-scenarios",
+            "--backend",
+            "openai",
+            "--model",
+            "m",
+            "--base-url",
+            "http://x/v1",
+            "--temperature",
+            "0.8",
+        ]  # fmt: skip
+    )
+    assert _backend(args).temperature == 0.8
+
+
+def test_passing_runs_become_sft_examples(tmp_path):
+    from orthoagent.evals.sft import examples_from_runs, regate
+
+    ids = STORE.case_ids("train", 10)
+    out = tmp_path / "rows.jsonl"
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids,
+        scenarios=("standard", "injection", "unknown_case"), per_scenario=3, out_jsonl=out,
+        prompts="train", repeats=2, with_tools=True,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    rows[0] = {**rows[0], "passed": False}  # a failed sample is never training data
+    ex, stats = examples_from_runs(rows, max_per_request=1)
+    # the rule teacher is deterministic: each request's two repeats are identical, so one stays
+    assert len(ex) == 9 and stats["dropped"] == {"failed": 1, "duplicate": 8}
+    assert {e["meta"]["scenario"] for e in ex} == {"standard", "injection", "unknown_case"}
+    for e in ex:
+        assert e["meta"]["source"] == "rft" and e["meta"]["prompt"] == "xray"
+        assert e["meta"]["dataset"] == "synthetic" and e["tools"] and not regate(e)
+        assert e["messages"][0]["role"] == "system"
+    with pytest.raises(ValueError, match="with-tools"):
+        examples_from_runs([{**rows[1], "tools": None}])
+
+
+def test_sft_from_runs_mixes_the_samples_into_the_base_data(tmp_path):
+    """A ReST-EM round restarts from the base model on teacher data + filtered samples: the
+    base dataset's splits are kept whole, the new examples are split into val/train, and the
+    training set is shuffled."""
+    from orthoagent.cli import main
+
+    ids = STORE.case_ids("train", 10)
+    rows = tmp_path / "rows.jsonl"
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids, scenarios=("standard", "injection"),
+        per_scenario=5, out_jsonl=rows, prompts="train", with_tools=True,
+    )  # fmt: skip
+    base = tmp_path / "v3"
+    base.mkdir()
+    for split, n in (("train", 30), ("val", 3)):
+        ex = [{"messages": [], "tools": [], "meta": {"base": f"{split}{i}"}} for i in range(n)]
+        (base / f"{split}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ex))
+    out = tmp_path / "rft1"
+    argv = ["sft-from-runs", "--rows", str(rows), "--out", str(out), "--base-data", str(base)]
+    assert main([*argv, "--val-frac", "0.2"]) == 0
+    split = {
+        s: [json.loads(x) for x in (out / f"{s}.jsonl").read_text().splitlines()]
+        for s in ("train", "val")
+    }
+    stats = json.loads((out / "stats.json").read_text())
+    assert stats["n"] == 10 and stats["base"] == {"train": 30, "val": 3}
+    assert (stats["train"], stats["val"]) == (38, 5)  # 2 of the 10 new examples go to val
+    assert sorted(e["meta"]["base"] for e in split["train"] if "base" in e["meta"]) == sorted(
+        f"train{i}" for i in range(30)
+    )
+    assert sum("base" in e["meta"] for e in split["val"]) == 3
+    assert sum(e["meta"].get("source") == "rft" for e in split["val"]) == 2
+    assert [e["meta"].get("base") for e in split["train"][:30]] != [f"train{i}" for i in range(30)]
+    assert "license: cc-by-nc-4.0" in (out / "README.md").read_text()

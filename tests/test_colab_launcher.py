@@ -24,7 +24,8 @@ def remote():
 
 def test_status_running_finished_failed(remote):
     assert remote.status("step 25 loss 0.6\n") == ("RUNNING", None)
-    assert remote.status("") == ("RUNNING", None)
+    assert remote.status("") == ("RUNNING", None)  # just launched: the wrapper truncated it
+    assert remote.status(None) == ("IDLE", None)  # no log at all: nothing was launched here
     done = 'step 3000\n{"stop_reason": "max_steps"}\nOA_EXIT 0\n'
     assert remote.status(done) == ("FINISHED", 0)
     assert remote.status("Traceback ...\nOA_EXIT 1\n") == ("FAILED", 1)
@@ -47,6 +48,32 @@ def test_silent_log_is_stalled_and_the_peek_says_so(remote, tmp_path, monkeypatc
     monkeypatch.setenv("OA_STALL_MIN", "60")
     remote.peek(1)
     assert "STATUS STALLED" in capsys.readouterr().out
+
+
+def test_no_log_is_idle_and_autostop_releases_the_vm(remote, tmp_path, monkeypatch, capsys):
+    """2026-12-10: a launch exec dropped before the job started. The peek of a VM without a
+    log said RUNNING, so launch.sh's dropped-exec check and the autostop watcher both believed
+    a job that never existed, and an L4 sat idle for half an hour. No log means IDLE: nothing
+    runs there, so the dropped-exec check fails (the caller retries) and autostop stops it."""
+    monkeypatch.setattr(remote, "LOG", str(tmp_path / "never-written.log"))
+    remote.peek(5)
+    assert "STATUS IDLE" in capsys.readouterr().out
+    ctl = (Path(__file__).parents[1] / "scripts/colab/ctl.sh").read_text()
+    idle = next(line for line in ctl.splitlines() if '"STATUS IDLE")' in line)
+    assert "colab stop" in idle and "exit 1" in idle
+    launch = (Path(__file__).parents[1] / "scripts/colab/launch.sh").read_text()
+    assert 'grep -q "STATUS RUNNING"' in launch  # only a job that exists counts as started
+
+
+def test_launch_retries_setup_and_launch_execs():
+    """2026-12-10: an exec's reply was lost twice (once mid-launch, once in setup, where the CLI
+    then waited out its 15-minute timeout). Setup and launch each get short timeouts and three
+    tries; a launch retry is safe because the VM refuses a second run."""
+    launch = (Path(__file__).parents[1] / "scripts/colab/launch.sh").read_text()
+    for action in ("OA_ACTION=setup", "OA_ACTION=launch"):
+        before = launch.split(action)[0]
+        assert before.rfind("for try in 1 2 3") > before.rfind("done"), action
+    assert "a run is already going" in launch
 
 
 def test_autostop_stops_the_vm_on_stalled():
@@ -151,3 +178,28 @@ def test_llm_eval_pushes_only_its_own_tag():
     text = (Path(__file__).parents[1] / "scripts/colab/llm_eval.sh").read_text()
     push = text.split("push() {")[1].split("}")[0]
     assert "allow_patterns" in push and "$TAG-*" in push
+
+
+def test_rft_round_samples_train_cases_with_train_prompts_only():
+    """T-039: the round samples the student on TRAIN cases with the train-only prompt pools
+    (eval cases or prompts in the training data would void the eval), and waits on its sampling
+    cells only (a bare `wait` would also wait for llama-server and the heartbeat, for ever)."""
+    import re
+
+    text = (Path(__file__).parents[1] / "scripts/colab/rft.sh").read_text()
+    sampling = text[text.index('python -m orthoagent.cli eval-scenarios "${LLM[@]}"') :]
+    sampling = sampling[: sampling.index("pids+=")]
+    for flag in ("--split train", "--prompts train", "--with-tools", "--repeats", "--temperature"):
+        assert flag in sampling or flag in text.split("LLM=(")[1].split(")")[0], flag
+    assert "--base-data" in text and "SKIP_BASE=1" in text
+    assert re.search(r"^\s*wait\s*$", text, re.M) is None
+
+
+def test_rft_round_takes_known_knobs_as_arguments():
+    """launch.sh --cmd shell runs `bash <script> <args>`: no env reaches the script, so knobs come
+    as KEY=VALUE arguments. An unknown one stops the script before it touches anything."""
+    import subprocess
+
+    rft = Path(__file__).parents[1] / "scripts/colab/rft.sh"
+    r = subprocess.run(["bash", str(rft), "REPEAT=6"], capture_output=True, text=True)
+    assert r.returncode == 2 and "unknown knob: REPEAT=6" in r.stderr

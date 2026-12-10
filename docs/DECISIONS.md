@@ -289,3 +289,280 @@ stopped on exactly that). Provenance
 `sft_e2e.sh REPO 0 ...` skips training and exports + evaluates the Hub adapter.
 
 **Revisit if** the LoRA is retrained on a non-Gemma base: convert_hf_to_gguf must support it.
+
+## D-023: real-image angulation uses the Lübeck GRAZPEDWRI-DX fragment-axis labels
+
+**Context.** A-1/T-026 needs fragment axes on real radiographs. Our plan was to hand-label about
+200 FracAtlas long bones with a labelling tool we would also have to build (P-6). The 2026 prior-art
+audit (docs/PRIOR_ART.md) found Keuth et al. 2026 (arXiv 2606.04700,
+github.com/multimodallearning/RobustBonePoseEstimation): oriented boxes for the proximal and distal
+fragments of the radius and ulna on 231 GRAZPEDWRI-DX radiographs, labelled by one radiologist and
+three paediatric surgeons, with a patient-grouped 5-fold split. Their best method is the one our
+`measure_angulation` already uses: line masks → morphological cleaning → PCA. Mean error 4.10°
+(median 3.05°); landmark regression 10.02°.
+
+**Decision.** T-026 uses these labels. It does not make its own.
+- The repo is pinned at commit `30c7df2`, which carries the 4 CVAT XMLs and the split CSV. We
+  parse them as they are and never copy them into our git repo. The licence of the annotations is
+  not stated, so they are used for private research only. Only the derived axis points, in our
+  cache's pixel coordinates, go into the private Hub dataset, with attribution in its README.
+- Protocol and metric are the paper's, so numbers compare:
+  - axis = the midpoints of an oriented box's top and bottom edges;
+  - angle per bone = arccos(|v_proximal · v_distal|) in degrees;
+  - error per image = the mean |Δangle| over the bones that have labels;
+  - folds 1-4 are reported (fold 0 was their HPO fold), each trained on the other four folds.
+- We report coverage next to the error. Their evaluation skips a bone whose prediction is empty,
+  and the agent must say NO_FRAGMENTS there instead.
+- The images come from our GRAZPEDWRI-DX cache (T-022). The 231 images are patients of that
+  dataset, so a T-022 pretrain that saw them as fracture-classification images has seen the
+  pixels, not the axes. That is noted wherever the two are combined.
+
+**Revisit if** the authors publish a licence that forbids this use, or we need long bones beyond
+the forearm (then label FracAtlas tibia/femur: P-6 comes back).
+
+## D-024: outcome of the prior-art audit (2026-12-10): what we adopt, what we keep building
+
+**Context.** The owner asked to check GitHub, Kaggle and the literature so that we don't reinvent
+wheels. Results and links are in docs/PRIOR_ART.md.
+
+**Decision.**
+- **Adopt data, labels and protocols.**
+  - The Lübeck axis labels (D-023).
+  - MCP as the way to offer our tools to other agents (T-037). Our loop stays the eval and SFT
+    harness.
+  - RSNA 2026 knee MRI (T-047), blocked until the owner accepts the Kaggle competition rules.
+- **Baselines only, never shipped.**
+  - SKELEX (MSK foundation model, CC BY-NC-ND 4.0) as a T-022 row. Because of ND, fine-tuned
+    SKELEX weights are never pushed anywhere, not even to our private Hub.
+  - The CC0 RSNA knee checkpoint, next to our own T-047 model.
+- **Keep building ourselves**, because building it is the lesson and ours already works:
+  - trainer, detector, U-Nets;
+  - thickness tool (CartiMorph is MATLAB and NC);
+  - agent loop and gate (MedRAX-style LangChain stacks add nothing for an offline 4B model).
+- **Licence tiers** (extends D-021):
+  - Research-only: SKELEX, the Lübeck labels (licence unstated) and anything trained on them.
+  - Non-commercial: RSNA knee data and models trained on it.
+
+**Revisit** when a new module starts: re-run the audit (PRIOR_ART.md says how) before writing code.
+
+## D-025: LLM training path after SFT v2: prompt diversity first, then verifier-filtered sampling
+
+**Context.** SFT v2 (D-019) trained 650 steps on one system prompt, the combined one. Under that
+prompt it is grounded 0.97 on FracAtlas scenarios. Under the X-ray-only prompt it does no better
+than base Gemma 4 (grounded 0.81 vs 0.84). On synthetic cases it is worse at unknown_case:
+7/20 vs base 20/20. Its failure there is a "cannot assess" finding that cites the failed call
+(FAILED_EVIDENCE), where the teacher writes no findings. The loss hit ~1e-5 by step 100
+(G-9: templated teacher). So the student learned one prompt's surface form, not the behaviour.
+The 2026 literature trains small tool agents with SFT and then RL against verifiers (PRIOR_ART.md).
+Multi-turn GRPO for Gemma 4 tool calls is still broken in TRL/Unsloth (TRL #7503, #8521).
+
+**Decision.**
+1. **T-038, SFT v3.** Every teacher trajectory is posed under one of the module prompts or the
+   combined prompt, drawn at random. User turns and report wording vary. Unknown-case and
+   injection behaviour are weighted up. Training is short: about 200 steps, since v2 had
+   converged by step 100.
+2. **T-039, rejection-sampling fine-tuning.** Sample several trajectories per training request
+   from the v3 student at temperature > 0. Keep only those the gate and the scenario check pass,
+   and fine-tune on them. This is a verifier-filtered, on-policy step that works with today's
+   tooling (STaR/ReST style).
+3. **GRPO with the gate as the reward** is parked (IDEAS G-10) until Gemma 4 multi-turn tool
+   GRPO works upstream.
+4. **T-034 acceptance becomes per prompt.** The student must match or beat base on every
+   scenario under every prompt it may be served with, not only under its training prompt.
+
+**Revisit if** SFT v3 already matches the teacher everywhere: then skip T-039 and spend the GPU on
+perception.
+
+## D-026: T-026 design: one U-Net, four line channels, the paper's post-processing, honest coverage
+
+**Context.** D-023 gives fragment-axis labels for 167 GRAZPEDWRI-DX wrists in the authors' 5-fold
+patient split. Their method is a line-segmentation U-Net, then MorphCC (opening and closing r=1,
+largest component), then PCA. It scores 4.10° mean / 3.05° median on folds 1-4; fold 0 was
+their tuning fold. Their mean skips images where a fragment mask is empty.
+
+**Decision.**
+1. **Model.** Our ResNet18 U-Net (models/dense.py SegNet, ImageNet encoder) with four sigmoid
+   channels: radius proximal/distal, ulna proximal/distal. Targets are the label axes drawn
+   ~5 px wide after the augmentation warp. Loss is BCE + soft Dice per channel; lines cover
+   ~1% of pixels. Augmentation is the classifier's (D-008 style), 3000 steps at bs 16, 448 px.
+2. **Post-processing = the paper's, unchanged.** Threshold 0.5, MorphCC, PCA. It lives in
+   data/fracture_axes.py (torch-free), so the training metric, `eval-axis` and the agent's
+   measure_angulation run the same code. We also built a faint-fragment fallback (retry at a
+   fraction of the channel peak) and tested it on fold 0 (dev). It changed nothing: every miss
+   on fold 0 is an ulna with peak probability 0.00. So it stays off (rel=None).
+3. **Protocol.** Settings are chosen on fold 0 only (also the authors' tuning fold). Folds 1-4
+   run with identical configs and are reported against 4.10° / 3.05°. Coverage (labelled
+   bones that got an angle) is reported per bone next to the mean, because the paper's mean
+   hides misses. A missed bone in the tool is `NO_FRAGMENTS`, never a guess.
+4. **Tool shape.** measure_angulation on GRAZ cases reports `bones: {radius, ulna}`, each with
+   its own status, angle and axes in original pixels. The headline `angulation_deg` is the
+   first measured bone (radius before ulna). Today's rule teacher and report contract keep one
+   finding per case. Per-bone findings are IDEAS A-x14.
+
+**Result on fold 0 (dev, 27 images):** mean 2.75°, median 1.44°, SD 2.68°. Coverage: radius
+27/27, ulna 5/11 (5 of 6 misses are lateral views, where the ulna overlaps the radius).
+
+**Revisit if** folds 1-4 come in far above fold 0, or the ulna misses matter clinically. Then try
+a class-balanced ulna loss or a lateral-view flag (IDEAS A-x15).
+
+## D-027: knee thickness calibration: a val-fitted per-plate offset on the mean, reported openly
+
+**Context.** T-041's U-Net overestimates mean cartilage thickness by about 0.1 mm on every plate,
+systematically. T-048 asked for a correction with |test bias| < 0.03 mm per plate.
+
+**Decision.** The knee tool subtracts a per-plate offset, mean(pred − manual) over the 40 val
+volumes, from `mean_mm` when the segmenter is the calibrated run. It reports `raw_mean_mm` and the
+calibration next to it. Only the mean is corrected. The file is `configs/calibration/<run_id>.json`
+(three numbers derived from OAIZIB-CM labels; non-commercial like the rest of Module B, D-021).
+
+**Outcome (docs/experiments/T-048.md).** On test, |bias| falls from 0.10-0.13 mm to 0.02-0.04 mm
+and MAE improves on every plate. The 0.03 mm target is met on the femoral plate only (medial
+−0.040, lateral +0.034). The val offsets' own standard errors (0.017-0.033 mm) are as large as
+the target, so T-048 stays 🟡. We do not loosen the criterion: certifying it needs more held-out
+volumes.
+
+**Revisit** with out-of-fold predictions on the train volumes (k-fold, GPU), which would cut the
+offset SE about 3x.
+
+## D-028: the gate checks bone attribution of angles (A-x14)
+
+**Context.** On wrist cases, measure_angulation returns one angle per bone (`bones: {radius,
+ulna}`, D-026). The gate grounded `angulation_deg` against any value under an `angulation_deg`
+key at any depth. So a finding labelled "ulna" could cite the radius's angle and pass: the number
+was real, the claim was wrong.
+
+**Decision.**
+- New gate rule **REGION_MISMATCH**. A finding's region may name a bone that a cited output
+  measures per bone: radius/radial, ulna/ulnar, or any other key of `bones`. Then its
+  `angulation_deg` must be a rounding of that bone's angle. A bone without fragments
+  (NO_FRAGMENTS) has no angle to cite.
+- A region that names no bone ("unspecified", "wrist") is still checked by value only, as before,
+  because it claims no attribution.
+- The rule teacher writes one finding per measured bone (region = bone) and lists each bone's
+  angle in the impression. Its output on every other case is byte-identical to before (checked on
+  41 synthetic trajectories), so SFT data v1-v3 stay reproducible.
+- No tool or report description changed, so the schemas we serve still match the v3 training
+  data (b7ddc8d).
+
+**Not covered.** The impression text: the gate checks its numbers and units, not which bone a
+sentence names.
+
+## D-029: FracAtlas classifier keeps ImageNet init; GRAZPEDWRI-DX is not a pretraining source
+
+**Context.** T-022 asked whether pretraining on 20,327 labelled paediatric wrist radiographs
+(GRAZPEDWRI-DX) helps the FracAtlas fracture classifier. We used the T-021 recipe unchanged,
+from GRAZ weights (val AUROC 0.985 on GRAZ), and scored test once.
+
+**Result (docs/experiments/T-022.md, paired DeLong on 359 test images).** AUROC 0.882 vs 0.889
+(Δ −0.007, 95% CI −0.041 … +0.027, p = 0.69). On hands Δ −0.019 (p = 0.22). GRAZ init converges
+faster but to the same level.
+
+**Decision.** Keep ImageNet init for the FracAtlas classifier. It is simpler and does not depend
+on GRAZ. GRAZ stays for T-026 (angulation, mm calibration). We do not try more GRAZ-init variants
+on FracAtlas: each one is another look at the same 63 test fractures.
+
+**Revisit if** a larger backbone or joint (not sequential) training is planned. SKELEX (T-022's
+research row) shows what a large MSK-pretrained encoder can do on this test set.
+
+## D-030: detect_fracture reports a calibrated probability; decisions stay on the raw score
+
+**Context.** Our classifiers are overconfident (T-049). The resnet18 gave 271 of 359 FracAtlas
+test images p < 0.01, and 12 of them were fractured. The agent quotes `probability` in reports,
+so it must mean what it says.
+
+**Decision.**
+- One temperature per classifier run, fitted on val (NLL), in `configs/calibration/<run_id>.json`.
+  It is applied automatically when that run serves `detect_fracture` (`--calibration none`
+  turns it off).
+- The tool reports the calibrated `probability`, and also `raw_probability` and the
+  `calibration` block. `fracture_present` is decided on the raw score, so `--threshold` keeps
+  its meaning and every decision, sensitivity and AUROC number so far is unchanged. The
+  ensemble (D-016) still fuses raw scores.
+- An uncalibrated predictor's output is byte-identical to before. The oracle tools behind every
+  SFT dataset and LLM eval are therefore unaffected, and no tool description changed (served
+  schemas still match the v3 data).
+
+**Result.** Test ECE: r18 0.063 → 0.034, convnext 0.069 → 0.022. NLL is about halved.
+
+**Extended the same day to the knee KL grader** (5 grades): a multi-class T fitted on val
+logits. `kl_grade` reports calibrated `probabilities` with `raw_probabilities` kept; the grade
+(argmax) cannot move; the oracle grader's output is unchanged. Test top-label ECE 0.220 → 0.019.
+
+**Not covered.** The fused ensemble score (IDEAS A-x9).
+
+## D-031: LLM acceptance is noise-aware (decided before any SFT v3 result)
+
+**Context.** T-034 and T-038 accepted a fine-tuned model only if it was "≥ the comparator in every
+scenario × prompt cell". Cells have 20 cases, and many sit at 20/20. Take a model that is truly
+better but fails 2% of the time: it keeps fifteen 20/20 cells perfect with probability
+0.98^300 ≈ 0.2%. The rule rejects good models on one-case noise. Example: SFT v2's
+`unavailable` 19/20 vs 20/20.
+
+**Decision (`evals/acceptance.py`; `llm_table.py --compare COMPARATOR CANDIDATE [--only S]`).**
+- A **regression** is a cell where the candidate's pass rate is more than 10 points below the
+  comparator's. With n = 20 that is a drop of 3 or more cases.
+- **Accept** = no regression in any shared cell, and a pooled pass rate (all shared cells) ≥
+  the comparator's.
+- T-034 and T-038 use this rule. T-038 requires ACCEPT vs base, and no regression vs SFT v2 on
+  the combined-prompt cells (`--only combined`).
+- A false regression from noise alone is unlikely. For a cell at a true 98% pass rate, losing 3+
+  of 20 has probability 0.7%.
+
+**Check.** On the existing results SFT v2 is still REJECTED vs base, for its real failure: X-ray
+prompt, synthetic unknown_case 7/20 vs 20/20. The rule tolerates noise, not regressions. Fixed
+on 2026-12-10, while SFT v3 was still queued, so no result shaped it.
+
+## D-032: the D-016 ensemble carries a val-fitted calibration file: Platt probability and its operating point
+
+**Context.** D-016 fuses classifier and detector by the mean score and decides at 0.084 (Youden on
+val). That threshold lived only in commands (`--threshold 0.0840`). Leaving it out meant 0.5 on
+the fused score (val sensitivity 0.82 → 0.63), and every MCP client or agent call had to know
+this. The fused score is also reported as `probability`, but it is not one: a "probability" of
+0.10 is a flagged fracture, and such images are fractures about 28% of the time.
+
+**Decision (T-049, `calibrate-ensemble`).** `configs/calibration/<cls run>+<det run>.json` is
+fitted on val. It holds:
+- Platt (a, b) for the reported probability. Two parameters, because the fused score is
+  off-centre, which a temperature cannot fix.
+- The Youden operating point on the raw fused score, which is the decision's default.
+
+`detect_fracture` reports the calibrated probability, `raw_probability` (the fused score) and the
+calibration block. The decision stays on the raw fused score (D-030). An explicit `--threshold`
+still overrides. Without a file, behaviour is unchanged.
+
+**Check.** The fitted threshold is 0.084, D-016's. T-025's test row is reproduced exactly
+without `--threshold`. Test ECE 0.055 → 0.030.
+
+**Revisit if** the ensemble's members change: a new run pair needs its own file.
+
+
+## D-033: one RFT round = student samples on train cases, filtered, mixed into v3, retrained from base (decided before any v3 result)
+
+**Context.** D-025 makes T-039 a rejection-sampling round after SFT v3. Prior work agrees on the
+shape:
+- STaR (Zelikman et al. 2022) and ReST-EM (Singh et al. 2023) fine-tune the base model again in
+  every round on verifier-filtered samples of the current model. They do not continue training
+  the last model, which overfits.
+- RFT (Yuan et al. 2023) gains from distinct correct paths, not from more copies of one path.
+
+Our verifier is the scenario check plus the grounding gate, the same as the eval's (T-032). So
+the open questions were where to sample and how to keep the round from touching the eval.
+
+**Decision (`scripts/colab/rft.sh`, `eval-scenarios --prompts train --repeats --with-tools
+--temperature`, `sft-from-runs --base-data`).**
+- **Sample:** the v3 GGUF, nothink as it is evaluated, temperature 0.8, 4 runs per request.
+  Only TRAIN cases and the train-only prompt, injection and distractor pools (T-033). Four
+  cells: the X-ray and the combined prompt × synthetic and FracAtlas.
+- **Filter:** a run is kept if it passes its scenario and the re-run gate (`regate`). Runs that
+  differ only in call ids count as one. At most 2 distinct runs per request.
+- **Train:** on v3's data plus the kept runs, from the base model, for one epoch with v3's
+  recipe (max-seq 2560). The round is named `rft1`; eval tag `gemma4-e4b-rft1`.
+- **Accept (D-031's rule):** rft1 vs v3, every prompt, no regression and a pooled pass rate ≥
+  v3's. Also rft1 vs base, under T-034's rule.
+- **Not sampled:** the knee agent (`eval-knee-agent` has no sampling mode). SFT v2 was already
+  20/20 on knee cells under both prompts.
+- **Run only if** v3 falls short of the teacher (D-025). Knobs: `SCENARIOS` (default all),
+  `PER_SCENARIO` 20, `REPEATS` 4.
+
+**Revisit if** a weak cell's sample pass rate is near 0: there is nothing to keep, and RFT
+cannot fix that cell. Up-weight teacher data for it instead (as v3 did for unknown_case).

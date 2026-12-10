@@ -1,0 +1,34 @@
+# T-026 (D-023): fragment-axis line segmentation on the Lübeck labels (GRAZPEDWRI-DX wrists),
+# held-out fold 1 of their patient-grouped 5-fold split. Fold 0 was the authors' tuning fold and
+# is ours too: we choose settings on fold 0 and report folds 1-4 (compare: their 4.10 deg mean).
+# ~134 train images / 16 = ~8 steps per epoch -> 3000 steps ~ 360 epochs (heavy augmentation).
+name: graz-axis-unet-r18-f1
+task: axis
+seed: 0
+data:
+  name: grazpedwri
+  root: data/grazpedwri-448
+  hub_dataset: Zainul123/orthoagent-data/grazpedwri-448
+  image_size: 448
+  augment: true
+  fold: 1
+model:
+  name: unet_resnet18
+  pretrained: true
+train:
+  max_steps: 3000
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 200
+  max_grad_norm: 5.0
+  precision: fp16
+  eval_every_steps: 250
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

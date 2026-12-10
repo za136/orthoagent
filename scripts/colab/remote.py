@@ -39,11 +39,14 @@ STALL_MIN = 60  # default: no log write for this long = hung (env OA_STALL_MIN o
 
 
 def status(
-    log_text: str, age_s: float | None = None, stall_s: float = STALL_MIN * 60
+    log_text: str | None, age_s: float | None = None, stall_s: float = STALL_MIN * 60
 ) -> tuple[str, int | None]:
     """RUNNING until the launch wrapper's exit line appears; then FINISHED (0) or FAILED.
     STALLED: no exit line and the log untouched for stall_s (age_s = seconds since the last
-    write): a hung job that would otherwise keep the VM, and its compute units, for ever."""
+    write): a hung job that would otherwise keep the VM, and its compute units, for ever.
+    IDLE: no log at all (None), so no job was ever launched on this VM (a lost launch exec)."""
+    if log_text is None:
+        return "IDLE", None
     m = EXIT_RE.findall(log_text)
     if not m:
         if age_s is not None and age_s > stall_s:
@@ -135,8 +138,8 @@ def launch(sha: str, config: str, extra: str, subcmd: str = "train") -> None:
 def peek(tail: int) -> None:
     import time
 
-    text = Path(LOG).read_text() if os.path.exists(LOG) else ""
-    print("\n".join(text.splitlines()[-tail:]))
+    text = Path(LOG).read_text() if os.path.exists(LOG) else None
+    print("\n".join((text or "").splitlines()[-tail:]))
     age = time.time() - os.path.getmtime(LOG) if os.path.exists(LOG) else None
     stall_s = float(os.environ.get("OA_STALL_MIN", STALL_MIN)) * 60
     state, rc = status(text, age, stall_s)

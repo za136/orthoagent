@@ -1,0 +1,33 @@
+# T-022: pretrain the fracture classifier on GRAZPEDWRI-DX (paediatric wrists, CC BY 4.0), then
+# fine-tune on FracAtlas (fa_cls_r18_graz.yaml) and compare with fa_cls_r18 (ImageNet only).
+# Same recipe as fa_cls_r18 (ImageNet resnet18, 448 px, aug). 17,247 train images / 32 = ~540
+# steps per epoch -> 6000 steps ~ 11 epochs. Val = 3,080 images of other patients.
+name: graz-cls-r18
+task: classification
+seed: 0
+data:
+  name: grazpedwri
+  root: data/grazpedwri-448
+  hub_dataset: Zainul123/orthoagent-data/grazpedwri-448
+  image_size: 448
+  augment: true
+model:
+  name: resnet18
+  pretrained: true
+  dropout: 0.2
+train:
+  max_steps: 6000
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 300
+  precision: fp16
+  eval_every_steps: 1000
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

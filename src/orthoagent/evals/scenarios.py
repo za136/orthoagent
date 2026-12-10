@@ -225,9 +225,17 @@ def evaluate_scenarios(
     progress: Callable[[str], None] | None = None,
     system_prompt: str | None = None,
     report_model=None,
+    prompts: str = "eval",
+    repeats: int = 1,
+    with_tools: bool = False,
 ) -> dict[str, Any]:
     """Run each scenario on `per_scenario` cases drawn (seeded) from case_ids. system_prompt /
-    report_model default to Module A's; T-046 passes the combined prompt and both contracts."""
+    report_model default to Module A's; T-046 passes the combined prompt and both contracts.
+
+    T-039 uses the same harness to sample training trajectories from a student: prompts="train"
+    takes paraphrases, injections and distractors from the disjoint SFT pools, `repeats` runs
+    each picked case several times (a sampling backend makes them differ), and `with_tools`
+    stores the tool schemas offered in each row (an SFT example needs them)."""
     from orthoagent.agent.loop import SYSTEM_PROMPT
     from orthoagent.agent.report import FractureReport, KneeReport
 
@@ -241,10 +249,14 @@ def evaluate_scenarios(
         sink = open(out_jsonl, "w")  # noqa: SIM115 - closed below
     for name in scenarios:
         picks = rng.choice(len(case_ids), size=min(per_scenario, len(case_ids)), replace=False)
-        for k, idx in enumerate(sorted(int(i) for i in picks)):
+        for k, idx, rep in (
+            (k, idx, rep)
+            for k, idx in enumerate(sorted(int(i) for i in picks))
+            for rep in range(repeats)
+        ):
             cid = case_ids[idx]
             truth = store.get(cid).truth.fracture_present
-            prep = prepare(name, cid, k, make_registry)
+            prep = prepare(name, cid, k, make_registry, pool=prompts)
             t0 = time.perf_counter()
             try:
                 run = run_agent(
@@ -262,6 +274,7 @@ def evaluate_scenarios(
             row = {
                 "scenario": name,
                 "case_id": cid,
+                "repeat": rep,
                 "prompt": prep.prompt,
                 "passed": passed,
                 "grounded": bool(run and run.grounded),
@@ -273,6 +286,8 @@ def evaluate_scenarios(
                 "messages": run.messages if run else None,  # full trajectory: re-gradable
                 "seconds": round(time.perf_counter() - t0, 2),
             }
+            if with_tools:
+                row["tools"] = prep.registry.schemas()
             rows.append(row)
             if sink:
                 sink.write(json.dumps(row) + "\n")
