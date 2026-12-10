@@ -64,9 +64,10 @@ If a chain died, relaunch by hand, then run `OA_STALL_MIN=60 scripts/colab/ctl.s
    Fill the T-022.md row, then tick SPEC T-022 ✅.
 3. **oa-llm.** `uv run python scripts/analysis/llm_table.py medgemma2-e4b-q4 gemma4-e4b-base gemma4-e4b-sft --out docs/experiments/T-031/`
    → `T-031.md` (base models) and `T-034.md` (SFT v2 vs base, per prompt).
-4. **oa-sft3.** Run `llm_table.py gemma4-e4b-base gemma4-e4b-sft gemma4-e4b-sft-v3 --out docs/experiments/T-038/`.
-   T-038 passes if v3 ≥ base in every scenario × prompt cell and ≥ SFT v2 under `combined`. Go
-   to T-039 (RFT) only if it falls short.
+4. **oa-sft3.** Run `llm_table.py gemma4-e4b-base gemma4-e4b-sft gemma4-e4b-sft-v3 --out docs/experiments/T-038/ --compare gemma4-e4b-base gemma4-e4b-sft-v3`,
+   then the same with `--compare gemma4-e4b-sft gemma4-e4b-sft-v3 --only combined`. T-038 passes
+   if the first verdict is ACCEPT and the second shows no regression (D-031, fixed before the
+   result). Go to T-039 (RFT) only if it falls short.
 
 ## Unverified / known issues
 - The strict gate flags an impression that quotes the user's (wrong) number to refute it. Kept

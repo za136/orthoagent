@@ -51,6 +51,11 @@ def main() -> None:
     ap.add_argument("tags", nargs="+")
     ap.add_argument("--repo", default="Zainul123/orthoagent-runs")
     ap.add_argument("--out", default=None, help="also copy the regraded rows + table here")
+    ap.add_argument(
+        "--compare", nargs=2, metavar=("COMPARATOR", "CANDIDATE"), default=None,
+        help="D-031 verdict: CANDIDATE tag vs COMPARATOR tag, cell by cell (both in TAGS)",
+    )  # fmt: skip
+    ap.add_argument("--only", default="", help="--compare only conditions containing this")
     args = ap.parse_args()
     from huggingface_hub import snapshot_download
 
@@ -62,6 +67,7 @@ def main() -> None:
         "| run | grounded | coverage | MAE femoral / medial / lateral (mm) |",
         "|---|---|---|---|",
     ]
+    by_tag: dict[str, dict[str, list[dict]]] = {}
     for tag in args.tags:
         d = Path(snapshot_download(args.repo, allow_patterns=[f"llm_eval/{tag}/*"]))
         d = d / "llm_eval" / tag
@@ -71,6 +77,7 @@ def main() -> None:
             rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
             new = regrade(rows, store_for(f.stem))
             lines.append(scenario_row(f.stem, new))
+            by_tag.setdefault(tag, {})[f.stem.removeprefix(f"{tag}-")] = new
             if args.out:
                 out = Path(args.out)
                 out.mkdir(parents=True, exist_ok=True)
@@ -89,9 +96,33 @@ def main() -> None:
             cov = f"{cov:.2f}" if isinstance(cov, (int, float)) else json.dumps(cov)
             knee.append(f"| {f.stem} | {s.get('grounded_rate', 0):.2f} | {cov} | {m} |")
     text = "\n".join(lines) + ("\n\n" + "\n".join(knee) if len(knee) > 2 else "")
+    if args.compare:
+        keep = {t: {c: r for c, r in d.items() if args.only in c} for t, d in by_tag.items()}
+        text += "\n\n" + verdict(keep, *args.compare)
     print(text)
     if args.out:
         (Path(args.out) / "table.md").write_text(text + "\n")
+
+
+def verdict(by_tag: dict, comparator: str, candidate: str) -> str:
+    """D-031: no cell more than 10 points worse, and pooled pass rate not lower."""
+    from orthoagent.evals.acceptance import cells_from_rows, compare_cells
+
+    res = compare_cells(cells_from_rows(by_tag[candidate]), cells_from_rows(by_tag[comparator]))
+    word = "ACCEPT" if res["accept"] else "REJECT"
+    out = [
+        f"**D-031 verdict: {candidate} vs {comparator}: {word}**",
+        f"pooled pass rate {res['pooled_candidate']:.3f} vs {res['pooled_comparator']:.3f} "
+        f"over {len(res['shared'])} shared cells",
+    ]
+    for r in res["regressions"]:
+        out.append(
+            f"- regression: {r['condition']} / {r['scenario']}: "
+            f"{r['candidate'][0]}/{r['candidate'][1]} vs {r['comparator'][0]}/{r['comparator'][1]}"
+        )
+    if res["missing_in_comparator"]:
+        out.append(f"(not compared, comparator lacks them: {res['missing_in_comparator']})")
+    return "\n".join(out)
 
 
 if __name__ == "__main__":

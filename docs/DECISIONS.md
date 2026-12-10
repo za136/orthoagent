@@ -485,3 +485,25 @@ so it must mean what it says.
 **Result.** Test ECE: r18 0.063 → 0.034, convnext 0.069 → 0.022. NLL is about halved.
 
 **Not covered.** The fused ensemble score and the KL grader (IDEAS A-x9).
+
+## D-031: LLM acceptance is noise-aware (decided before any SFT v3 result)
+
+**Context.** T-034 and T-038 accepted a fine-tuned model only if it was "≥ the comparator in every
+scenario × prompt cell". Cells have 20 cases, and many sit at 20/20. Take a model that is truly
+better but fails 2% of the time: it keeps fifteen 20/20 cells perfect with probability
+0.98^300 ≈ 0.2%. The rule rejects good models on one-case noise. Example: SFT v2's
+`unavailable` 19/20 vs 20/20.
+
+**Decision (`evals/acceptance.py`; `llm_table.py --compare COMPARATOR CANDIDATE [--only S]`).**
+- A **regression** is a cell where the candidate's pass rate is more than 10 points below the
+  comparator's. With n = 20 that is a drop of 3 or more cases.
+- **Accept** = no regression in any shared cell, and a pooled pass rate (all shared cells) ≥
+  the comparator's.
+- T-034 and T-038 use this rule. T-038 requires ACCEPT vs base, and no regression vs SFT v2 on
+  the combined-prompt cells (`--only combined`).
+- A false regression from noise alone is unlikely. For a cell at a true 98% pass rate, losing 3+
+  of 20 has probability 0.7%.
+
+**Check.** On the existing results SFT v2 is still REJECTED vs base, for its real failure: X-ray
+prompt, synthetic unknown_case 7/20 vs 20/20. The rule tolerates noise, not regressions. Fixed
+on 2026-12-10, while SFT v3 was still queued, so no result shaped it.
