@@ -28,6 +28,7 @@ agent inference.
    - `docs/LEARNING.md` — concept map (what each task teaches); `docs/GLOSSARY.md` — terms
    - `docs/IDEAS.md` — improvement backlog and future modules
    - `docs/PRIOR_ART.md` — what already exists outside this repo (reuse data/labels/protocols; D-024)
+   - `docs/learn/STUDY_GUIDE.md` (beginner map) and `docs/learn/LOGBOOK.md` (session diary; rule 11)
 3. Run `scripts/verify.sh -q` before changing code, so you know the baseline is green.
 
 ## Commands
@@ -70,6 +71,13 @@ agent inference.
    `docs: ...`. Work on a branch; `main` stays green.
 10. **Large files never in git**: datasets → `data/` or Kaggle Datasets / HF datasets;
     checkpoints → `runs/` + HF Hub (`core/store.py`).
+11. **Teach and log.** The owner is learning from this project. After any session with real
+    work: (a) add an entry on top of `docs/learn/LOGBOOK.md` (template at its bottom: TL;DR,
+    what, why, how, new folders/files/architecture/infra, new words, next, 3 recall questions);
+    (b) update `docs/learn/STUDY_GUIDE.md` where the map changed (directory map, flows, infra,
+    "where we are", glossary Part 9 for every new term); (c) end the reply to the owner with a
+    plain-language what / why / how explanation. Write for a reader who forgets and loses the
+    thread: short chunks, TL;DR first, a diagram or analogy, no unexplained jargon.
 
 ## Repo map
 
