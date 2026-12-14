@@ -702,3 +702,38 @@ Everything else in D-035 stands:
 
 If the official terms turn out to forbid this use, we delete the data and its derived weights,
 and the spine switches datasets (D-035 "revisit").
+
+## D-039: How people use it: in-browser inference on the website, local MCP for agents, contracts for MedOS; no public upload server
+
+**Context.** The owner wants orthoagent usable on our website (people bring an X-ray and get it
+detected and measured) and as an MCP server for MedOS. We read the owner's repos:
+- `zainlabs-site` (Next.js on Vercel) already has an MCP endpoint, an assistant, and a 3D viewer
+  that measures files locally in the browser. It allows no third-party requests and has a B2B
+  lab/medical gate.
+- `medos` is contracts-first (JSON Schema), has a ledger and the labviz viewer, and agents may
+  draft and check but never actuate. Patient data never goes to Colab.
+
+**Decision** (design: `docs/DEPLOYMENT.md`).
+1. **The website runs our models in the visitor's browser** (ONNX Runtime Web, self-hosted
+   WASM). The image never leaves the device. There is no public upload endpoint, and no remote
+   MCP for image analysis.
+2. **Agents use the local MCP server** (`orthoagent mcp`, stdio), extended with
+   `open_image(path)`.
+3. **MedOS gets contracts:** `bone_measurement`, `imaging_study` with DX/CR, a `radiograph`
+   viz_bundle scene, written by `analyze --format medos`.
+4. **Browser geometry is a TypeScript port held to the Python by golden fixtures.** Python stays
+   the source of truth. We chose this over Pyodide: about 30 MB less to load, and the functions
+   are small.
+5. **No LLM on the public page (v1).** The rule report is enough for one image.
+6. **Weights are public only when their training data allows it** (release register, T-072).
+   The FracAtlas models: yes. The fragment-axis model: no, until the Lübeck authors agree
+   (D-023).
+7. **The intended purpose is a research and education demonstration**, aimed at professionals
+   and learners. Before any patient-facing promotion, get a legal check (EU MDR: diagnostic
+   software is a device whether paid or free).
+8. **The local Gradio app (old T-063) is dropped.** The browser page plus the CLI cover it, so
+   there is one surface fewer to maintain.
+
+**Revisit if** a lab wants a self-hosted server (then a FastAPI service on their infrastructure,
+MedOS D-005/D-007), browser inference is too slow on typical laptops (> 10 s), or the
+in-browser approach fails a privacy review.

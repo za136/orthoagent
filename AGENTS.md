@@ -25,6 +25,7 @@ agent inference.
    - `docs/DECISIONS.md` — why things are the way they are (D-xxx). Don't relitigate without a new D-entry.
    - `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md` — per-module design
    - `docs/RUNBOOK_CLOUD.md` — Kaggle/Colab/HF Hub workflow
+   - `docs/DEPLOYMENT.md` — how people and agents use it: website (in-browser), local MCP, MedOS contracts (D-039)
    - `docs/LEARNING.md` — concept map (what each task teaches); `docs/GLOSSARY.md` — terms
    - `docs/IDEAS.md` — improvement backlog and future modules
    - `docs/PRIOR_ART.md` — what already exists outside this repo (reuse data/labels/protocols; D-024)

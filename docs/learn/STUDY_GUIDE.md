@@ -311,6 +311,7 @@ orthoagent/
 | "What did others already build?" | `docs/PRIOR_ART.md` |
 | "Ideas for later?" | `docs/IDEAS.md` |
 | "Which way next, and why?" | `docs/reviews/` (dated direction reviews with the reasoning) |
+| "How do people and agents use it?" | `docs/DEPLOYMENT.md` (website in-browser, local MCP, MedOS contracts) |
 | "Why does the project exist?" | `docs/VISION.md` |
 | "Module details?" | `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md` |
 
@@ -516,6 +517,10 @@ takes dataset case ids. The new direction is **"measurements with receipts"**: m
 clinicians draw by hand, show the lines, refuse wrong input. The LLM is frozen after T-039
 (`docs/reviews/2026-12-14-product-direction.md` explains why).
 
+How people will use it (D-039, `docs/DEPLOYMENT.md`): our website runs the models **in the
+visitor's browser** (the X-ray never leaves their computer); agents use the local MCP server;
+MedOS gets JSON contracts.
+
 ```
 today:   dataset case id ─► tools ─► report (numbers cite call ids)
 next:    your file ─► input guard ─► tools ─► report + overlay with the lines ─► local app
@@ -620,6 +625,11 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Out-of-distribution (OOD) | input unlike the training data (a chest X-ray given to a wrist model); models still output confident numbers on it | T-061 |
 | Conformal band | an error range per number taken from validation errors, so "12° ± 3°" really holds about 90% of the time | T-064 |
 | Longitudinal comparison | measuring the same patient at two times and reporting the change against a threshold | T-066 |
+| ONNX / ONNX Runtime Web | a portable file format for trained models, and the engine that runs it inside a web browser | T-067, T-069 |
+| WebAssembly (WASM) | fast compiled code that browsers run; ONNX Runtime Web uses it so models run without a server | T-069 |
+| Golden fixtures | saved "input → expected output" files from the trusted code; a second implementation must reproduce them | T-068 |
+| Intended purpose | the written statement of what software is for; under EU MDR it decides whether software is a medical device | D-039 |
+| Model release register | the list of each model, its training data, that data's licence, and whether the weights may be published | T-072 |
 | Diagnosis regrade | re-scoring stored answers with one thing changed to see *why* something failed; explains a verdict, never changes it |
 
 ### 🤖 Agents & LLMs

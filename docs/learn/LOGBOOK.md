@@ -17,6 +17,48 @@
 
 ---
 
+## Session 10c — 2026-12-14 — How people will use it: website, MCP, MedOS
+
+**TL;DR:** We read our other repos (the zainlabs website and MedOS) and designed how orthoagent
+plugs into them (D-039, `docs/DEPLOYMENT.md`). The key idea: **the models run inside the
+visitor's browser**, so an X-ray never leaves their computer.
+
+**What we did**
+- Read `zainlabs-site` (Next.js on Vercel). It already has an MCP endpoint, an AI assistant and a
+  3D viewer that measures files *in the browser*.
+- Read `medos`: everything is a JSON contract, there is a hash-chained ledger and the labviz
+  viewer, and agents may check but never act.
+- Designed "one core, three doors" and added tasks T-067..T-072 to SPEC.
+
+**Why**
+- **Uploads = health data.** A server receiving strangers' X-rays has to handle GDPR Art. 9:
+  consent, deletion, breaches. In-browser inference avoids all of it, and costs nothing to host.
+- **"Diagnose your X-ray" for the public = a medical device under EU MDR, even if free.** So
+  the page is a research/education demo for professionals and learners.
+- **Licences travel with weights.** The angle model learned from labels without a stated
+  licence, so it is not published until the authors agree.
+
+**How it fits together**
+```
+        orthoagent core (Python): models · tools · gate
+           │ ONNX + fixtures     │ MCP (local)        │ JSON contracts
+           ▼                     ▼                    ▼
+   website: runs in browser   Claude / MedOS agents   MedOS ledger + labviz
+   (image stays on device)    (your machine)          (lab, self-hosted)
+```
+
+**New words:** ONNX / ONNX Runtime Web, WebAssembly (WASM), golden fixtures, intended purpose,
+model release register (STUDY_GUIDE Part 9).
+
+**Next:** T-060 (`analyze <file>`), then overlays, then the ONNX export.
+
+**🔁 Recall**
+<details><summary>1. Why run the model in the browser instead of on our server?</summary>The image never leaves the visitor's device, so we never hold health data (GDPR Art. 9), and there is no server or GPU to pay for.</details>
+<details><summary>2. Why can't we publish the angle model yet?</summary>It learned from the Lübeck labels, whose licence is not stated (D-023). Weights carry their training data's terms; we ask the authors first.</details>
+<details><summary>3. How do we stop the browser's TypeScript geometry from drifting away from the Python?</summary>Golden fixtures: Python writes input → expected output files, and the TS tests must reproduce them exactly.</details>
+
+---
+
 ## Session 10b — 2026-12-14 — Product review: from a strong engine to a first user
 
 **TL;DR:** The owner asked for a senior product and architecture view. Finding: the engine is
