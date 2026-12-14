@@ -1,0 +1,108 @@
+{
+  "runs": [
+    {
+      "run": "runs/graz-axis-unet-r18-f1-ulnaunk-6bb23341",
+      "fold": 1,
+      "n_cases": 27,
+      "variants": {
+        "threshold=0.5,rel=none": {
+          "angle_mae": 2.1594509063732144,
+          "angle_median": 1.331327015772636,
+          "angle_sd": 2.0278671619738713,
+          "coverage": 0.8285714285714286,
+          "n_images": 27.0,
+          "angle_mae_radius": 2.2160442004262397,
+          "coverage_radius": 1.0,
+          "n_labelled_radius": 27.0,
+          "angle_mae_ulna": 0.958500941357525,
+          "coverage_ulna": 0.25,
+          "n_labelled_ulna": 8.0
+        }
+      }
+    },
+    {
+      "run": "runs/graz-axis-unet-r18-f2-ulnaunk-62c79150",
+      "fold": 2,
+      "n_cases": 37,
+      "variants": {
+        "threshold=0.5,rel=none": {
+          "angle_mae": 4.653836955185739,
+          "angle_median": 2.7359430856119165,
+          "angle_sd": 7.809820251206225,
+          "coverage": 0.975,
+          "n_images": 37.0,
+          "angle_mae_radius": 4.645142680905736,
+          "coverage_radius": 1.0,
+          "n_labelled_radius": 37.0,
+          "angle_mae_ulna": 3.184139858521061,
+          "coverage_ulna": 0.6666666666666666,
+          "n_labelled_ulna": 3.0
+        }
+      }
+    },
+    {
+      "run": "runs/graz-axis-unet-r18-f3-ulnaunk-f03988d3",
+      "fold": 3,
+      "n_cases": 35,
+      "variants": {
+        "threshold=0.5,rel=none": {
+          "angle_mae": 3.363453120960117,
+          "angle_median": 2.5533518800771193,
+          "angle_sd": 2.497502093458038,
+          "coverage": 0.8837209302325582,
+          "n_images": 34.0,
+          "angle_mae_radius": 3.3003818526751254,
+          "coverage_radius": 0.9714285714285714,
+          "n_labelled_radius": 35.0,
+          "angle_mae_ulna": 5.206884622888868,
+          "coverage_ulna": 0.5,
+          "n_labelled_ulna": 8.0
+        }
+      }
+    },
+    {
+      "run": "runs/graz-axis-unet-r18-f4-ulnaunk-9038e41b",
+      "fold": 4,
+      "n_cases": 41,
+      "variants": {
+        "threshold=0.5,rel=none": {
+          "angle_mae": 4.374409428118672,
+          "angle_median": 3.1846978671361033,
+          "angle_sd": 3.8706327016603645,
+          "coverage": 0.9807692307692307,
+          "n_images": 41.0,
+          "angle_mae_radius": 4.34142839851413,
+          "coverage_radius": 1.0,
+          "n_labelled_radius": 41.0,
+          "angle_mae_ulna": 2.946156310567806,
+          "coverage_ulna": 0.9090909090909091,
+          "n_labelled_ulna": 11.0
+        }
+      }
+    }
+  ],
+  "pooled": {
+    "folds": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "n_cases": 140,
+    "variants": {
+      "threshold=0.5,rel=none": {
+        "angle_mae": 3.771261399132797,
+        "angle_median": 2.5290886590444694,
+        "angle_sd": 4.882538561726379,
+        "coverage": 0.9235294117647059,
+        "n_images": 139.0,
+        "angle_mae_radius": 3.754784316079528,
+        "coverage_radius": 0.9928571428571429,
+        "n_labelled_radius": 140.0,
+        "angle_mae_ulna": 3.254132399832817,
+        "coverage_ulna": 0.6,
+        "n_labelled_ulna": 30.0
+      }
+    }
+  }
+}

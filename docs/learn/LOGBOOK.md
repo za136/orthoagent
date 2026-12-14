@@ -98,9 +98,21 @@ corners (4 per vertebra) ─► endplate angles ─► most tilted pair = main c
                                               └─► above / below it = proximal / distal curves
 ```
 
+**Later still: the ulna second look landed (D-036)**
+- Colab took the T4 back halfway through (fold 3 at step 2000). Relaunching the same command
+  resumed fold 3 from its Hub checkpoint: this is why every run saves to the Hub as it goes.
+- Result on folds 1-4, same 140 images: **ulnae measured 10 → 18 of 30** (9 gained, 1 lost).
+  Radius error +0.23°, which we cannot tell from noise, and one radius missed.
+- Decision D-036: new axis models use the "unknown, not negative" setting. The first-look
+  numbers stay the headline, because the setting was chosen after seeing fold 0.
+
+```
+before: unlabelled broken ulna ─► "draw no line here" ─► model learns to hide ulnae
+after:  unlabelled broken ulna ─► "no opinion"         ─► model draws them again (18/30)
+```
+
 **Next**
 - T-039: judge rft1 when the L4 finishes (command in HANDOFF).
-- Ulna second look on folds 1-4 (4 T4 runs).
 - Spine: T-051 (data adapter) as soon as the owner confirms the AASCE licence; then T-052 (landmark model).
 - Owner: decide the stop rule; click the Kaggle rules for T-047.
 
@@ -108,6 +120,7 @@ corners (4 per vertebra) ─► endplate angles ─► most tilted pair = main c
 <details><summary>1. v3 explains well why it failed. Why is the verdict still REJECT?</summary>Because the pass rule was fixed before the result (pre-registration). Changing the parser after seeing it would flip the result, and that is moving the goalposts (D-034).</details>
 <details><summary>2. Why not just use bigger pretrained models to improve perception?</summary>We tried two (wrist pretraining, SKELEX ViT-L); neither beat ImageNet ResNet18. The limit is the labels (e.g. unlabelled ulnae), not model size.</details>
 <details><summary>3. Why the spine before the face?</summary>The spine (Cobb angle on X-rays) reuses our 2D "lines → angle" stack and changes one thing at a time, so it fairly tests "a new bone takes days". The face (CBCT) is 3D, dental, with gated data: everything changes at once.</details>
+<details><summary>4. The ulna fix found 8 more ulnae but the average error went up. Why keep it?</summary>A missed bone is a silent gap; the extra radius error is within noise (CI crosses zero). Coverage was the bigger cost, so D-036 keeps the setting for new models, while the old numbers stay the headline.</details>
 
 ---
 
