@@ -1,26 +1,27 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-14 ~10:40 CET (session 10)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-14 ~12:40 CET (session 10)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
-- `main` = PR #6 (sessions 8-10, merged 2026-12-14). Branch `feat/s1-spine-audit` = the spine
-  module start (below).
-- **GPU jobs running** (started 2026-12-14 ~09:20 UTC from `main` at 546db8a). Each has a
+- `main` = PRs #6-#8 (sessions 8-10, the spine start, the P-14 fix), all merged 2026-12-14.
+- **GPU job running** (started 2026-12-14 ~09:20 UTC from `main` at 546db8a). It has a
   laptop watcher (`ctl.sh autostop`) that stops its VM when the job ends. **The laptop must not
-  sleep**: the watchers die, and Colab reclaims the VMs about 20 min later.
+  sleep**: the watcher dies, and Colab reclaims the VM about 20 min later. Colab can also reclaim a
+  VM on its own (the T4 on 2026-12-14): relaunching the same command resumes from the Hub.
 
   | session | GPU | job | then |
   |---|---|---|---|
   | `oa-rft` | L4 | T-039 round `rft1`: sample v3 (5 scenarios × 4 cells × 20 × 4) → build data → QLoRA from base → GGUF → eval under every prompt | judge (step 1 below) |
-  | `oa-ax15` | T4 | A-x15 second look: folds 1-4 one after another (`graz-axis-unet-r18-f{1..4}-ulnaunk`) | score (step 2 below) |
 
   The RFT sampling writes only to `/content/rft/rft1/` for about an hour. Since P-14, `peek`
   counts writes there as activity (its watcher also runs with `OA_STALL_MIN=180`). If a chain
   died, relaunch the same command: finished cells and checkpoints resume from the Hub.
 - **Session 10 results** (all in docs): T-038 SFT v3 **REJECT** (D-034; 14/18 combined
   failures are `"region": null`); T-031 done (MedGemma nothink weak); A-x15 fold 0: ulna 5 → 6 of
-  11. The direction review is docs/reviews/2026-12-14-direction.md.
+  11. **A-x15 second look (folds 1-4): ulna 10/30 → 18/30, radius +0.23° (noise), one radius
+  lost (D-036).** The T4 VM was reclaimed mid-queue at ~11:15; the relaunch (`oa-ax15b`) resumed
+  fold 3 from its Hub checkpoint. The direction review is docs/reviews/2026-12-14-direction.md.
 - **Spine module started (Phase 4, docs/modules/S_spine_xray.md):** T-050 ✅ Cobb geometry
   (`tools/spine.py`, 13 tests). Prior-art audit done (PRIOR_ART.md, D-035). **T-051 is blocked
   on the owner confirming the AASCE licence.**
@@ -34,15 +35,12 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
    Write `docs/experiments/T-039.md` (also: how many samples were kept per scenario, and how
    many null-region answers rft1 still writes). Then apply the D-034 stop rule if the owner has
    taken it.
-2. **When `oa-ax15` finishes:** pull `graz-axis-unet-r18-f{1..4}-ulnaunk-*` from the Hub, then
-   `uv run orthoagent eval-axis --run <the four> --out runs/t026-folds1-4-ulnaunk.jsonl --summary docs/experiments/T-026/folds1-4-ulnaunk.json`.
-   Report it in T-026.md **as a second look**, next to the first look (3.51° / 2.20°, ulna 10/30).
-3. **T-035** (an L4 hour), on whichever student is served:
+2. **T-035** (an L4 hour), on whichever student is served:
    `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-t035 --gpu L4 --train-args "scripts/colab/t035_bf16.sh <lora repo> <tag>"`.
-4. **Spine:** once the licence is confirmed, T-051 (adapter for the Kaggle mirror layout:
+3. **Spine:** once the licence is confirmed, T-051 (adapter for the Kaggle mirror layout:
    `train/*.jpg`, `train_txt/{landmarks,angles,filenames}.csv`; patient-grouped split; check our
    Cobb definition against `angles.csv`). Then T-052 (landmark model).
-5. T-048 follow-up (out-of-fold thickness calibration: GPU).
+4. T-048 follow-up (out-of-fold thickness calibration: GPU).
 
 ## Unverified / known issues
 - Why v3 writes `"region": null` under the combined prompt is a hypothesis (T-038.md).

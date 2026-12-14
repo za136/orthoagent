@@ -630,3 +630,26 @@ module S. The prior-art audit (PRIOR_ART.md "Spine") found these sources:
 **Revisit if** the AASCE licence forbids research use. Then the CC BY 4.0 Mendeley "Vertebrae
 for Scoliosis" set is checked for corner-level labels, or the module switches to BUU-LSPINE
 (lumbar, form-gated).
+
+## D-036: A-x15: new axis models train with unlabelled ulnae as "unknown"; the first look stays the headline
+
+**Context.** T-026 A-x15 second look (folds 1-4, same images, last step). Leaving the ulna
+channels out of the loss on wrists whose AO code names an unlabelled ulna fracture raised ulna
+coverage from 10/30 to 18/30 (9 gained, 1 lost; sign test p ≈ 0.02). The radius error rose by
++0.23° (CI −0.14 … +0.64, p = 0.10) and one radius was missed (140 → 139). Our win over the
+paper holds on medians and the Wilcoxon test (p = 0.02), but the mean difference's CI now
+crosses zero.
+
+**Decision.**
+1. **The first-look numbers (3.51° / 2.20°, ulna 10/30) stay the reported T-026 result.** The
+   second look was chosen after seeing fold 0 and is reported next to it, never instead of it
+   (D-023).
+2. **New axis models train with `data.axis_unlabelled: unknown`.** A missed bone becomes an
+   explicit "not measured" status in the agent, so coverage is the bigger clinical cost: 8 more
+   measured ulnae outweigh a radius shift we cannot tell from noise.
+3. **Not tuned further on folds 1-4.** Per-bone model picking (radius from the first look, ulna
+   from the second) or a threshold sweep would be chosen on the test folds. They need a fresh
+   dev split first (IDEAS A-x15).
+
+**Revisit if** a seed repeat of either setting shows the radius shift is real (> 0.3° with a CI
+above zero), or a new dev split becomes available.

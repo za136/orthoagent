@@ -93,6 +93,9 @@ Add anything you discover while working, with one line on why it matters.
     (unknown, not negative): `data.axis_unlabelled: unknown`, config
     `graz_axis_unet_r18_f0_ulnaunk.yaml`; (2) oversample or pos-weight ulna-labelled images;
     (3) the view as an input channel; (4) a separate ulna model.
+  - **(1) done, 2026-12-14 (D-036).** Folds 1-4: ulna 10/30 → 18/30 (9 gained, 1 lost), radius
+    +0.23° (within noise), one radius lost. Kept as the setting for new axis models. Next, needs
+    a fresh dev split so it is not tuned on the test folds: per-bone model picking, (2), (3).
   - Tune on fold 0 only (D-023); a rerun of folds 1-4 is then a second look and is reported as
     one.
   - **Idea (1) on fold 0 (2026-12-14):** ulna coverage 5 → 6 of 11, mean error 2.75° → 2.27°

@@ -496,10 +496,10 @@ _(Snapshot 2026-12-14. The live version is always `docs/HANDOFF.md`.)_
 **Done ✅:** Phase 0 skeleton · real fracture classifier, detector, segmenter · real angle
 measurement that beats the published paper · knee 3D segmentation, thickness tool, KL grader ·
 knee agent · MCP server · calibration of probabilities · base-LLM comparison (T-031) · SFT v3
-scored (T-038: it **failed** its pass test; v2 is still the best fine-tuned model).
+scored (T-038: it **failed** its pass test; v2 is still the best fine-tuned model) · the ulna
+fix (A-x15: ulnae measured 10 → 18 of 30, D-036).
 
-**Running 🔄:** one rejection-sampling round (T-039, Colab L4) · the ulna fix on folds 1-4
-(A-x15, Colab T4).
+**Running 🔄:** one rejection-sampling round (T-039, Colab L4).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). Real data waits for the owner to confirm the AASCE dataset's licence (T-051).
@@ -604,6 +604,7 @@ small LLM. The plan is one more training round, then a stop rule, then a new bon
 | Pre-registration | writing the pass rule down *before* seeing the result, so you can't move the goalposts (D-031, D-033) |
 | ACCEPT / REJECT (D-031) | our LLM pass rule: no scenario cell more than 10 points worse, and overall at least as good |
 | Second look | rerunning the test folds with a setting chosen after seeing them once; reported *next to* the first look, never instead |
+| Sign test | the simplest paired test: count how many cases got better vs worse (9 vs 1 ulnae), and ask how likely that split is by coin flips |
 | Diagnosis regrade | re-scoring stored answers with one thing changed to see *why* something failed; explains a verdict, never changes it |
 
 ### 🤖 Agents & LLMs
