@@ -17,6 +17,55 @@
 
 ---
 
+## Session 10e — 2026-12-14 — Checking another agent's review (agy), and three small fixes
+
+**TL;DR:** Another agent (Antigravity, "agy") reviewed orthoagent. We checked each claim in the
+code. Most were right; three got fixed with tests. Some of its feature ideas were wrong about
+the data, for example a spine measurement that needs a side view while AASCE only has front
+views. Decision D-040, new tasks T-073..T-076.
+
+**What we did**
+- **Fixed three things (T-076):**
+  - half-pixel axis endpoints;
+  - MCP would have refused spine reports;
+  - torch wrapping a read-only file.
+- **Upgraded four tasks:** T-060, T-061, T-064 and T-067 now include the confirmed traps (DICOM
+  inversion and windowing, detector mm, int8 damage to thin lines).
+- **Added tasks:** T-073 (draggable receipts and a labelling mode), T-074 (gate checks the
+  impression text) and T-075 (grammar-locked report).
+- **The owner decided:** no permission email to the Lübeck authors during development (D-040).
+
+**Why**
+- **Never trust a review you have not checked.** Even a good one mixes true bugs with plausible
+  mistakes.
+- **Licences are about sharing, not selling.** Using the axis model on our own machines is fine.
+  Putting its weights on a public website shares it, even for free. So the plan is to draw our
+  own labels with the T-073 canvas.
+
+**How**
+- Test first. Each fix got a failing test, then the change, then green (246 tests including DDP).
+- One trap: torch prints its "not writable" warning only once per program. So a warnings test
+  passed by luck, and we tested memory sharing instead.
+
+```
+agy claim ──► open the cited line ──► true? ──► test that fails ──► fix ──► green
+                                     └─ false? ──► write down why (D-040 item 3)
+```
+
+**New things:** D-040; T-073..T-076; a triage note on top of `docs/reviews/2026-12-14-agy-feedback.md`.
+
+**New words:** letterbox, MONOCHROME1, windowing (VOI LUT), PixelSpacing vs ImagerPixelSpacing,
+parity test, repair turn (glossary, Part 9).
+
+**Next:** HANDOFF steps 1-3 continue. T-060 now has a sharper definition of done.
+
+**🔁 Recall**
+1. Why did moving the axis endpoints by 0.5 px not change any angle?
+2. Why does "we're not selling it" not make public weights OK?
+3. Why can't AASCE images give a vertebral wedge (Genant) grade?
+
+---
+
 ## Session 10d — 2026-12-14 — Our other bone repo: enterprise-agent-lab
 
 **TL;DR:** We reviewed the owner's second bone project, `enterprise-agent-lab` (clinical

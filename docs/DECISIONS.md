@@ -737,3 +737,55 @@ detected and measured) and as an MCP server for MedOS. We read the owner's repos
 **Revisit if** a lab wants a self-hosted server (then a FastAPI service on their infrastructure,
 MedOS D-005/D-007), browser inference is too slow on typical laptops (> 10 s), or the
 in-browser approach fails a privacy review.
+
+## D-040: Triage of the agy review (2026-12-14): four confirmed code issues fixed, its sound points become acceptance criteria, its clinically invalid features are parked; the axis model stays local during development
+
+**Context.** Antigravity (agy) wrote `docs/reviews/2026-12-14-agy-feedback.md`. Claude checked
+every code claim at the cited lines (`docs/reviews/2026-12-14-enterprise-lab-review.md` is the
+other review of the day). The owner then decided that, while we are in development, we do
+not ask the Lübeck authors for permission yet: nothing is sold or distributed.
+
+**Decision.**
+1. **Fixed now** (branch `fix/agy-review-cleanup`, each with a regression test):
+   - `data/fracture_axes` used pixel corners while `line_masks` and `tools.geometry.fit_axis`
+     use pixel centres. Endpoints were 0.5 px off; angles were unchanged. A parity test now
+     holds the two implementations together, because `data/` may not import `tools/`.
+   - `agent/report.REPORT_MODELS` is the one list of report contracts. MCP `check_report`
+     hard-coded two of them and would have rejected `SpineReport`.
+   - The knee volume dataset copies read-only memmap labels before handing them to torch.
+2. **These become acceptance criteria** (SPEC updated):
+   - T-060: a rectangular letterbox transform that maps back exactly; DICOM `MONOCHROME1`
+     inversion, VOI LUT or p1–p99 windowing, `PixelSpacing` vs `ImagerPixelSpacing` as a
+     spacing status, and an explicit status for compressed transfer syntaxes.
+   - T-061: the gate code `UNCHECKED_INPUT`, and a hardware/implant flag (IDEAS A-x6).
+   - T-064: difficulty-normalised split-conformal bands, not one flat quantile.
+   - T-067: parity on the downstream geometry (|Δangle| < 0.25°, no status flips); no blind
+     int8 on thin-line or heatmap heads.
+   - New T-073: draggable receipts. New T-074: the gate checks entity attribution inside the
+     impression text (before T-055). New T-075: grammar-constrained final report plus one
+     bounded repair turn (IDEAS G-13), scored with and without the repair.
+3. **Parked or rejected:**
+   - F-3's wedge ratio is rejected on AASCE: the Genant grades need a lateral view, and AASCE
+     is frontal only.
+   - F-3's coronal balance and apical translation need C7 and the sacrum, but AASCE covers only
+     T1–L5. Only apical-vertebra identification is valid.
+   - F-1 (% shaft displacement) is not "free": it needs bone outlines, and our axis model
+     predicts centre lines.
+   - Parked until a clinician asks or a prior-art audit is done: F-2 (distal radius suite), F-4
+     (calibration ball), F-6 (limb alignment, hip), F-9 (multi-view).
+   - F-11 (shared trunk) is parked unless T-067 timings cross D-039's 10 s threshold.
+   - The full `ModuleSpec` refactor and the `cli.py` split wait for the spine, the third module
+     (`REPORT_MODELS` is the small step now).
+4. **Licence, during development:**
+   - The fragment-axis model is used locally (training, evals, CLI, MCP on our machines), as
+     before.
+   - The T-072 permission request is deferred until a public release is planned. The reason is
+     distribution, not money: putting weights in a public browser build or on PyPI
+     redistributes a model trained on labels whose licence is unstated (D-023), even for free.
+     So the public page still loads only "yes" models.
+   - The planned way out does not depend on anyone's answer: our own CC BY 4.0 axis labels on
+     GRAZPEDWRI-DX, drawn with the T-073 canvas in labelling mode (IDEAS P-6), and scored
+     locally against the Lübeck labels.
+
+**Revisit if** a public release date is set (then send the T-072 request first), or our own
+labels cannot reach the T-026 error level.

@@ -14,7 +14,7 @@ Add anything you discover while working, with one line on why it matters.
 - **P-5 Viewer:** export cases + masks + axes to the MedOS `viz_bundle` format and view them in
   `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces. **→ Phase 5 T-062/T-063 (D-037): a local
   Gradio app with overlays; no Space, since images stay on the laptop.**
-- **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays and store JSON
+- **P-6 Labelling tool (→ T-073 labelling mode, D-040: own CC BY axis labels on GRAZPEDWRI-DX):** a minimal web tool to click bone-axis points on X-rays and store JSON
   labels. Not needed for the forearm since D-023 (published labels); only if we need long bones.
 - **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
   starts while Colab trains) from writing the same run id on the HF Hub. A lease file in the
@@ -161,7 +161,7 @@ Add anything you discover while working, with one line on why it matters.
   against the expert-labelled subset. It is a text task that needs no GPU-heavy imaging.
 - **B-x4 nnU-Net baseline** on the D-014 split (T-041 plain U-Net: test cartilage Dice 0.859).
 
-- **G-13 Grammar-constrained final report (from the enterprise-agent-lab review, 2026-12-14):**
+- **G-13 Grammar-constrained final report (from the enterprise-agent-lab review, 2026-12-14; → T-075, D-040):**
   T-038's main failure was `"region": null`, but `region` is a required `str`. Decoding the
   final-report turn with a JSON-schema grammar (llama.cpp `response_format`, with bounded
   `maxItems` as in the lab) would make null impossible at sampling time.
