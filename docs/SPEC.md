@@ -46,15 +46,15 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
 | T-030 | Local LLM backend: MedGemma 2 E4B (4-bit GGUF) via Ollama or llama.cpp on the 16 GB laptop | `orthoagent agent --backend openai` returns a parsed report | ✅ llama.cpp (D-015) |
-| T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | 🔄 Gemma 4 E4B base done under every prompt (X-ray FracAtlas grounded 0.84, combined 0.79, knee 0.95); MedGemma 2 think done, nothink rerun running on Colab L4. Page: experiments/T-031.md |
+| T-031 | Eval grid: base LLM + oracle tools vs rule baseline (200 cases) | numbers in `docs/experiments/T-031.md` | ✅ Gemma 4 E4B base under every prompt (X-ray FracAtlas grounded 0.84, combined 0.79, knee 0.95). MedGemma 2: think 0.75-0.79; nothink 0.49-0.57 (unreadable reports, silent endings), so Gemma 4 is the right base for a nothink student. Page: experiments/T-031.md |
 | T-032 | Harder eval set: tool errors, ambiguous requests, multi-view cases, distractor tools, prompt variants | ≥5 scenario types, each with its own metric | ✅ 7 scenarios |
 | T-033 | SFT data generator: trajectories from rule backend + paraphrased requests + error-recovery cases, in chat/tool-call JSONL | dataset card + 2k–10k examples on the HF Hub | ✅ 4000 (private `Zainul123/orthoagent-sft/v1`) |
 | T-034 | QLoRA fine-tune E4B on Colab (TRL/Unsloth), resumable with our checkpoint conventions | D-031 ACCEPT vs base on the T-032 scenarios under every prompt it may be served with: no cell > 10 points worse, pooled pass rate ≥ base (D-025, D-031) | 🟡 SFT v2 (D-019): ≥ base in every cell under its training prompt (combined: grounded 0.97 vs 0.79), but not under the X-ray-only prompt (synthetic unknown_case 7/20 vs 20/20: it cites the failed call; FracAtlas unavailable 19 vs 20) → T-038. Page: experiments/T-034.md |
 | T-035 | Export: merge LoRA → GGUF 4-bit (and/or LiteRT-LM) → run offline on the laptop | same eval numbers ±1% vs unquantized | 🔄 q4_k_m GGUF exported (scripts/sft/export_gguf.py, D-022); unquantized comparison not run |
 | T-036 | External review hardening (2026-12-09, D-020): gate NO_EVIDENCE + UNIT_MISMATCH, eval over all findings, draft-proof parsing, HTTP retry; one-commit Hub push; stalled-job autostop; FracAtlas near-duplicate audit | regression test per fix; SFT data and stored LLM results unchanged under the stricter gate | ✅ FracAtlas dups don't inflate AUROC (T-036.md) |
 | T-037 | MCP server: `orthoagent mcp` serves every registry tool and the grounding gate (`check_report`) over MCP stdio (D-024) | an in-process MCP client test lists the tools, calls one, and gets the gate's verdict on a report; Claude Desktop/Code config in the runbook | ✅ mcp 2.x lowlevel server + per-session ledger; in-process test + a real stdio round trip; RUNBOOK section |
-| T-038 | SFT v3: teacher trajectories under every module prompt and the combined one, varied user turns and report wording, ~200 steps (D-025) | D-031 ACCEPT vs base on every scenario × prompt cell, and no D-031 regression vs SFT v2 on the combined-prompt cells | 🔄 v3 data built (2,000 examples, every one re-gated; xray 791 / knee 219 / combined 990 prompts; varied user turns, wording and call ids; current tool schemas) on the Hub at `orthoagent-sft/v3`; QLoRA run + eval under every prompt queued on Colab L4 (`scripts/colab/sft_v3.sh`) |
-| T-039 | Rejection-sampling fine-tuning: sample k trajectories per request from the v3 student, keep the ones the gate and the scenario check pass, fine-tune (D-025) | gain over v3 on T-032 scenarios (skip if v3 already matches the teacher) | 🟡 tooling ready (D-033: `scripts/colab/rft.sh`); runs only if v3 falls short |
+| T-038 | SFT v3: teacher trajectories under every module prompt and the combined one, varied user turns and report wording, ~200 steps (D-025) | D-031 ACCEPT vs base on every scenario × prompt cell, and no D-031 regression vs SFT v2 on the combined-prompt cells | ✅ done, verdict **REJECT** (2026-12-14): vs base, pooled 0.890 vs 0.875, but 3 cells regress; vs v2 (combined), 0.871 vs 0.971. 14 of 18 combined-FracAtlas failures are one slip (`"region": null`); real gaps: injection and FracAtlas unknown_case under the X-ray prompt (D-034). v2 stays the best student. Page: experiments/T-038.md |
+| T-039 | Rejection-sampling fine-tuning: sample k trajectories per request from the v3 student, keep the ones the gate and the scenario check pass, fine-tune (D-025) | gain over v3 on T-032 scenarios (skip if v3 already matches the teacher) | 🟡 tooling ready (D-033); **triggered** by T-038: run with `SCENARIOS=injection,unknown_case,paraphrase,unavailable,tool_error` (D-034) |
 
 ## Phase 2: Module B, knee bone + cartilage
 
@@ -72,6 +72,10 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-049 | Calibrated fracture probability (IDEAS A-x9): a temperature per classifier run fitted on val, applied by the tool, raw kept; decisions unchanged | test ECE and NLL below raw for every served classifier; `fracture_present` and AUROC unchanged | ✅ r18 T=3.44: test ECE 0.063→0.034, NLL 0.48→0.25; convnext T=4.58: ECE 0.069→0.022; knee KL grader (5 grades, on logits) T=3.02: top-label ECE 0.220→0.019, NLL 1.30→0.82; D-016 ensemble Platt + val operating point: ECE 0.055→0.030, T-025 reproduced without --threshold (D-030, D-032, T-049.md) |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️
+
+Next module (direction review 2026-12-14, docs/reviews/): **spine, Cobb angle on frontal
+X-rays (IDEAS S-1)**, after T-039 and the A-x15 second look. It starts with the prior-art audit.
+
 C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),
 spine (start from the RSNA 2024 lumbar / 2022 cervical Kaggle datasets, PRIOR_ART.md),
 bone-density screening from CT HU.

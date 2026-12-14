@@ -29,6 +29,11 @@ Add anything you discover while working, with one line on why it matters.
   into a uint8 memmap (cached on the HF Hub / Kaggle Dataset), and store real datasets as
   pre-resized uint8 arrays; do augmentation on the GPU. Measure with `orthoagent bench`.
 
+- **P-13 "Landed but unread" check (from the 2026-12-14 review):** the SFT v3, MedGemma and
+  A-x15 results reached the Hub on 2026-12-10 and sat unread for four days. A `scripts/status.sh`
+  that lists Hub run/eval folders not yet named in `docs/experiments/` (plus `colab sessions`)
+  would make step 1 of every session one command.
+
 - **P-12 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
   (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during
   warmup). Also log `max_memory_reserved` (what actually limits a run).
@@ -83,6 +88,8 @@ Add anything you discover while working, with one line on why it matters.
     (3) the view as an input channel; (4) a separate ulna model.
   - Tune on fold 0 only (D-023); a rerun of folds 1-4 is then a second look and is reported as
     one.
+  - **Idea (1) on fold 0 (2026-12-14):** ulna coverage 5 → 6 of 11, mean error 2.75° → 2.27°
+    (T-026.md). Small but in the right direction, so folds 1-4 are next, as a second look.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
@@ -113,6 +120,14 @@ Add anything you discover while working, with one line on why it matters.
 - **G-10 GRPO with the gate as the reward (D-025, parked):** reward = scenario pass (grounded,
   right call, scenario condition), maybe minus turns. Blocked upstream: Gemma 4 multi-turn tool
   rollouts in TRL/Unsloth (TRL #7503, #8521). Re-check those before T-039 ends.
+- **G-11 Say "unspecified, never null" in the prompts (T-038, D-034):** 14 of SFT v3's 18
+  combined-FracAtlas failures are `"region": null`. The teacher always writes "unspecified", but
+  no prompt says so, and the combined prompt's knee schema makes nulls look normal. Put the rule
+  in the prompt text for every field that has a fixed "unknown" value. This changes the served
+  prompt, so batch it with other prompt changes and rerun the base / v2 / student grid once.
+- **G-12 Nullable fields, decided up front:** whether `region` (and others) may be null is a
+  contract question. Decide it on its merits in the next contract version, before any model is
+  scored with it, never to rescue a result (D-034).
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
@@ -142,7 +157,11 @@ Add anything you discover while working, with one line on why it matters.
   labels for anatomy.
 - **F-1 Facial bones (CBCT):** mandible + inferior alveolar nerve canal segmentation
   (ToothFairy challenges). Planning tools: canal distance from a planned screw.
-- **S-1 Spine:** vertebrae segmentation (VerSe, CTSpine1K), Cobb angle as a geometry tool.
+- **S-1 Spine (next module, review 2026-12-14):** Cobb angle on frontal X-rays as a geometry
+  tool. Candidate data: AASCE (MICCAI 2019), 609 frontal spine X-rays, 68 vertebra-corner
+  landmarks and 3 Cobb angles each, SpineWeb Dataset 16 (licence and download to verify in the
+  prior-art audit). New skill: keypoint (landmark) heatmaps. 3D options later: VerSe,
+  CTSpine1K.
 - **D-1 Bone density screening from routine CT:** L1 vertebra trabecular HU (TotalSegmentator
   vertebra labels + ROI). A deterministic tool with known literature thresholds.
 - **P-x Pelvic fracture reduction (PENGWIN):** 3D point-cloud reduction (rigid transform per

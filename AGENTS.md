@@ -29,6 +29,7 @@ agent inference.
    - `docs/IDEAS.md` — improvement backlog and future modules
    - `docs/PRIOR_ART.md` — what already exists outside this repo (reuse data/labels/protocols; D-024)
    - `docs/learn/STUDY_GUIDE.md` (beginner map) and `docs/learn/LOGBOOK.md` (session diary; rule 11)
+   - `docs/reviews/` — dated direction reviews: where to go next and the reasoning behind it
 3. Run `scripts/verify.sh -q` before changing code, so you know the baseline is green.
 
 ## Commands
