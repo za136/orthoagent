@@ -45,6 +45,13 @@ every improvement (better model, better prompt, fine-tuned LLM) shows up as a nu
    (mandible/CBCT), spine, bone-density screening. Each is one more module on the same
    platform: dataset adapter + task + tools + eval. No new infrastructure.
 
+## Product focus (D-037, 2026-12-14)
+
+Measurement, not detection: angles and distances that clinicians now draw by hand (fracture
+angulation, Cobb angle, later limb alignment and hip indices), shown with the lines they came
+from, on the user's own image, locally, with unsupported input refused.
+Review: `docs/reviews/2026-12-14-product-direction.md`.
+
 ## What "done" looks like for the platform
 
 - A new bone module takes days, not weeks, because the trainer, cloud seam, tool registry,

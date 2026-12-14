@@ -12,7 +12,8 @@ Add anything you discover while working, with one line on why it matters.
 - **P-4 Async checkpoint upload:** push to the HF Hub in a background thread so big 3D
   checkpoints don't pause training.
 - **P-5 Viewer:** export cases + masks + axes to the MedOS `viz_bundle` format and view them in
-  `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces.
+  `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces. **→ Phase 5 T-062/T-063 (D-037): a local
+  Gradio app with overlays; no Space, since images stay on the laptop.**
 - **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays and store JSON
   labels. Not needed for the forearm since D-023 (published labels); only if we need long bones.
 - **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
@@ -62,7 +63,7 @@ Add anything you discover while working, with one line on why it matters.
   a separate "post-operative" tool so the agent doesn't call old fixation a new fracture.
 - **A-x7 Region/view tool:** composite multi-view and mixed-region images score near chance
   (T-021). A small region+view classifier (labels exist in FracAtlas) lets the agent say
-  "image type not supported" instead of guessing.
+  "image type not supported" instead of guessing. **→ Phase 5 T-061 (D-037).**
 - **A-x8 Detect → segment cascade (from T-024):** the U-Net misses half the fractures entirely
   but outlines the rest well (Dice 0.63). Segment crops around CenterNet boxes at higher resolution,
   with a focal-Tversky loss.

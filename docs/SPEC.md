@@ -73,22 +73,38 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 
 ## Phase 4: Module S, spine X-ray (Cobb angle)
 
-Design: `docs/modules/S_spine_xray.md`. Data decision: D-035. Platform clock: started 2026-12-14
+Design: `docs/modules/S_spine_xray.md`. Data decisions: D-035, D-038. The spine's tools use the T-060 file path (D-037). Platform clock: started 2026-12-14
 with T-050; record the date T-055 first produces a grounded agent eval row.
 
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
 | T-050 | Cobb geometry (`tools/spine.py`): main / proximal / distal angle + end vertebrae from 4 corners per vertebra; explicit statuses | exact on synthetic spines of known tilt; invariant to rotation, translation, uniform scale; bad input → status + None | ✅ 13 tests (`tests/test_spine_geometry.py`) |
-| T-051 | AASCE adapter + patient-grouped split; check T-050's definition against the dataset's own angles from the ground-truth landmarks | adapter test on a fake layout; split in `configs/splits/`; MAE of our angles vs `angles.csv` per angle (definition changed by D-entry if they disagree) | ⛔ the owner confirms the AASCE licence (D-035) |
+| T-051 | AASCE adapter + patient-grouped split; check T-050's definition against the dataset's own angles from the ground-truth landmarks | adapter test on a fake layout; split in `configs/splits/`; MAE of our angles vs `angles.csv` per angle (definition changed by D-entry if they disagree) | ⬜ unblocked by D-038 (non-commercial research use) |
 | T-052 | Landmark model: 4-channel corner heatmaps on our ResNet18 U-Net, letterboxed tall input; group peaks into vertebrae | val landmark error (px) and Cobb MAE; resumable config | ⬜ |
 | T-053 | Test once: Cobb MAE + SMAPE per angle, Bland-Altman, on the patient-grouped test split | `docs/experiments/T-053.md` | ⬜ |
 | T-054 | Tools `detect_vertebrae`, `measure_cobb` (oracle + our model) and a severity tool with fixed cut-offs | registry schemas; never-guess statuses reach the agent | ⬜ |
 | T-055 | `SpineReport` contract + grounding + rule teacher + agent eval; spine joins the combined registry | rule + our model: grounded 1.0; Cobb MAE in the report; no regression in the module A/B evals | ⬜ |
+
+## Phase 5: first user: measurements with receipts (D-037)
+
+Why: docs/reviews/2026-12-14-product-direction.md. Laptop work, in parallel with Phase 4.
+Research prototype, local-first: images never leave the laptop.
+
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-060 | `orthoagent analyze <file>`: an image-file `CaseStore` (PNG/JPG, and DICOM via pydicom: pixels + spacing only) feeding the same tools, models and gate; no ground truth needed | tests on a temp PNG and a synthetic DICOM; rule backend + our models give a grounded report on a file outside every dataset; < 30 s on the laptop CPU | ⬜ |
+| T-061 | Input guard tool `check_input`: modality / body region / view classifier trained on the images we hold (FracAtlas regions, GRAZ wrists, knee X-rays, AASCE spines) + other-region negatives; `UNSUPPORTED_INPUT` before any measurement; module routing from its output, not the case-id prefix | refuses ≥ 95% of an out-of-distribution set, false refusals < 5% on our test images; the gate fails a measurement made without a passing guard | ⬜ |
+| T-062 | Visual receipts: measurement tools return their geometry (axis lines, boxes, endplates) in original-image coordinates; `render_overlay` draws them | letterbox → original mapping exact in tests; overlay drawn for every measured number | ⬜ |
+| T-063 | Local app (Gradio, offline): open a file → report, overlay, gate verdict, "not measured" reasons; "research use only" banner | starts on the laptop; a client-side smoke test passes | ⬜ |
+| T-064 | ± bands: per-tool error band from validation errors (split-conformal), reported next to each number | test-fold coverage within 5 points of nominal | ⬜ |
+| T-065 | Public face: README rewrite, model cards for served models, a short technical note on T-026 (beats the paper under a stricter protocol) | README matches HANDOFF; note in docs/ | 🟡 README done |
+| T-066 | Longitudinal comparison: two studies of one patient → change per measurement against fixed thresholds; the LLM's next real job (D-037) | rule teacher grounded 1.0 on synthetic pairs; LLM eval cell added | ⬜ |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 
 The spine (S-1) moved up into Phase 4 (direction review 2026-12-14, docs/reviews/).
 
 C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),
-spine (start from the RSNA 2024 lumbar / 2022 cervical Kaggle datasets, PRIOR_ART.md),
-bone-density screening from CT HU.
+spine MRI/CT (RSNA 2024 lumbar / 2022 cervical Kaggle datasets, PRIOR_ART.md),
+bone-density screening from CT HU. Next measurement modules after the spine (D-037): limb
+alignment on long-leg X-rays, hip indices; prior-art audit first.

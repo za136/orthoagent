@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-14 ~12:40 CET (session 10)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-14 ~13:30 CET (session 10)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
@@ -23,24 +23,27 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   lost (D-036).** The T4 VM was reclaimed mid-queue at ~11:15; the relaunch (`oa-ax15b`) resumed
   fold 3 from its Hub checkpoint. The direction review is docs/reviews/2026-12-14-direction.md.
 - **Spine module started (Phase 4, docs/modules/S_spine_xray.md):** T-050 ✅ Cobb geometry
-  (`tools/spine.py`, 13 tests). Prior-art audit done (PRIOR_ART.md, D-035). **T-051 is blocked
-  on the owner confirming the AASCE licence.**
+  (`tools/spine.py`, 13 tests). Prior-art audit done (PRIOR_ART.md, D-035). T-051 is unblocked (D-038).
 - **The GitHub repo is PUBLIC.** Lübeck-derived per-image data never goes in git (D-023); AASCE
   images and labels neither (D-035). SKELEX weights never leave the VM (D-024).
 
 ## Next tasks, in order
+Direction (D-037, `docs/reviews/2026-12-14-product-direction.md`): **two parallel tracks**.
+Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
+
 1. **When `oa-rft` finishes:** compare
    `uv run python scripts/analysis/llm_table.py gemma4-e4b-base gemma4-e4b-sft gemma4-e4b-sft-v3 gemma4-e4b-rft1 --out <dir> --compare gemma4-e4b-sft-v3 gemma4-e4b-rft1`,
    then `--compare gemma4-e4b-base gemma4-e4b-rft1`, then `--compare gemma4-e4b-sft gemma4-e4b-rft1 --only combined`.
-   Write `docs/experiments/T-039.md` (also: how many samples were kept per scenario, and how
-   many null-region answers rft1 still writes). Then apply the D-034 stop rule if the owner has
-   taken it.
-2. **T-035** (an L4 hour), on whichever student is served:
-   `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-t035 --gpu L4 --train-args "scripts/colab/t035_bf16.sh <lora repo> <tag>"`.
-3. **Spine:** once the licence is confirmed, T-051 (adapter for the Kaggle mirror layout:
-   `train/*.jpg`, `train_txt/{landmarks,angles,filenames}.csv`; patient-grouped split; check our
-   Cobb definition against `angles.csv`). Then T-052 (landmark model).
-4. T-048 follow-up (out-of-fold thickness calibration: GPU).
+   Write `docs/experiments/T-039.md` (samples kept per scenario; null-region count). **Stop rule
+   is decided (D-037 item 4):** if rft1 fails, serve v2 with the combined prompt; no more rounds.
+2. **Track 1 (laptop), in order:** T-060 `analyze <file>` (image-file CaseStore, DICOM) → T-062
+   visual receipts → T-061 input guard (needs a small T4 run) → T-063 local Gradio app → T-064
+   ± bands. T-065: the README is done; model cards and the T-026 note are left.
+3. **Track 2 (GPU):** T-051 AASCE (unblocked by D-038: Kaggle mirror
+   `wahyurahmaniar/aasce-miccai-2019-x-ray-dataset`, private only; patient-grouped split; check
+   our Cobb definition against `angles.csv`) → T-052 landmark model → T-053 → T-054/55 on the
+   T-060 path.
+4. T-035 (Q4 vs bf16, an L4 hour) on whichever student is served; T-048 follow-up (GPU).
 
 ## Unverified / known issues
 - Why v3 writes `"region": null` under the combined prompt is a hypothesis (T-038.md).
@@ -53,11 +56,9 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 
 ## Open questions for the owner
-- **AASCE licence (blocks T-051):** open aasce19.grand-challenge.org in a browser (our fetch got
-  HTTP 403) and read the data terms, or write to the organisers. A secondary source says PDDL 1.0
-  (public domain). Reply with what it says; nothing is downloaded until then (D-035).
-- **Stop rule (D-034 item 4):** if rft1 fails, serve SFT v2 with the combined prompt only?
-  That drops the X-ray-only prompt from D-025's "every prompt" requirement.
+- AASCE: decided by D-038 (non-commercial research use). If you ever read the official terms
+  and they forbid it, say so: we delete the data and derived weights.
+- Stop rule: decided by D-037 item 4 (the owner delegated it).
 - **T-047:** accept the rules of the Kaggle competition "RSNA Knee Abnormality Detection"
   (kaggle.com/competitions/rsna-knee-abnormality-detection/rules) with the account behind
   `~/.kaggle/access_token`. Read the data-use clause: we assume non-commercial research use.

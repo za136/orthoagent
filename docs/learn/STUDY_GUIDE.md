@@ -502,15 +502,25 @@ fix (A-x15: ulnae measured 10 → 18 of 30, D-036).
 **Running 🔄:** one rejection-sampling round (T-039, Colab L4).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
-(T-050). Real data waits for the owner to confirm the AASCE dataset's licence (T-051).
+(T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
 
-**Next 🔜:** quantization check (T-035) · spine landmark model (T-052).
+**Next 🔜:** two tracks in parallel (D-037).
+- Laptop, **Phase 5 "first user"**: analyse your own image file (T-060) → draw the lines behind
+  each number (T-062) → refuse images we were not built for (T-061) → a local app (T-063).
+- GPU: the spine (T-051 → T-055).
 
 **Blocked ⛔:** T-047 knee MRI findings — the owner must accept the Kaggle competition rules.
 
-🗺️ **You are here:** both modules work end to end with the rule agent. The weak link is the
-small LLM. The plan is one more training round, then a stop rule, then a new bone
-(`docs/reviews/2026-12-14-direction.md` explains why).
+🗺️ **You are here:** the engine works (models, tools, gate), but nobody can use it yet: it only
+takes dataset case ids. The new direction is **"measurements with receipts"**: measure what
+clinicians draw by hand, show the lines, refuse wrong input. The LLM is frozen after T-039
+(`docs/reviews/2026-12-14-product-direction.md` explains why).
+
+```
+today:   dataset case id ─► tools ─► report (numbers cite call ids)
+next:    your file ─► input guard ─► tools ─► report + overlay with the lines ─► local app
+                        └─► "unsupported input" (never guess)
+```
 
 ---
 
@@ -605,6 +615,11 @@ small LLM. The plan is one more training round, then a stop rule, then a new bon
 | ACCEPT / REJECT (D-031) | our LLM pass rule: no scenario cell more than 10 points worse, and overall at least as good |
 | Second look | rerunning the test folds with a setting chosen after seeing them once; reported *next to* the first look, never instead |
 | Sign test | the simplest paired test: count how many cases got better vs worse (9 vs 1 ulnae), and ask how likely that split is by coin flips |
+| Input guard | a first tool that checks the image is the kind a module was built for (modality, body region, view) and refuses otherwise | T-061, D-037 |
+| Visual receipt / overlay | the lines, points or boxes a number was computed from, drawn on the image, so a person can check it by eye | T-062 |
+| Out-of-distribution (OOD) | input unlike the training data (a chest X-ray given to a wrist model); models still output confident numbers on it | T-061 |
+| Conformal band | an error range per number taken from validation errors, so "12° ± 3°" really holds about 90% of the time | T-064 |
+| Longitudinal comparison | measuring the same patient at two times and reporting the change against a threshold | T-066 |
 | Diagnosis regrade | re-scoring stored answers with one thing changed to see *why* something failed; explains a verdict, never changes it |
 
 ### 🤖 Agents & LLMs

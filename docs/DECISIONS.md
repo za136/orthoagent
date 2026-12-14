@@ -653,3 +653,52 @@ crosses zero.
 
 **Revisit if** a seed repeat of either setting shows the radius shift is real (> 0.3° with a CI
 above zero), or a new dev split becomes available.
+
+## D-037: Product direction: "measurements with receipts"; Phase 5 "first user" before more modules; the LLM is frozen after T-039
+
+**Context.** The owner handed the direction to the agent ("think like a senior product builder
+and architect"; non-commercial use). The review `docs/reviews/2026-12-14-product-direction.md`
+found three gaps that matter more than any next model:
+1. The system runs only on dataset case ids: no own image, no DICOM, no UI.
+2. Its evidence is a JSON `call_id` that nobody can see.
+3. The grounding gate checks where a number came from, not whether the tool was valid for the
+   image. Nothing refuses a chest X-ray.
+
+**Decision.**
+1. **The niche is measurement, not detection.** We build angles and distances that clinicians
+   now draw by hand, and we show the lines and boxes behind them, locally. Fracture angulation
+   is the first, the Cobb angle is next, and limb alignment or hip indices come later.
+2. **Phase 5 "first user" (T-060..T-065) runs now, in parallel with the spine (T-051..T-055).**
+   Phase 5 is laptop work (an `analyze <file>` path, visual receipts, an input guard, a local
+   app); the spine is GPU work. The spine's tools are built on the T-060 path, not on case ids
+   alone.
+3. **The input guard routes and refuses.** Module routing moves from the case-id prefix to the
+   guard's output: `UNSUPPORTED_INPUT` before any measurement. The "never guess" rule starts
+   at the input.
+4. **Stop rule, as the owner delegated it (D-034 item 4): yes.** If rft1 fails D-031, serve SFT
+   v2 with the combined prompt. Either way, no further fine-tuning round on the existing
+   scenarios. LLM training resumes only for a new capability, first longitudinal comparison
+   (T-066).
+5. **Parked:** bigger encoders (T-022 showed no gain), the face/CBCT, the physics track, and
+   knee MRI expansion beyond T-047.
+
+**Revisit if** a clinician asks for a specific measurement (that request outranks this list),
+the input guard cannot reach its refusal target, or the spine takes weeks rather than days.
+
+## D-038: AASCE for non-commercial research use, on the owner's authorisation
+
+**Context.** D-035 held all AASCE downloads until the owner confirmed the licence. On
+2026-12-14 the owner stated that the project is non-commercial and authorised the use of
+research resources. A secondary source reports the data as PDDL 1.0, and the challenge released
+it for research.
+
+**Decision.** We use AASCE (the Kaggle mirror of the 481 training images with landmarks and
+angles, and the official release if it can be reached) for non-commercial research only.
+Everything else in D-035 stands:
+- images and labels never go in git or a public Hub repo, only in a private Hub dataset and
+  `data/`;
+- published results cite the challenge;
+- the split is by patient.
+
+If the official terms turn out to forbid this use, we delete the data and its derived weights,
+and the spine switches datasets (D-035 "revisit").
