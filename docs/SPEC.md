@@ -71,10 +71,23 @@ Goal: every layer exists and is tested end to end before any real data or GPU.
 | T-048 | Thickness bias correction (IDEAS B-x3): per-plate offset fitted on val, applied and reported by the tool | Bland-Altman on val; test \|mean bias\| < 0.03 mm per plate | 🟡 tool + `calibrate-thickness` done; test bias +0.128/+0.099/+0.105 → +0.023/−0.040/+0.034 mm (femoral/medial/lateral), MAE better on all; 2 of 3 plates miss because 40 val volumes give offset SEs of 0.017-0.033 mm (D-027, T-048.md) |
 | T-049 | Calibrated fracture probability (IDEAS A-x9): a temperature per classifier run fitted on val, applied by the tool, raw kept; decisions unchanged | test ECE and NLL below raw for every served classifier; `fracture_present` and AUROC unchanged | ✅ r18 T=3.44: test ECE 0.063→0.034, NLL 0.48→0.25; convnext T=4.58: ECE 0.069→0.022; knee KL grader (5 grades, on logits) T=3.02: top-label ECE 0.220→0.019, NLL 1.30→0.82; D-016 ensemble Platt + val operating point: ECE 0.055→0.030, T-025 reproduced without --threshold (D-030, D-032, T-049.md) |
 
+## Phase 4: Module S, spine X-ray (Cobb angle)
+
+Design: `docs/modules/S_spine_xray.md`. Data decision: D-035. Platform clock: started 2026-12-14
+with T-050; record the date T-055 first produces a grounded agent eval row.
+
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-050 | Cobb geometry (`tools/spine.py`): main / proximal / distal angle + end vertebrae from 4 corners per vertebra; explicit statuses | exact on synthetic spines of known tilt; invariant to rotation, translation, uniform scale; bad input → status + None | ✅ 13 tests (`tests/test_spine_geometry.py`) |
+| T-051 | AASCE adapter + patient-grouped split; check T-050's definition against the dataset's own angles from the ground-truth landmarks | adapter test on a fake layout; split in `configs/splits/`; MAE of our angles vs `angles.csv` per angle (definition changed by D-entry if they disagree) | ⛔ the owner confirms the AASCE licence (D-035) |
+| T-052 | Landmark model: 4-channel corner heatmaps on our ResNet18 U-Net, letterboxed tall input; group peaks into vertebrae | val landmark error (px) and Cobb MAE; resumable config | ⬜ |
+| T-053 | Test once: Cobb MAE + SMAPE per angle, Bland-Altman, on the patient-grouped test split | `docs/experiments/T-053.md` | ⬜ |
+| T-054 | Tools `detect_vertebrae`, `measure_cobb` (oracle + our model) and a severity tool with fixed cut-offs | registry schemas; never-guess statuses reach the agent | ⬜ |
+| T-055 | `SpineReport` contract + grounding + rule teacher + agent eval; spine joins the combined registry | rule + our model: grounded 1.0; Cobb MAE in the report; no regression in the module A/B evals | ⬜ |
+
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 
-Next module (direction review 2026-12-14, docs/reviews/): **spine, Cobb angle on frontal
-X-rays (IDEAS S-1)**, after T-039 and the A-x15 second look. It starts with the prior-art audit.
+The spine (S-1) moved up into Phase 4 (direction review 2026-12-14, docs/reviews/).
 
 C physics (knee/femur FEA + neural surrogate), ribs (CT), facial bones (mandible CBCT),
 spine (start from the RSNA 2024 lumbar / 2022 cervical Kaggle datasets, PRIOR_ART.md),

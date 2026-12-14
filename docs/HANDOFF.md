@@ -1,58 +1,53 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-14 (session 10)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-14 ~10:40 CET (session 10)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
-- Branch `feat/session8-replan` (PR #6) holds sessions 8-10. `main` = PRs #2-#5.
-- **No GPU jobs are running** (`colab sessions`: none, 2026-12-14). Everything queued on
-  2026-12-10 finished, and was scored in session 10:
-  - **T-038 SFT v3: REJECT** vs base and vs v2 (D-031). 14 of its 18 combined-FracAtlas failures
-    are one slip, `"region": null`. The real gaps are injection (16-17/20) and FracAtlas
-    unknown_case under the X-ray prompt (7/20). The verdict stands (D-034). **SFT v2 stays the
-    best student.** Page: experiments/T-038.md.
-  - **T-031 done.** MedGemma 2 with reasoning off is grounded 0.49-0.57 (unreadable reports,
-    silent endings), clearly below Gemma 4 base. Fine-tuning Gemma 4 was the right call.
-  - **A-x15 fold 0:** ulna coverage 5 → 6 of 11, mean error 2.75° → 2.27°. That is small but
-    meets the rule, so the second look on folds 1-4 is next (configs added:
-    `graz_axis_unet_r18_f{1..4}_ulnaunk.yaml`).
-- **Direction review** (docs/reviews/2026-12-14-direction.md): no new bone until the LLM serving
-  choice is settled. The next module is the **spine** (Cobb angle on frontal X-rays, IDEAS S-1).
-  The page records the reasoning and what would change it.
-- Earlier (session 8): T-037 MCP server ✅, T-022 ✅ (no pretraining gain), T-026 ✅ (3.28° vs the
-  paper's 4.10°), T-048 🟡, T-049 ✅.
-- **The GitHub repo is PUBLIC.** Lübeck-derived per-image data never goes in git; commit T-026
-  aggregates only (D-023). SKELEX weights never leave the VM (D-024).
+- `main` = PR #6 (sessions 8-10, merged 2026-12-14). Branch `feat/s1-spine-audit` = the spine
+  module start (below).
+- **GPU jobs running** (started 2026-12-14 ~09:20 UTC from `main` at 546db8a). Each has a
+  laptop watcher (`ctl.sh autostop`) that stops its VM when the job ends. **The laptop must not
+  sleep**: the watchers die, and Colab reclaims the VMs about 20 min later.
+
+  | session | GPU | job | then |
+  |---|---|---|---|
+  | `oa-rft` | L4 | T-039 round `rft1`: sample v3 (5 scenarios × 4 cells × 20 × 4) → build data → QLoRA from base → GGUF → eval under every prompt | judge (step 1 below) |
+  | `oa-ax15` | T4 | A-x15 second look: folds 1-4 one after another (`graz-axis-unet-r18-f{1..4}-ulnaunk`) | score (step 2 below) |
+
+  **Watch the RFT job with `OA_STALL_MIN=180`, not 60.** Its sampling writes only to
+  `/content/rft/rft1/`, and `train.log` stays quiet for about an hour (IDEAS P-14). If a chain
+  died, relaunch the same command: finished cells and checkpoints resume from the Hub.
+- **Session 10 results** (all in docs): T-038 SFT v3 **REJECT** (D-034; 14/18 combined
+  failures are `"region": null`); T-031 done (MedGemma nothink weak); A-x15 fold 0: ulna 5 → 6 of
+  11. The direction review is docs/reviews/2026-12-14-direction.md.
+- **Spine module started (Phase 4, docs/modules/S_spine_xray.md):** T-050 ✅ Cobb geometry
+  (`tools/spine.py`, 13 tests). Prior-art audit done (PRIOR_ART.md, D-035). **T-051 is blocked
+  on the owner confirming the AASCE licence.**
+- **The GitHub repo is PUBLIC.** Lübeck-derived per-image data never goes in git (D-023); AASCE
+  images and labels neither (D-035). SKELEX weights never leave the VM (D-024).
 
 ## Next tasks, in order
-1. **T-039, one RFT round** (about 4 h on an L4; D-033, D-034):
-   ```bash
-   scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-rft --gpu L4 \
-     --train-args "scripts/colab/rft.sh SCENARIOS=injection,unknown_case,paraphrase,unavailable,tool_error"
-   OA_STALL_MIN=60 scripts/colab/ctl.sh autostop oa-rft 5
-   ```
-   Judge it with `llm_table.py gemma4-e4b-base gemma4-e4b-sft-v3 gemma4-e4b-rft1 --compare gemma4-e4b-sft-v3 gemma4-e4b-rft1`
-   and `--compare gemma4-e4b-base gemma4-e4b-rft1`, plus vs v2 `--only combined`.
-   **If rft1 fails:** the proposed stop rule (D-034 item 4; needs the owner's yes) serves SFT v2
-   with the combined prompt and ends LLM tuning for now.
-2. **A-x15 second look** (4 T4 runs, one VM, one after another):
-   `scripts/colab/launch.sh configs/fracture/graz_axis_unet_r18_f1_ulnaunk.yaml,configs/fracture/graz_axis_unet_r18_f2_ulnaunk.yaml,configs/fracture/graz_axis_unet_r18_f3_ulnaunk.yaml,configs/fracture/graz_axis_unet_r18_f4_ulnaunk.yaml --gpu T4`
-   Then pull the four runs, `eval-axis --run <the four> --summary docs/experiments/T-026/folds1-4-ulnaunk.json`,
-   and report it next to the first look, labelled "second look" (D-023).
+1. **When `oa-rft` finishes:** compare
+   `uv run python scripts/analysis/llm_table.py gemma4-e4b-base gemma4-e4b-sft gemma4-e4b-sft-v3 gemma4-e4b-rft1 --out <dir> --compare gemma4-e4b-sft-v3 gemma4-e4b-rft1`,
+   then `--compare gemma4-e4b-base gemma4-e4b-rft1`, then `--compare gemma4-e4b-sft gemma4-e4b-rft1 --only combined`.
+   Write `docs/experiments/T-039.md` (also: how many samples were kept per scenario, and how
+   many null-region answers rft1 still writes). Then apply the D-034 stop rule if the owner has
+   taken it.
+2. **When `oa-ax15` finishes:** pull `graz-axis-unet-r18-f{1..4}-ulnaunk-*` from the Hub, then
+   `uv run orthoagent eval-axis --run <the four> --out runs/t026-folds1-4-ulnaunk.jsonl --summary docs/experiments/T-026/folds1-4-ulnaunk.json`.
+   Report it in T-026.md **as a second look**, next to the first look (3.51° / 2.20°, ulna 10/30).
 3. **T-035** (an L4 hour), on whichever student is served:
    `scripts/colab/launch.sh configs/fracture/fa_cls_r18.yaml --cmd shell --session oa-t035 --gpu L4 --train-args "scripts/colab/t035_bf16.sh <lora repo> <tag>"`.
-4. **Spine module (S-1).** Start with the prior-art audit (PRIOR_ART.md rule). First candidate:
-   AASCE (609 frontal X-rays, 68 landmarks; licence to verify). Write down the start date: the
-   platform claim is "days, not weeks".
+4. **Spine:** once the licence is confirmed, T-051 (adapter for the Kaggle mirror layout:
+   `train/*.jpg`, `train_txt/{landmarks,angles,filenames}.csv`; patient-grouped split; check our
+   Cobb definition against `angles.csv`). Then T-052 (landmark model).
 5. T-048 follow-up (out-of-fold thickness calibration: GPU).
 
-Colab reminders: a VM nobody talks to is reclaimed in about 20 min, so keep `ctl.sh autostop`
-running. Always `ctl.sh stop` an idle session. To see what really runs on a VM, exec a small
-diagnostic (log size and age, `ps`, `nvidia-smi`); `peek` on a missing log says IDLE (a2d5a04).
-
 ## Unverified / known issues
-- Why v3 writes `"region": null` under the combined prompt is a hypothesis (knee-schema nulls
-  in the same prompt, fewer combined X-ray examples than v2), not tested (T-038.md).
+- Why v3 writes `"region": null` under the combined prompt is a hypothesis (T-038.md).
+- Our Cobb definition (`tools/spine.py`) is AASCE-style but not yet checked against AASCE's own
+  angles (T-051).
 - The strict gate flags an impression that quotes the user's (wrong) number to refute it. Kept
   strict on purpose (T-031).
 - The gate checks bone attribution per finding, not inside the impression text (D-028).
@@ -60,6 +55,9 @@ diagnostic (log size and age, `ps`, `nvidia-smi`); `peek` on a missing log says 
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 
 ## Open questions for the owner
+- **AASCE licence (blocks T-051):** open aasce19.grand-challenge.org in a browser (our fetch got
+  HTTP 403) and read the data terms, or write to the organisers. A secondary source says PDDL 1.0
+  (public domain). Reply with what it says; nothing is downloaded until then (D-035).
 - **Stop rule (D-034 item 4):** if rft1 fails, serve SFT v2 with the combined prompt only?
   That drops the X-ray-only prompt from D-025's "every prompt" requirement.
 - **T-047:** accept the rules of the Kaggle competition "RSNA Knee Abnormality Detection"

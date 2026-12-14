@@ -72,15 +72,35 @@ first two doesn't mix up the orders. The kitchen (perception) and the inspector 
 - 📄 `docs/experiments/T-038.md`: the v3 results and the diagnosis.
 - 📄 `configs/fracture/graz_axis_unet_r18_f{1..4}_ulnaunk.yaml`: the ulna second-look runs.
 - 📜 D-034: the REJECT stands; RFT will fix the slip by filtering; a proposed stop rule.
+- 🦴 Phase 4 (spine): `src/orthoagent/tools/spine.py`, `tests/test_spine_geometry.py`,
+  `docs/modules/S_spine_xray.md`, tasks T-050..T-055, D-035.
 
 **New words** (added to STUDY_GUIDE Part 9)
 - Pre-registration, ACCEPT/REJECT, second look, diagnosis regrade, format vs behaviour failure,
-  fail closed, stop rule, scoliosis/Cobb angle, landmark/keypoint.
+  fail closed, stop rule, scoliosis/Cobb angle, landmark/keypoint, endplate, end vertebrae,
+  SMAPE, data licence, mirror.
+
+**Later the same session: jobs launched, and the spine started**
+- Merged PR #6 into `main`. Launched T-039 (L4) and the ulna second look (T4), each with an
+  auto-stop watcher.
+- **Infra catch:** the watcher calls a job "stalled" when its main log is quiet for 60 min, but
+  RFT sampling writes elsewhere for about an hour. A healthy job would have been killed.
+  Restarted the watcher with a 180-min limit (IDEAS P-14).
+- **Spine prior-art audit:** AASCE fits (4 corners × 17 vertebrae + Cobb angles), but its
+  licence is unconfirmed. Spinal-AI2024 is synthetic and unlicensed, so not used (D-035).
+- **T-050 (test first):** `tools/spine.py` computes Cobb angles from the corners; 13 tests on
+  spines with known tilts. Also tested: squashing an image 2:1 turns 15° into about 28°, which is
+  why we always letterbox.
+
+```
+corners (4 per vertebra) ─► endplate angles ─► most tilted pair = main curve
+                                              └─► above / below it = proximal / distal curves
+```
 
 **Next**
-- T-039: one rejection-sampling round on an L4 (command in HANDOFF).
+- T-039: judge rft1 when the L4 finishes (command in HANDOFF).
 - Ulna second look on folds 1-4 (4 T4 runs).
-- Then the spine: prior-art audit first, starting with the AASCE dataset (licence to check).
+- Spine: T-051 (data adapter) as soon as the owner confirms the AASCE licence; then T-052 (landmark model).
 - Owner: decide the stop rule; click the Kaggle rules for T-047.
 
 **🔁 Recall**

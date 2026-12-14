@@ -34,6 +34,12 @@ Add anything you discover while working, with one line on why it matters.
   that lists Hub run/eval folders not yet named in `docs/experiments/` (plus `colab sessions`)
   would make step 1 of every session one command.
 
+- **P-14 Stall check that sees every log (2026-12-14):** `remote.py` calls a job STALLED when
+  `/content/train.log` has not changed for `OA_STALL_MIN`. The RFT round's sampling phase writes
+  only to `/content/rft/<round>/*.jsonl`, so a 60-min limit would have stopped a healthy job.
+  For now, watch RFT with `OA_STALL_MIN=180`. Fix: take the newest mtime of the job's whole
+  output folder (or let a job declare extra paths).
+
 - **P-12 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
   (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during
   warmup). Also log `max_memory_reserved` (what actually limits a run).
@@ -157,11 +163,14 @@ Add anything you discover while working, with one line on why it matters.
   labels for anatomy.
 - **F-1 Facial bones (CBCT):** mandible + inferior alveolar nerve canal segmentation
   (ToothFairy challenges). Planning tools: canal distance from a planned screw.
-- **S-1 Spine (next module, review 2026-12-14):** Cobb angle on frontal X-rays as a geometry
+- **S-1 Spine (now Phase 4, T-050..T-055; design in docs/modules/S_spine_xray.md):** Cobb angle on frontal X-rays as a geometry
   tool. Candidate data: AASCE (MICCAI 2019), 609 frontal spine X-rays, 68 vertebra-corner
   landmarks and 3 Cobb angles each, SpineWeb Dataset 16 (licence and download to verify in the
   prior-art audit). New skill: keypoint (landmark) heatmaps. 3D options later: VerSe,
   CTSpine1K.
+- **S-2 Spondylolisthesis slip % (lateral lumbar X-ray):** BUU-LSPINE has vertebral corner
+  points on lateral views. Slip % = horizontal offset of adjacent vertebral bodies ÷ body width,
+  a second pure-geometry spine tool on the same landmark model.
 - **D-1 Bone density screening from routine CT:** L1 vertebra trabecular HU (TotalSegmentator
   vertebra labels + ROI). A deterministic tool with known literature thresholds.
 - **P-x Pelvic fracture reduction (PENGWIN):** 3D point-cloud reduction (rigid transform per
