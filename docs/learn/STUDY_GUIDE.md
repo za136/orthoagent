@@ -310,6 +310,7 @@ orthoagent/
 | "What does this term mean?" (short) | `docs/GLOSSARY.md`, or Part 9 below |
 | "What did others already build?" | `docs/PRIOR_ART.md` |
 | "Ideas for later?" | `docs/IDEAS.md` |
+| "Which way next, and why?" | `docs/reviews/` (dated direction reviews with the reasoning) |
 | "Why does the project exist?" | `docs/VISION.md` |
 | "Module details?" | `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md` |
 
@@ -490,19 +491,21 @@ flowchart LR
 
 ## Part 8 — Where we are now
 
-_(Snapshot 2026-12-11. The live version is always `docs/HANDOFF.md`.)_
+_(Snapshot 2026-12-14. The live version is always `docs/HANDOFF.md`.)_
 
 **Done ✅:** Phase 0 skeleton · real fracture classifier, detector, segmenter · real angle
 measurement that beats the published paper · knee 3D segmentation, thickness tool, KL grader ·
-knee agent · MCP server · calibration of probabilities.
+knee agent · MCP server · calibration of probabilities · base-LLM comparison (T-031) · SFT v3
+scored (T-038: it **failed** its pass test; v2 is still the best fine-tuned model).
 
-**In progress 🔄:** fine-tuned LLM v3 (T-038) being evaluated on Colab · base-model comparisons (T-031) ·
-ulna coverage fix (A-x15) · quantization check (T-035).
+**Next 🔜:** one rejection-sampling round (T-039) · the ulna fix on folds 1-4 (A-x15) ·
+quantization check (T-035) · then the **spine** as the third module.
 
 **Blocked ⛔:** T-047 knee MRI findings — the owner must accept the Kaggle competition rules.
 
-🗺️ **You are here:** end of Phase 1 (fracture agent) and Phase 2 (knee agent), finishing the
-LLM fine-tuning so one small offline model drives both modules.
+🗺️ **You are here:** both modules work end to end with the rule agent. The weak link is the
+small LLM. The plan is one more training round, then a stop rule, then a new bone
+(`docs/reviews/2026-12-14-direction.md` explains why).
 
 ---
 
@@ -529,6 +532,8 @@ LLM fine-tuning so one small offline model drives both modules.
 | KL grade (0–4) | Kellgren–Lawrence arthritis severity score on X-ray | `kl_grade` |
 | FC / TC / FB / TB | femoral cartilage / tibial cartilage / femoral bone / tibial bone | OAI-ZIB labels |
 | Calibration (mm) | knowing how many mm one pixel is; without it → `UNCALIBRATED` | xray_tools |
+| Scoliosis / Cobb angle | sideways curve of the spine / the standard angle measuring it, between the most tilted vertebrae | next module (S-1) |
+| Landmark / keypoint | one exact point on an image (e.g. a vertebra corner) that a model learns to find | S-1 plan |
 
 ### 📦 Datasets
 | Name | What |
@@ -588,6 +593,10 @@ LLM fine-tuning so one small offline model drives both modules.
 | p-value | how likely a difference this big is by luck. p < 0.05 = "probably real" |
 | Fold / cross-validation | split data into 5 parts; train on 4, test on 1, rotate |
 | Bland-Altman | plot to check bias between two measurement methods |
+| Pre-registration | writing the pass rule down *before* seeing the result, so you can't move the goalposts (D-031, D-033) |
+| ACCEPT / REJECT (D-031) | our LLM pass rule: no scenario cell more than 10 points worse, and overall at least as good |
+| Second look | rerunning the test folds with a setting chosen after seeing them once; reported *next to* the first look, never instead |
+| Diagnosis regrade | re-scoring stored answers with one thing changed to see *why* something failed; explains a verdict, never changes it |
 
 ### 🤖 Agents & LLMs
 | Term | Plain meaning |
@@ -614,6 +623,9 @@ LLM fine-tuning so one small offline model drives both modules.
 | GGUF / llama.cpp / Ollama | quantized model file / programs that run it locally |
 | MCP | Model Context Protocol: a standard socket for giving tools to any AI app |
 | Teacher / student | the rule backend produces examples / the LLM learns from them |
+| Format failure vs behaviour failure | the model decided right but wrote the answer in a broken shape (e.g. `"region": null`) / the model decided wrong |
+| Fail closed | when something goes wrong, the system refuses instead of passing a wrong answer on (our gate does this) |
+| Stop rule | a limit decided up front on when to stop trying to improve something |
 
 ### 🛠️ Engineering & infra
 | Term | Plain meaning |

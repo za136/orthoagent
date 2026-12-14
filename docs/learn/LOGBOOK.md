@@ -17,6 +17,79 @@
 
 ---
 
+## Session 10 — 2026-12-14 — Reading the results, and choosing a direction
+
+**TL;DR:** Results that had sat unread for 4 days were scored. The newest fine-tuned LLM (SFT
+v3) **failed** its pass test, mostly because of one formatting slip. Decision: one more
+training round, then a stop rule, then the **spine** as the next bone (not the face).
+
+**What we did**
+- Found that the GPU jobs from 2026-12-10 had all finished, with results on the Hub that nobody
+  had read.
+- Scored them: SFT v3 vs base and vs v2 (T-038), MedGemma 2 with reasoning off (T-031), and the
+  ulna fix on fold 0 (A-x15).
+- Dug into *why* v3 failed. 14 of its 18 failures under the combined prompt are `"region": null`
+  in an otherwise fine report.
+- Wrote a direction review with the full reasoning: `docs/reviews/2026-12-14-direction.md`.
+- Added decision D-034, ideas G-11, G-12, P-13 and an S-1 update, and the configs for the ulna
+  second look on folds 1-4.
+
+**Why**
+- The owner asked: "Do we need new models for faces, spines...?" You can't answer that without
+  knowing where the system is weakest, and the unread results were exactly that information.
+- The pass rule (D-031) was fixed *before* the results, so the verdict is REJECT even though we
+  can explain it. We don't change the rules after seeing the score (D-034).
+
+**How**
+- `scripts/analysis/llm_table.py ... --compare A B` downloads the stored answers, re-grades them
+  with today's gate, and prints the ACCEPT/REJECT verdict.
+- The diagnosis: a small script replaced `"region": null` with `"region": "unspecified"` in the
+  stored answers and regraded them. v3 then scores 136/140, the same as v2. So the slip, not the
+  model's decisions, caused most of the drop. This explains the verdict; it does not change it.
+- `orthoagent eval-axis` scored the ulna run against the fold-0 baseline.
+
+```
+  why v3 failed under the combined prompt (18 failures)
+  ┌──────────────────────────────────────────────┐
+  │ 14  "region": null  → report can't be read    │  ← format slip
+  │  3  repeated the user's wrong number          │  ← real gap (injection)
+  │  1  other                                     │
+  └──────────────────────────────────────────────┘
+```
+
+**The reasoning in one picture** (details in the review)
+```
+perception ✅ ── tools ✅ ── LLM ⚠️ ── gate ✅ (catches every LLM mistake = "fails closed")
+   │                           │
+   bigger models didn't help   each new bone adds more for the LLM to mix up
+   → labels are the limit      → settle the LLM first, then add the spine
+```
+Analogy: before you open a third restaurant, make sure the one waiter who serves both of the
+first two doesn't mix up the orders. The kitchen (perception) and the inspector (gate) are fine.
+
+**New things**
+- 📁 `docs/reviews/`: dated direction reviews that keep the *reasoning*, not just the plan.
+- 📄 `docs/experiments/T-038.md`: the v3 results and the diagnosis.
+- 📄 `configs/fracture/graz_axis_unet_r18_f{1..4}_ulnaunk.yaml`: the ulna second-look runs.
+- 📜 D-034: the REJECT stands; RFT will fix the slip by filtering; a proposed stop rule.
+
+**New words** (added to STUDY_GUIDE Part 9)
+- Pre-registration, ACCEPT/REJECT, second look, diagnosis regrade, format vs behaviour failure,
+  fail closed, stop rule, scoliosis/Cobb angle, landmark/keypoint.
+
+**Next**
+- T-039: one rejection-sampling round on an L4 (command in HANDOFF).
+- Ulna second look on folds 1-4 (4 T4 runs).
+- Then the spine: prior-art audit first, starting with the AASCE dataset (licence to check).
+- Owner: decide the stop rule; click the Kaggle rules for T-047.
+
+**🔁 Recall**
+<details><summary>1. v3 explains well why it failed. Why is the verdict still REJECT?</summary>Because the pass rule was fixed before the result (pre-registration). Changing the parser after seeing it would flip the result, and that is moving the goalposts (D-034).</details>
+<details><summary>2. Why not just use bigger pretrained models to improve perception?</summary>We tried two (wrist pretraining, SKELEX ViT-L); neither beat ImageNet ResNet18. The limit is the labels (e.g. unlabelled ulnae), not model size.</details>
+<details><summary>3. Why the spine before the face?</summary>The spine (Cobb angle on X-rays) reuses our 2D "lines → angle" stack and changes one thing at a time, so it fairly tests "a new bone takes days". The face (CBCT) is 3D, dental, with gated data: everything changes at once.</details>
+
+---
+
 ## Session 9 — 2026-12-11 — Teaching docs: study guide + this logbook
 
 **TL;DR:** No code changed. We created a slow-paced study guide and this logbook, and made it a
