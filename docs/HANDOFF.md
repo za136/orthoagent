@@ -36,9 +36,11 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
    then `--compare gemma4-e4b-base gemma4-e4b-rft1`, then `--compare gemma4-e4b-sft gemma4-e4b-rft1 --only combined`.
    Write `docs/experiments/T-039.md` (samples kept per scenario; null-region count). **Stop rule
    is decided (D-037 item 4):** if rft1 fails, serve v2 with the combined prompt; no more rounds.
-2. **Track 1 (laptop), in order:** T-060 `analyze <file>` (image-file CaseStore, DICOM) → T-062
-   visual receipts → T-061 input guard (needs a small T4 run) → T-063 local Gradio app → T-064
-   ± bands. T-065: the README is done; model cards and the T-026 note are left.
+2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): T-060 `analyze <file>`
+   → T-062 overlays → T-067 ONNX + parity → T-068 golden fixtures → T-069 `web/` package →
+   T-070 page on zainlabs-site; T-071 MCP `open_image` + MedOS contracts; T-061 input guard and
+   T-064 ± bands before any public page. T-072 release register any time (the axis model is
+   not public until the Lübeck authors agree).
 3. **Track 2 (GPU):** T-051 AASCE (unblocked by D-038: Kaggle mirror
    `wahyurahmaniar/aasce-miccai-2019-x-ray-dataset`, private only; patient-grouped split; check
    our Cobb definition against `angles.csv`) → T-052 landmark model → T-053 → T-054/55 on the
@@ -62,5 +64,7 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 - **T-047:** accept the rules of the Kaggle competition "RSNA Knee Abnormality Detection"
   (kaggle.com/competitions/rsna-knee-abnormality-detection/rules) with the account behind
   `~/.kaggle/access_token`. Read the data-use clause: we assume non-commercial research use.
+- **Lübeck authors (T-072):** send the permission request for the axis model (I draft it in
+  docs/MODEL_RELEASE.md), or say if angulation should stay local-only.
 - **MedGemma 2 weights** (gated, HAI-DEF): now low priority. With reasoning off it is weaker than
   Gemma 4 base (T-031).
