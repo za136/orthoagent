@@ -34,11 +34,12 @@ Add anything you discover while working, with one line on why it matters.
   that lists Hub run/eval folders not yet named in `docs/experiments/` (plus `colab sessions`)
   would make step 1 of every session one command.
 
-- **P-14 Stall check that sees every log (2026-12-14):** `remote.py` calls a job STALLED when
+- **P-14 Stall check that sees every log. Done 2026-12-14 (`remote.last_write_age`):** `remote.py` calls a job STALLED when
   `/content/train.log` has not changed for `OA_STALL_MIN`. The RFT round's sampling phase writes
   only to `/content/rft/<round>/*.jsonl`, so a 60-min limit would have stopped a healthy job.
-  For now, watch RFT with `OA_STALL_MIN=180`. Fix: take the newest mtime of the job's whole
-  output folder (or let a job declare extra paths).
+  Fixed: the stall age is now the newest write to `train.log` or any file under the job output
+  folders (`remote.ACTIVITY_DIRS`: rft, runs, llm_eval, knee_eval, sft). A new script writing
+  elsewhere must add its folder there.
 
 - **P-12 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
   (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during

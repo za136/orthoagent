@@ -15,8 +15,8 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   | `oa-rft` | L4 | T-039 round `rft1`: sample v3 (5 scenarios × 4 cells × 20 × 4) → build data → QLoRA from base → GGUF → eval under every prompt | judge (step 1 below) |
   | `oa-ax15` | T4 | A-x15 second look: folds 1-4 one after another (`graz-axis-unet-r18-f{1..4}-ulnaunk`) | score (step 2 below) |
 
-  **Watch the RFT job with `OA_STALL_MIN=180`, not 60.** Its sampling writes only to
-  `/content/rft/rft1/`, and `train.log` stays quiet for about an hour (IDEAS P-14). If a chain
+  The RFT sampling writes only to `/content/rft/rft1/` for about an hour. Since P-14, `peek`
+  counts writes there as activity (its watcher also runs with `OA_STALL_MIN=180`). If a chain
   died, relaunch the same command: finished cells and checkpoints resume from the Hub.
 - **Session 10 results** (all in docs): T-038 SFT v3 **REJECT** (D-034; 14/18 combined
   failures are `"region": null`); T-031 done (MedGemma nothink weak); A-x15 fold 0: ulna 5 → 6 of

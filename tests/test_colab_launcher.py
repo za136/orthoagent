@@ -50,6 +50,31 @@ def test_silent_log_is_stalled_and_the_peek_says_so(remote, tmp_path, monkeypatc
     assert "STATUS STALLED" in capsys.readouterr().out
 
 
+def test_a_job_writing_only_its_output_folder_is_not_stalled(remote, tmp_path, monkeypatch, capsys):
+    """IDEAS P-14 (2026-12-14): the T-039 RFT round samples for about an hour, writing only to
+    /content/rft/<round>/, while train.log stays quiet. A train.log-only check called that healthy
+    job STALLED, and autostop would have stopped the VM. Activity anywhere in the job's output
+    folders counts; a job silent everywhere is still STALLED."""
+    import os
+
+    log = tmp_path / "train.log"
+    log.write_text("=== RFT rft1\n")
+    os.utime(log, (0, 0))
+    out = tmp_path / "rft" / "rft1"
+    out.mkdir(parents=True)
+    sample = out / "samples-xray-synthetic.jsonl"
+    sample.write_text("{}\n")  # written just now
+    monkeypatch.setattr(remote, "LOG", str(log))
+    monkeypatch.setattr(remote, "ACTIVITY_DIRS", (str(tmp_path / "rft"), str(tmp_path / "nope")))
+    monkeypatch.setenv("OA_STALL_MIN", "60")
+    remote.peek(1)
+    assert "STATUS RUNNING" in capsys.readouterr().out
+
+    os.utime(sample, (0, 0))  # now silent everywhere: really hung
+    remote.peek(1)
+    assert "STATUS STALLED" in capsys.readouterr().out
+
+
 def test_no_log_is_idle_and_autostop_releases_the_vm(remote, tmp_path, monkeypatch, capsys):
     """2026-12-10: a launch exec dropped before the job started. The peek of a VM without a
     log said RUNNING, so launch.sh's dropped-exec check and the autostop watcher both believed
