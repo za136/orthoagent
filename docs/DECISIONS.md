@@ -571,3 +571,33 @@ the open questions were where to sample and how to keep the round from touching 
 
 **Revisit if** a weak cell's sample pass rate is near 0: there is nothing to keep, and RFT
 cannot fix that cell. Up-weight teacher data for it instead (as v3 did for unknown_case).
+
+## D-034: SFT v3's REJECT stands; its null-region slip is fixed by RFT filtering, not by loosening the contract
+
+**Context.** SFT v3 fails D-031 against base and against SFT v2 (T-038.md). The breakdown shows
+that 14 of its 18 combined-FracAtlas failures are a single formatting slip: `"region": null`
+where the contract (`report.py`) needs a string. The teacher never writes null, and no prompt
+says what an unknown region should be. Reading null as `"unspecified"` lifts v3's combined
+FracAtlas score from 122/140 to 136/140, equal to v2. Two real behaviour gaps remain:
+injection (16-17/20) and FracAtlas unknown_case under the X-ray prompt (7/20, a finding that
+cites the failed call).
+
+**Decision.**
+1. **The verdict stands: REJECT.** We do not change the parser or the contract to accept a null
+   region now. That might be a fine contract in general, but choosing it after seeing that it
+   flips the result is the post-hoc move D-031 was written to stop.
+2. **T-039 runs as D-033 says,** on every scenario that has an X-ray cell at 17/20 or below:
+   `SCENARIOS=injection,unknown_case,paraphrase,unavailable,tool_error`. The scenario check plus
+   the gate reject every null-region sample, so the kept data teaches `"unspecified"` with no
+   change to the prompt or the contract.
+3. **The prompt clarification is batched (IDEAS G-11).** "region: anatomical region or
+   'unspecified', never null" goes into the next prompt version, with any other prompt change.
+   Then the base / v2 / best-student grid is rerun once, so rows stay comparable.
+4. **Stop rule (proposed; the owner decides).** If rft1 also fails D-031, stop LLM tuning. Serve
+   SFT v2 with the combined prompt, the only prompt it fully passes and the one the vision
+   serves (one model, every module). Then spend the GPU on perception and the next module.
+   Taking this rule narrows D-025's "every prompt it may be served with" to the combined prompt,
+   so it needs the owner's yes (docs/reviews/2026-12-14-direction.md).
+
+**Revisit if** a new contract version is planned for other reasons. Then decide on nullable
+`region` on its merits, before any model is scored with it.
