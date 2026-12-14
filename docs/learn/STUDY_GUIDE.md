@@ -266,7 +266,7 @@ orthoagent/
 │   ├── train/      trainer.py (THE training loop) · sampler.py (resumable data order)
 │   │               tasks*.py (what to train: classify / detect / segment / axis / 3D)
 │   │               evaluate*.py, bench.py (speed tests), metrics_ordinal.py (kappa for grades)
-│   ├── tools/      geometry.py (pure math: angles, axes) · cartilage.py (thickness math)
+│   ├── tools/      geometry.py (pure math: angles, axes) · cartilage.py (thickness math) · spine.py (Cobb angles)
 │   │               registry.py (tools → JSON schemas the LLM sees) · xray_tools.py · knee_tools.py
 │   │               predictors.py (our trained models dressed up as tools)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
@@ -312,7 +312,7 @@ orthoagent/
 | "Ideas for later?" | `docs/IDEAS.md` |
 | "Which way next, and why?" | `docs/reviews/` (dated direction reviews with the reasoning) |
 | "Why does the project exist?" | `docs/VISION.md` |
-| "Module details?" | `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md` |
+| "Module details?" | `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md` |
 
 🧠 **Three kinds of IDs** you'll see everywhere:
 - **T-0xx** = a *task* (SPEC.md). Example: T-026 = "measure real fracture angles".
@@ -498,8 +498,13 @@ measurement that beats the published paper · knee 3D segmentation, thickness to
 knee agent · MCP server · calibration of probabilities · base-LLM comparison (T-031) · SFT v3
 scored (T-038: it **failed** its pass test; v2 is still the best fine-tuned model).
 
-**Next 🔜:** one rejection-sampling round (T-039) · the ulna fix on folds 1-4 (A-x15) ·
-quantization check (T-035) · then the **spine** as the third module.
+**Running 🔄:** one rejection-sampling round (T-039, Colab L4) · the ulna fix on folds 1-4
+(A-x15, Colab T4).
+
+**Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
+(T-050). Real data waits for the owner to confirm the AASCE dataset's licence (T-051).
+
+**Next 🔜:** quantization check (T-035) · spine landmark model (T-052).
 
 **Blocked ⛔:** T-047 knee MRI findings — the owner must accept the Kaggle competition rules.
 
@@ -534,6 +539,8 @@ small LLM. The plan is one more training round, then a stop rule, then a new bon
 | Calibration (mm) | knowing how many mm one pixel is; without it → `UNCALIBRATED` | xray_tools |
 | Scoliosis / Cobb angle | sideways curve of the spine / the standard angle measuring it, between the most tilted vertebrae | next module (S-1) |
 | Landmark / keypoint | one exact point on an image (e.g. a vertebra corner) that a model learns to find | S-1 plan |
+| Endplate | the flat top or bottom surface of a vertebra; Cobb angles are measured between endplates | `tools/spine.py` |
+| End vertebrae | the two most tilted vertebrae at the ends of a curve | `measure_cobb` |
 
 ### 📦 Datasets
 | Name | What |
@@ -593,6 +600,7 @@ small LLM. The plan is one more training round, then a stop rule, then a new bon
 | p-value | how likely a difference this big is by luck. p < 0.05 = "probably real" |
 | Fold / cross-validation | split data into 5 parts; train on 4, test on 1, rotate |
 | Bland-Altman | plot to check bias between two measurement methods |
+| SMAPE | symmetric mean absolute percentage error: error as a % of the size of the angles; the AASCE challenge metric |
 | Pre-registration | writing the pass rule down *before* seeing the result, so you can't move the goalposts (D-031, D-033) |
 | ACCEPT / REJECT (D-031) | our LLM pass rule: no scenario cell more than 10 points worse, and overall at least as good |
 | Second look | rerunning the test folds with a setting chosen after seeing them once; reported *next to* the first look, never instead |
@@ -643,6 +651,8 @@ small LLM. The plan is one more training round, then a stop rule, then a new bon
 | VM | virtual machine (the cloud computer you borrow) |
 | T4 / L4 / A100 | GPU models, from cheapest to strongest |
 | Mermaid | diagrams written as text; GitHub draws them as pictures |
+| Licence (data) | the rules for what you may do with a dataset; "unknown" means: don't use it until someone checks |
+| Mirror | a copy of a dataset uploaded somewhere else (e.g. Kaggle); it does not change the original licence |
 
 ---
 
