@@ -23,7 +23,7 @@ agent inference.
    - `docs/SPEC.md` — phases, task table (T-xxx), acceptance criteria
    - `docs/ARCHITECTURE.md` — layers, import rules, data/agent/training flows, extension recipes
    - `docs/DECISIONS.md` — why things are the way they are (D-xxx). Don't relitigate without a new D-entry.
-   - `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md` — per-module design
+   - `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md` — per-module design
    - `docs/RUNBOOK_CLOUD.md` — Kaggle/Colab/HF Hub workflow
    - `docs/LEARNING.md` — concept map (what each task teaches); `docs/GLOSSARY.md` — terms
    - `docs/IDEAS.md` — improvement backlog and future modules
@@ -88,7 +88,7 @@ src/orthoagent/
   data/       synthetic.py (deterministic fracture X-rays + exact ground truth) · datasets.py (torch Datasets, batch contract)
   models/     classifier.py (TinyCNN, torchvision backbones)
   train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train)
-  tools/      geometry.py (pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools)
+  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools)
   agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate)
   evals/      agent_eval.py (agent vs ground truth)
   cli.py      `orthoagent ...`

@@ -601,3 +601,32 @@ cites the failed call).
 
 **Revisit if** a new contract version is planned for other reasons. Then decide on nullable
 `region` on its merits, before any model is scored with it.
+
+## D-035: spine module data: AASCE labels once the licence is confirmed; no synthetic training data; patient-grouped split
+
+**Context.** The 2026-12-14 direction review chose the spine (Cobb angle on frontal X-rays) as
+module S. The prior-art audit (PRIOR_ART.md "Spine") found these sources:
+- **AASCE 2019** has the right labels: 4 corners × 17 vertebrae, plus Cobb angles. But its
+  official site refused automated access, the old SpineWeb host is reported down, and the
+  licence is known only from a secondary source (PDDL 1.0). A Kaggle mirror holds the 481
+  training images with labels and says "unknown".
+- **Spinal-AI2024** is 20× larger, but synthetic (made by a generator trained on private
+  radiographs), and it has no licence.
+
+**Decision.**
+1. **AASCE is the primary dataset, once the owner reads its licence** on
+   aasce19.grand-challenge.org in a browser (or by writing to the organisers). Until then we
+   download nothing. Images and labels never enter git or a public Hub repo, like the Lübeck
+   labels (D-023).
+2. **No synthetic training or test data from Spinal-AI2024.** Its realism was checked only
+   against a private set we cannot see, it has no licence, and a test on generated images says
+   nothing about real ones.
+3. **Split by patient**, using the patient number in the AASCE file names, fixed in
+   `configs/splits/` before any training. The test split is touched once (T-053).
+4. **The Cobb definition is ours (T-050) and is checked against AASCE's own angles (T-051)**
+   before any model is trained. If they disagree, we change the definition with a new D-entry,
+   not the labels.
+
+**Revisit if** the AASCE licence forbids research use. Then the CC BY 4.0 Mendeley "Vertebrae
+for Scoliosis" set is checked for corner-level labels, or the module switches to BUU-LSPINE
+(lumbar, form-gated).

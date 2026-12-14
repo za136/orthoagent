@@ -131,6 +131,8 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.
   Knee X-rays: `KneeXrayStore` (KL cache) + a `KLGrader` (`OracleKLGrader` or
   `predictors.ModelKLGrader`) behind `kl_grade` (`build_kl_registry`).
+- **Spine geometry** (`tools/spine.py`, Phase 4): `cobb_angles(landmarks)`, Cobb angles from
+  4 corners per vertebra, pure numpy; its agent tools come with T-054 (docs/modules/S_spine_xray.md).
 - **One agent for all modules** (T-046): `registry.merge_registries(...)` joins the X-ray and
   knee registries (a duplicate tool name raises), `COMBINED_SYSTEM_PROMPT` routes by case-id
   prefix, `parse_report(text, (FractureReport, KneeReport))` accepts either contract, and the
