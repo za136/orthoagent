@@ -660,6 +660,11 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Format failure vs behaviour failure | the model decided right but wrote the answer in a broken shape (e.g. `"region": null`) / the model decided wrong |
 | Fail closed | when something goes wrong, the system refuses instead of passing a wrong answer on (our gate does this) |
 | Stop rule | a limit decided up front on when to stop trying to improve something |
+| Circular evaluation | grading a system with labels made by the same rules it uses: it always scores 100% |
+| Goodhart's law | once a measure becomes a target, people optimise the measure, not the goal |
+| Claim check | a test that every number or fact in a text matches a tool output (our gate is one) |
+| Grammar-constrained decoding (GBNF) | the model may only pick tokens that keep the output valid against a schema |
+| Negation detection | noticing "no" or "denies" before a symptom, so "denies X" is not read as X (NegEx is the classic method) |
 
 ### 🛠️ Engineering & infra
 | Term | Plain meaning |
@@ -679,6 +684,9 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Mermaid | diagrams written as text; GitHub draws them as pictures |
 | Licence (data) | the rules for what you may do with a dataset; "unknown" means: don't use it until someone checks |
 | Mirror | a copy of a dataset uploaded somewhere else (e.g. Kaggle); it does not change the original licence |
+| IaC / Terraform | infrastructure as code: cloud servers described in files, created and destroyed by one command (the enterprise-agent-lab uses it on AWS) |
+| Secret scan / pre-commit hook | a script git runs before each commit that blocks tokens and keys from entering a public repo |
+| Service node | a server a lab runs on its own hardware, inside its own network |
 
 ---
 

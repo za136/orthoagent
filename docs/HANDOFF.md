@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-14 ~13:30 CET (session 10)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-14 (session 10d: cross-project review)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
@@ -57,7 +57,21 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 - Kaggle T4x2 DDP is still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 
+## Cross-project review (2026-12-14, session 10d)
+`docs/reviews/2026-12-14-enterprise-lab-review.md` compares the owner's other repo
+`enterprise-agent-lab` (clinical calculators on AWS CPU) with orthoagent, MedOS and the site. The
+same file is in the lab's repo.
+- **Proposal, not decided:** orthoagent becomes the single home of the clinical calculators
+  (IDEAS M-1), and the lab becomes the ops/serving lab that depends on it.
+- **Small ideas it gave orthoagent:** P-15 (secret-scan hook) and G-13 (grammar-constrained
+  final report against `"region": null`).
+- Its §9 questions are for the owner. Nothing changes the Track 1/2 order above until the owner
+  answers.
+
 ## Open questions for the owner
+- **enterprise-agent-lab** (review §9): is it a portfolio/AWS-practice repo or part of the
+  product? May orthoagent own the clinical calculators? Should the lab run or park its Sprint 3
+  QLoRA? (Advice: fix its eval first.)
 - AASCE: decided by D-038 (non-commercial research use). If you ever read the official terms
   and they forbid it, say so: we delete the data and derived weights.
 - Stop rule: decided by D-037 item 4 (the owner delegated it).

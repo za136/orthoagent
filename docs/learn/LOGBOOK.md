@@ -17,6 +17,54 @@
 
 ---
 
+## Session 10d — 2026-12-14 — Our other bone repo: enterprise-agent-lab
+
+**TL;DR:** We reviewed the owner's second bone project, `enterprise-agent-lab` (clinical
+calculators + LLMs served on AWS). It is a good **ops lab**, but its "100%" numbers are
+**circular**, and its red-flag check **ignores "no" and "denies"**. Proposal: orthoagent owns
+the calculators, and the lab serves and deploys them. Review:
+`docs/reviews/2026-12-14-enterprise-lab-review.md` (the same file is in the lab).
+
+**What we did**
+- Read the whole lab: docs, code, Terraform, evals, fine-tuning data. Ran its 17 tests (green).
+- Probed its red-flag detector: "denies saddle anesthesia" → flagged as cauda equina.
+- Re-scored its Sprint 2 outputs. Answers counted as correct contain made-up claims, for example
+  an ankle case quoting a Mirels score although no Mirels tool ran.
+- Wrote one review into both repos. Added IDEAS P-15 (secret-scan hook), G-13 (grammar-locked
+  final report) and M-1 (clinical calculators as orthoagent tools).
+
+**Why**
+- Two repos building "ortho agents" side by side waste effort and confuse the brand. Each needs
+  one clear job.
+- A metric that grades the rules with labels made by the same rules always says 100%. That is
+  exactly the trap orthoagent's grounding gate and pre-registered acceptance (D-031) avoid.
+
+**How**
+- Analogy: the lab gave the student the answer sheet (the prompt says "recommended urgency =
+  X"), then marked the student's urgency against the same sheet.
+- Picture of the proposal:
+
+```
+exam checklist ─► Ottawa rule ─► "X-ray?" ─► orthoagent measures ─► gate ─► report / MedOS
+lab assay (CTX, P1NP) ─► bone-turnover rule ─────────────────────────┘
+(orthoagent = tools + gate · lab = AWS serving · MedOS = contracts + ledger · site = browser)
+```
+
+**New things:** `docs/reviews/2026-12-14-enterprise-lab-review.md`. Nothing in the code changed.
+
+**New words:** circular evaluation, Goodhart's law, claim check, grammar-constrained decoding
+(GBNF), negation detection, IaC / Terraform, secret scan / pre-commit hook, service node
+(glossary, Part 9).
+
+**Next:** the owner answers review §9. Track 1/2 (HANDOFF) continue unchanged.
+
+**🔁 Recall**
+1. Why can't "15/15 urgency accuracy" prove the LLM triages well in the lab?
+2. What does "denies saddle anesthesia" show about matching symptoms by substring?
+3. In the proposal, which repo owns the clinical calculators, and which one owns AWS serving?
+
+---
+
 ## Session 10c — 2026-12-14 — How people will use it: website, MCP, MedOS
 
 **TL;DR:** We read our other repos (the zainlabs website and MedOS) and designed how orthoagent
