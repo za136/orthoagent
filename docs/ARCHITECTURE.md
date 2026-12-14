@@ -197,6 +197,10 @@ Everything else (trainer, cloud seam, registry, loop, gate, backends) is reused.
 
 ## 6. Known limits (honest list)
 
+- **Grounded is not correct (D-037).** The gate checks that a number came from a tool, not that
+  the tool was valid for the image. Until the input guard (T-061) exists, nothing refuses a
+  chest X-ray, and routing uses the case-id prefix. Entry points take dataset case ids only
+  until `analyze <file>` (T-060).
 - Synthetic X-rays are bars on noise. They test plumbing and geometry, not clinical realism.
 - Real-image angulation needs fragment masks or bone-axis landmarks. FracAtlas masks outline
   the fracture, not the fragments (see the module A doc, open problem A-1).

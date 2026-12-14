@@ -17,6 +17,51 @@
 
 ---
 
+## Session 10b — 2026-12-14 — Product review: from a strong engine to a first user
+
+**TL;DR:** The owner asked for a senior product and architecture view. Finding: the engine is
+strong, but **nobody can use it**. It only takes dataset case ids, its evidence is invisible,
+and it would measure a chest X-ray as if it were a wrist. New direction (D-037): **"measurements
+with receipts"**, built in two parallel tracks (laptop: first user; GPU: the spine). The LLM is
+frozen after T-039.
+
+**What we did**
+- Read the project as a product: what can a person do with it today? (Answer: run it on our
+  own dataset ids.)
+- Wrote `docs/reviews/2026-12-14-product-direction.md`, with five insights, an options table
+  and a plan.
+- Decisions: D-037 (the direction, the stop rule "yes", what is parked) and D-038 (AASCE for
+  non-commercial research, on the owner's go-ahead).
+- Added Phase 5 (T-060..T-066) to SPEC and rewrote the stale README.
+
+**Why**
+- **Grounded ≠ correct.** The gate proves a number came from a tool. It cannot prove the tool
+  should have run on that image. "Never guess" must start at the input.
+- **Trust needs eyes.** A clinician checks an angle by looking at its lines, not at a `call_id`.
+- **Debt grows per module.** Adding the file path now is small; after the spine it is bigger.
+- **Niche:** detection is crowded; hand-drawn *measurements* (Cobb, angulation, alignment) are not.
+
+**How** — docs only this time: the review, two D-entries, SPEC Phase 5, README, VISION
+"Product focus", the ARCHITECTURE known limits, HANDOFF next tasks.
+
+```
+Track 1 (laptop): analyze <file> ─► overlays ─► input guard ─► local app ─► ± bands
+Track 2 (GPU):    AASCE data ─► landmark model ─► test ─► spine tools on the new path
+Later:            compare two studies over time (the LLM's next real job)
+```
+
+**New words:** input guard, visual receipt/overlay, out-of-distribution, conformal band,
+longitudinal comparison (STUDY_GUIDE Part 9).
+
+**Next:** T-039 verdict when the L4 lands; start T-060 on the laptop and T-051 on the data.
+
+**🔁 Recall**
+<details><summary>1. Our gate says every number came from a tool. Why can a report still be wrong?</summary>The tool may have run on the wrong kind of image (a chest X-ray through a wrist model). Provenance is checked; validity for the input is not, until the input guard (T-061).</details>
+<details><summary>2. Why build the file path before the spine's tools?</summary>Each module built only on dataset ids adds to the retrofit. Built first, the spine is usable from day one.</details>
+<details><summary>3. When does LLM training come back?</summary>For a new capability where an LLM is really needed, first comparing two studies over time (T-066), not for more rounds on the same scenarios.</details>
+
+---
+
 ## Session 10 — 2026-12-14 — Reading the results, and choosing a direction
 
 **TL;DR:** Results that had sat unread for 4 days were scored. The newest fine-tuned LLM (SFT

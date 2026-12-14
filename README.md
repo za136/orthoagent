@@ -1,28 +1,31 @@
 # orthoagent
 
-Domain-specific AI agents for human bones. We train the perception models ourselves on free
-cloud GPUs. Deterministic geometry tools turn model outputs into clinical numbers. An LLM agent
-calls those tools and writes a report, and a grounding gate rejects any number the tools did
-not produce.
+Domain-specific AI agents for human bones that **measure, show their work, and refuse to
+guess**. We train the perception models ourselves on free cloud GPUs. Deterministic geometry
+tools turn model outputs into clinical numbers. An LLM agent calls those tools and writes a
+report, and a grounding gate rejects any number the tools did not produce.
+
+**Research prototype, non-commercial, not a medical device.**
 
 ```
-radiograph / MRI ──► our models (detect, segment) ──► geometry tools (angles, thickness) ──► agent report
-                                                                                              │
-                                                    grounding gate: every number cites a tool ┘
+radiograph / MRI ──► our models (detect, segment, landmarks) ──► geometry tools (angles, thickness) ──► agent report
+                                                                                                         │
+                                                              grounding gate: every number cites a tool ┘
 ```
 
 | Module | Bone / tissue | Input | Status |
 |---|---|---|---|
-| **A** Fracture X-ray | any long bone, wrist, hand, hip, shoulder | 2D radiographs | Phase 0 working on synthetic data |
-| **B** Knee | femur, tibia, cartilage | 3D knee MRI (+ knee X-ray OA grade) | designed, not started |
-| C Physics | femur / knee | meshes from B | idea backlog |
-| later | ribs, facial bones (mandible), spine | CT / CBCT | idea backlog |
+| **A** Fracture X-ray | wrist, hand, hip, shoulder, long bones | 2D radiographs | ✅ classifier AUROC ~0.89; fragment angulation beats a published method (3.28° vs 4.10°, T-026) |
+| **B** Knee | femur, tibia, cartilage | 3D knee MRI + knee X-ray | ✅ cartilage Dice 0.86, thickness tool, KL grade QWK 0.81 |
+| **S** Spine | vertebrae | frontal spine X-ray | 🔄 Cobb geometry done; landmark model next |
+| Agent | all modules | — | ✅ rule agent grounded 1.0 with our models; fine-tuned Gemma 4 E4B served locally via llama.cpp |
+| Next | **first user** (Phase 5) | your own image file | ⬜ `analyze <file>`, an input guard, visual overlays, a local app (D-037) |
 
 ## Quickstart (CPU laptop, about 2 minutes)
 
 ```bash
 uv sync --extra torch                       # CPU PyTorch; core deps are light
-scripts/verify.sh                           # lint + 33 tests (incl. 2-rank DDP on CPU) + smoke
+scripts/verify.sh                           # lint + format + ~240 tests (incl. 2-rank DDP on CPU) + smoke
 uv run orthoagent synth --out synth.png     # look at the synthetic X-rays
 uv run orthoagent agent --case synth-test-0002
 uv run orthoagent eval-agent --n 50
@@ -34,5 +37,8 @@ Train for real on Kaggle/Colab: `docs/RUNBOOK_CLOUD.md`.
 
 - **Learning the project, slowly:** `docs/learn/STUDY_GUIDE.md` (the map) · `docs/learn/LOGBOOK.md` (session diary)
 - **New here (human or agent):** `AGENTS.md`, then `docs/HANDOFF.md`
+- **Where it is heading and why:** `docs/reviews/2026-12-14-product-direction.md`
 - **The why:** `docs/VISION.md` · **The how:** `docs/ARCHITECTURE.md` · **The what/when:** `docs/SPEC.md`
 - **Learning path:** `docs/LEARNING.md` · **Terms:** `docs/GLOSSARY.md` · **Ideas:** `docs/IDEAS.md`
+
+Data licences bind us: datasets and labels never enter this repo (see `docs/DECISIONS.md` D-023, D-035).
