@@ -88,6 +88,11 @@ _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 _THINK = re.compile(r"<(think|thinking|reasoning)>.*?</\1>", re.DOTALL | re.IGNORECASE)
 
 
+# Every report contract. Parsers that accept "any module's report" (MCP check_report, the
+# combined agent) use this tuple, so a new module's report is registered in one place.
+REPORT_MODELS: tuple[type[BaseModel], ...] = (FractureReport, KneeReport)
+
+
 def _validate(data: object, models: tuple) -> BaseModel | None:
     for m in models:
         try:

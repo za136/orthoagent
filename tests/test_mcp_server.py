@@ -64,3 +64,21 @@ def test_mcp_lists_tools_calls_them_and_gates_reports():
             assert json.loads(junk.content[0].text)["violations"][0]["code"] == "REPORT_UNPARSEABLE"
 
     anyio.run(session)
+
+
+def test_every_report_contract_is_registered_for_parsing():
+    """agy review 2026-12-14: mcp_server hard-coded (FractureReport, KneeReport), so a new
+    module's report (SpineReport, T-055) would be REPORT_UNPARSEABLE over MCP. One tuple,
+    REPORT_MODELS, must list every *Report contract in agent/report.py."""
+    import inspect
+
+    from pydantic import BaseModel
+
+    from orthoagent.agent import report
+
+    found = {
+        c
+        for name, c in inspect.getmembers(report, inspect.isclass)
+        if name.endswith("Report") and issubclass(c, BaseModel) and c.__module__ == report.__name__
+    }
+    assert found and set(report.REPORT_MODELS) == found

@@ -20,7 +20,7 @@ import json
 from typing import Any
 
 from orthoagent.agent.grounding import Violation, check_report
-from orthoagent.agent.report import FractureReport, KneeReport, parse_report
+from orthoagent.agent.report import REPORT_MODELS, parse_report
 from orthoagent.tools.registry import ToolRegistry, ToolResult
 
 CHECK_REPORT = "check_report"
@@ -62,7 +62,7 @@ class GatedSession:
 
     def check(self, report: Any, requested_case: str | None = None) -> dict[str, Any]:
         text = report if isinstance(report, str) else json.dumps(report)
-        parsed = parse_report(text, (FractureReport, KneeReport))
+        parsed = parse_report(text, REPORT_MODELS)
         if parsed is None:
             v = [Violation(code="REPORT_UNPARSEABLE", detail="not a valid report JSON")]
         else:

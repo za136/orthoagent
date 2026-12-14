@@ -585,7 +585,7 @@ def cmd_eval_knee_agent(args: argparse.Namespace) -> int:
     extra = {}
     if args.combined:  # T-046: X-ray tools offered too (as distractors), combined prompt
         from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT
-        from orthoagent.agent.report import FractureReport, KneeReport
+        from orthoagent.agent.report import REPORT_MODELS
         from orthoagent.tools.registry import merge_registries
         from orthoagent.tools.xray_tools import (
             OracleFracturePredictor,
@@ -602,7 +602,7 @@ def cmd_eval_knee_agent(args: argparse.Namespace) -> int:
         )
         extra = {
             "system_prompt": COMBINED_SYSTEM_PROMPT,
-            "report_model": (FractureReport, KneeReport),
+            "report_model": REPORT_MODELS,
         }
     res = evaluate_knee_agent(
         backend, reg, store, n=args.n, split=args.split, out_jsonl=args.out, **extra
@@ -659,7 +659,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
     """T-046: one agent, both modules: the case id decides which tools it needs."""
     from orthoagent.agent.backends import OpenAICompatBackend, RouterRuleBackend
     from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT, run_agent
-    from orthoagent.agent.report import FractureReport, KneeReport
+    from orthoagent.agent.report import REPORT_MODELS
 
     backend = (
         RouterRuleBackend()
@@ -671,7 +671,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         _combined_registry(args),
         args.question or f"Please assess case {args.case}.",
         system_prompt=COMBINED_SYSTEM_PROMPT,
-        report_model=(FractureReport, KneeReport),
+        report_model=REPORT_MODELS,
     )
     for r in run.results.values():
         print(f"tool {r.call_id} {r.tool}({r.args}) -> {json.dumps(r.for_llm())[:400]}")
@@ -871,7 +871,7 @@ def _knee_shard(job: tuple) -> tuple[list[dict], dict]:
     prompt "combined": every module's tools + the combined prompt (v2); "knee": the knee tools
     + the knee prompt, as eval-knee-agent serves them (v3). v3 also widens the user turns."""
     from orthoagent.agent.loop import COMBINED_SYSTEM_PROMPT, KNEE_SYSTEM_PROMPT
-    from orthoagent.agent.report import FractureReport, KneeReport
+    from orthoagent.agent.report import REPORT_MODELS, KneeReport
     from orthoagent.evals import sft
 
     kind, ids, knee_root, kl_root, unknown_every, seed, prompt, v3 = (*job, "combined", False)[:8]
@@ -893,7 +893,7 @@ def _knee_shard(job: tuple) -> tuple[list[dict], dict]:
         system, model = KNEE_SYSTEM_PROMPT, KneeReport
     else:
         reg = _mix_registry(knee_root, kl_root)
-        system, model = COMBINED_SYSTEM_PROMPT, (FractureReport, KneeReport)
+        system, model = COMBINED_SYSTEM_PROMPT, REPORT_MODELS
     pool = None
     if v3:
         pool = sft.V3_KNEE_MRI_PROMPTS if kind == "oaizib" else sft.V3_KNEE_XR_PROMPTS

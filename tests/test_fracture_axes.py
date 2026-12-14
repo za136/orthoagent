@@ -123,7 +123,7 @@ def test_mask_axis_spans_the_mask_along_its_direction():
     m[10:31, 19:22] = True  # vertical bar x 19..21, y 10..30
     p0, p1 = mask_axis(m)
     ends = sorted([tuple(np.round(p0, 6)), tuple(np.round(p1, 6))], key=lambda p: p[1])
-    np.testing.assert_allclose(ends, [(20, 10), (20, 30)], atol=1e-6)
+    np.testing.assert_allclose(ends, [(20.5, 10.5), (20.5, 30.5)], atol=1e-6)  # pixel centres
     assert mask_axis(np.zeros((5, 5), bool)) is None
 
 
@@ -182,3 +182,16 @@ def test_pooled_folds_are_scored_as_one_set_of_images(tmp_path):
     pooled = pool_summaries([r["rows"] for r in per_fold])
     assert pooled["n_images"] == sum(r["summary"]["n_images"] for r in per_fold)
     assert pooled["coverage"] == 1.0 and pooled["angle_mae"] < 1.5
+
+
+def test_mask_axis_uses_pixel_centres_like_line_masks_and_fit_axis():
+    """agy review 2026-12-14: line_masks draws on pixel centres (c + 0.5) and fit_axis fits on
+    them, but mask_axis used corners (c), so its endpoints sat 0.5 px off. Angles never moved;
+    overlay endpoints (T-062) and TS golden fixtures (T-068) would."""
+    from orthoagent.data.fracture_axes import mask_axis
+    from orthoagent.tools.geometry import fit_axis
+
+    m = line_masks([FragmentAxis("radius", "proximal", (20.0, 10.0), (20.0, 50.0))], 64, 1.5)[0]
+    p0, p1 = mask_axis(m)
+    assert p0[0] == pytest.approx(20.0, abs=1e-9) and p1[0] == pytest.approx(20.0, abs=1e-9)
+    np.testing.assert_allclose(np.array([p0, p1]), np.array(fit_axis(m)), atol=1e-9)
