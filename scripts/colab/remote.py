@@ -13,7 +13,8 @@ action and its inputs arrive as `colab exec --env` variables:
                                      or `shell`: run OA_TRAIN_ARGS as `bash <repo script> ...`
                                      (e.g. scripts/colab/llm_eval.sh, T-031); OA_CONFIG unused
     OA_TAIL                (peek)    log lines to show (default 15)
-    OA_STALL_MIN           (peek)    minutes without a log write that mean STALLED (default 60)
+    OA_STALL_MIN           (peek)    minutes without a write (to the log or ACTIVITY_DIRS) that
+                                     mean STALLED (default 60)
 The HF token arrives as the file /content/.hf_token (`colab upload`) and only ever reaches the
 training process's env: never argv, never printed.
 Tested by tests/test_colab_launcher.py (importing this file must stay side-effect free).
@@ -36,6 +37,28 @@ EXIT_RE = re.compile(r"^OA_EXIT (\d+)$", re.M)
 
 
 STALL_MIN = 60  # default: no log write for this long = hung (env OA_STALL_MIN overrides)
+# Job output folders: some phases write only there while train.log stays quiet (the RFT round
+# samples for ~1 h into /content/rft/<round>/; IDEAS P-14). Any write in them counts as activity.
+ACTIVITY_DIRS = (
+    "/content/rft",
+    "/content/runs",
+    "/content/llm_eval",
+    "/content/knee_eval",
+    "/content/sft",
+)
+
+
+def last_write_age(log: str, dirs: tuple[str, ...], now: float) -> float | None:
+    """Seconds since the newest write to the log or any file under dirs; None without a log."""
+    if not os.path.exists(log):
+        return None
+    newest = os.path.getmtime(log)
+    for d in dirs:
+        for root, _, files in os.walk(d):
+            for f in files:
+                with contextlib.suppress(OSError):  # a file may vanish mid-walk
+                    newest = max(newest, os.path.getmtime(os.path.join(root, f)))
+    return now - newest
 
 
 def status(
@@ -140,7 +163,7 @@ def peek(tail: int) -> None:
 
     text = Path(LOG).read_text() if os.path.exists(LOG) else None
     print("\n".join((text or "").splitlines()[-tail:]))
-    age = time.time() - os.path.getmtime(LOG) if os.path.exists(LOG) else None
+    age = last_write_age(LOG, ACTIVITY_DIRS, time.time())
     stall_s = float(os.environ.get("OA_STALL_MIN", STALL_MIN)) * 60
     state, rc = status(text, age, stall_s)
     print(f"STATUS {state}" + ("" if rc is None else f" exit={rc}"), flush=True)

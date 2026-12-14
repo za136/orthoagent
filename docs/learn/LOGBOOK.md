@@ -85,7 +85,8 @@ first two doesn't mix up the orders. The kitchen (perception) and the inspector 
   auto-stop watcher.
 - **Infra catch:** the watcher calls a job "stalled" when its main log is quiet for 60 min, but
   RFT sampling writes elsewhere for about an hour. A healthy job would have been killed.
-  Restarted the watcher with a 180-min limit (IDEAS P-14).
+  Restarted the watcher with a 180-min limit, then fixed the cause test-first: writes to the
+  job's output folders now count as activity (IDEAS P-14).
 - **Spine prior-art audit:** AASCE fits (4 corners × 17 vertebrae + Cobb angles), but its
   licence is unconfirmed. Spinal-AI2024 is synthetic and unlicensed, so not used (D-035).
 - **T-050 (test first):** `tools/spine.py` computes Cobb angles from the corners; 13 tests on
