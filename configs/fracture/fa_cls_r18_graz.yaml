@@ -1,0 +1,35 @@
+# T-022: fa_cls_r18 (T-021) started from the GRAZPEDWRI-DX pretrain graz-cls-r18-331341ba instead of
+# ImageNet only. Everything else is identical, so the test AUROC difference is the pretrain's effect.
+# Data: the uint8 cache from `orthoagent prep-fracatlas` (T-020), pulled from the HF dataset
+# repo when data.root is missing (Colab/Kaggle). T4 settings from T-013 (fp16, channels_last).
+# 3259 train images / 32 = ~102 steps per epoch -> 4000 steps ~ 39 epochs.
+name: fa-cls-r18-graz
+task: classification
+seed: 0
+data:
+  name: fracatlas
+  root: data/fracatlas-448
+  hub_dataset: Zainul123/orthoagent-data/fracatlas-448
+  image_size: 448
+  augment: true
+model:
+  name: resnet18
+  pretrained: true
+  dropout: 0.2
+  init_from: graz-cls-r18-331341ba
+train:
+  max_steps: 4000
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 200
+  precision: fp16
+  eval_every_steps: 200
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

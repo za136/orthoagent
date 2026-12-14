@@ -25,7 +25,7 @@ class _Strict(BaseModel):
 
 
 class DataConfig(_Strict):
-    name: Literal["synthetic", "fracatlas", "oaizib", "kneekl"] = "synthetic"
+    name: Literal["synthetic", "fracatlas", "grazpedwri", "oaizib", "kneekl"] = "synthetic"
     root: str | None = None  # dataset folder for real datasets (unused by synthetic)
     image_size: int = Field(64, ge=16, le=2048)
     train_size: int = Field(256, ge=1)  # synthetic: images; oaizib: patches per epoch
@@ -38,6 +38,11 @@ class DataConfig(_Strict):
     eval_split: Literal["val", "test"] = "val"  # test only for final numbers (module A doc)
     patch_size: tuple[int, int, int] | None = None  # 3D patches (oaizib), voxels per axis
     fg_prob: float = Field(0.67, ge=0.0, le=1.0)  # oaizib: share of cartilage-centred patches
+    # task axis (T-026): the held-out cross-validation fold of the D-023 labels (0-4)
+    fold: int | None = Field(None, ge=0, le=4)
+    # task axis (A-x15): a bone without axes is a negative, or unknown when GRAZ's AO code
+    # names it fractured (its channels are left out of the loss)
+    axis_unlabelled: Literal["negative", "unknown"] = "negative"
 
 
 class ModelConfig(_Strict):
@@ -47,6 +52,7 @@ class ModelConfig(_Strict):
         "resnet50",
         "convnext_tiny",
         "efficientnet_b0",
+        "skelex",  # T-022 research-only baseline (D-024): ViT-L/16 MAE, needs --extra skelex
         "centernet_resnet18",  # detection (T-023): models/dense.py
         "centernet_resnet34",
         "unet_resnet18",  # segmentation (T-024): models/dense.py
@@ -92,7 +98,7 @@ class HubConfig(_Strict):
 
 class RunConfig(_Strict):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")
-    task: Literal["classification", "detection", "segmentation", "segmentation3d"] = (
+    task: Literal["classification", "detection", "segmentation", "segmentation3d", "axis"] = (
         "classification"
     )
     seed: int = 0
@@ -110,7 +116,14 @@ _NOT_HASHED_NESTED = {"data": {"hub_dataset"}}
 # their run id (D-012). Every new field with a default goes here.
 _HASH_IF_SET = {
     "train": {"channels_last": False, "compile": False},
-    "data": {"augment": False, "eval_split": "val", "patch_size": None, "fg_prob": 0.67},
+    "data": {
+        "augment": False,
+        "eval_split": "val",
+        "patch_size": None,
+        "fg_prob": 0.67,
+        "fold": None,
+        "axis_unlabelled": "negative",
+    },
     "model": {"base_channels": 16, "checkpointing": False, "init_from": None},
 }
 

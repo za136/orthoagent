@@ -32,6 +32,7 @@ Train for real on Kaggle/Colab: `docs/RUNBOOK_CLOUD.md`.
 
 ## Where to read next
 
+- **Learning the project, slowly:** `docs/learn/STUDY_GUIDE.md` (the map) · `docs/learn/LOGBOOK.md` (session diary)
 - **New here (human or agent):** `AGENTS.md`, then `docs/HANDOFF.md`
 - **The why:** `docs/VISION.md` · **The how:** `docs/ARCHITECTURE.md` · **The what/when:** `docs/SPEC.md`
 - **Learning path:** `docs/LEARNING.md` · **Terms:** `docs/GLOSSARY.md` · **Ideas:** `docs/IDEAS.md`

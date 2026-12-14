@@ -154,3 +154,16 @@ def test_youden_threshold_separates_perfect_scores():
     from orthoagent.train.evaluate import youden_threshold
 
     assert youden_threshold(np.array([0.1, 0.2, 0.8, 0.9]), np.array([0, 0, 1, 1])) == 0.8
+
+
+def test_eval_model_uses_the_gpu_when_there_is_one(monkeypatch):
+    """2026-12-10: eval-model scored SKELEX's ViT-L on one CPU core of a T4 VM (val and test,
+    ~25 min) because predict_split defaults to the CPU. --device auto picks CUDA if present."""
+    from orthoagent.cli import _eval_device, build_parser
+
+    args = build_parser().parse_args(["eval-model", "--run", "runs/x"])
+    assert args.device == "auto"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert _eval_device("auto") == "cpu"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert _eval_device("auto") == "cuda" and _eval_device("cpu") == "cpu"

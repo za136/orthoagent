@@ -199,12 +199,13 @@ def predict_kl_split(
     rows: list[dict] = []
     with torch.no_grad():
         for batch in DataLoader(ds, batch_size=64):
-            probs = model(batch["image"].to(device)).float().softmax(-1).cpu().numpy()
-            for p, y in zip(probs, batch["label"].numpy(), strict=True):
+            logits = model(batch["image"].to(device)).float()
+            probs = logits.softmax(-1).cpu().numpy()
+            for p, z, y in zip(probs, logits.cpu().numpy(), batch["label"].numpy(), strict=True):
                 it = cache.items[ds.rows[len(rows)]]
                 rows.append(
                     {"id": it["id"], "label": int(y), "pred": int(p.argmax()),
-                     "probs": np.round(p, 4).tolist()}
+                     "probs": np.round(p, 4).tolist(), "logits": np.round(z, 4).tolist()}
                 )  # fmt: skip
     return {**info, "split": split, "task": "kl_grade"}, rows
 

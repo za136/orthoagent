@@ -109,6 +109,21 @@ def build_knee_registry(
     def thickness(p: ThicknessParams) -> dict:
         case, lab = seg_of(p.case_id)
         out = cartilage_thickness(lab, case.spacing, p.structure)
+        # T-048: a model segmenter may carry a val-fitted additive bias of its mean thickness
+        cal = getattr(segmenter, "calibration", None) or {}
+        off = (cal.get("mean_offset_mm") or {}).get(p.structure)
+        if off is not None and out.get("status") == "OK" and out.get("mean_mm") is not None:
+            out = {
+                **out,
+                "mean_mm": round(out["mean_mm"] - off, 2),
+                "raw_mean_mm": out["mean_mm"],
+                "calibration": {
+                    "mean_offset_mm": off,
+                    "fitted_on": cal.get("fitted_on"),
+                    "n": cal.get("n"),
+                    "applies_to": "mean_mm",
+                },
+            }
         return {"case_id": p.case_id, **out, "source": segmenter.name}
 
     reg.register(
@@ -126,7 +141,8 @@ def build_knee_registry(
             "Cartilage thickness of one plate in mm, from the segmentation: mean_mm, median_mm, "
             "p5_mm (thinnest 5%), max_mm, pct_below_thin (% of points under thin_threshold_mm). "
             "femoral_cartilage also gives medial/lateral regions. status other than OK means the "
-            "plate could not be measured.",
+            "plate could not be measured. With a calibrated segmentation model, mean_mm is "
+            "bias-corrected (raw_mean_mm keeps the model's value; the other statistics are raw).",
             ThicknessParams,
             thickness,
         )
@@ -187,9 +203,12 @@ def build_kl_registry(store: KneeXrayStore, grader: KLGrader) -> ToolRegistry:
     reg = ToolRegistry()
 
     def kl_grade(p: KneeCaseParams) -> dict:
-        probs = [round(float(v), 4) for v in grader.probabilities(store.get(p.case_id))]
+        case = store.get(p.case_id)
+        predict = getattr(grader, "predict", None)  # T-049: a calibrated model reports both
+        out = predict(case) if predict else {"probabilities": grader.probabilities(case)}
+        probs = [round(float(v), 4) for v in out["probabilities"]]
         g = int(np.argmax(probs))
-        return {
+        res = {
             "case_id": p.case_id,
             "status": "OK",
             "grade": g,
@@ -198,6 +217,10 @@ def build_kl_registry(store: KneeXrayStore, grader: KLGrader) -> ToolRegistry:
             "probabilities": probs,
             "source": grader.name,
         }
+        if "raw_probabilities" in out:
+            res["raw_probabilities"] = [round(float(v), 4) for v in out["raw_probabilities"]]
+            res["calibration"] = out["calibration"]
+        return res
 
     reg.register(
         Tool(

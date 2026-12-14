@@ -1,0 +1,66 @@
+{
+  "runs": [
+    {
+      "run": "runs/graz-axis-unet-r18-f0-ulnaunk-0d04e098",
+      "fold": 0,
+      "n_cases": 27,
+      "variants": {
+        "threshold=0.5,rel=none": {
+          "angle_mae": 2.2733443832510454,
+          "angle_median": 1.5509918069528403,
+          "angle_sd": 2.340284602727339,
+          "coverage": 0.868421052631579,
+          "n_images": 27.0,
+          "angle_mae_radius": 2.3060369478318385,
+          "coverage_radius": 1.0,
+          "n_labelled_radius": 27.0,
+          "angle_mae_ulna": 1.3951402147469114,
+          "coverage_ulna": 0.5454545454545454,
+          "n_labelled_ulna": 11.0
+        }
+      }
+    },
+    {
+      "run": "runs/graz-axis-unet-r18-f0-05842730",
+      "fold": 0,
+      "n_cases": 27,
+      "variants": {
+        "threshold=0.5,rel=none": {
+          "angle_mae": 2.7530127360561694,
+          "angle_median": 1.43990556543201,
+          "angle_sd": 2.6801039877207655,
+          "coverage": 0.8421052631578947,
+          "n_images": 27.0,
+          "angle_mae_radius": 2.748717078900898,
+          "coverage_radius": 1.0,
+          "n_labelled_radius": 27.0,
+          "angle_mae_ulna": 2.509189152489702,
+          "coverage_ulna": 0.45454545454545453,
+          "n_labelled_ulna": 11.0
+        }
+      }
+    }
+  ],
+  "pooled": {
+    "folds": [
+      0,
+      0
+    ],
+    "n_cases": 54,
+    "variants": {
+      "threshold=0.5,rel=none": {
+        "angle_mae": 2.5131785596536074,
+        "angle_median": 1.4954486861924252,
+        "angle_sd": 2.5273434937796644,
+        "coverage": 0.8552631578947368,
+        "n_images": 54.0,
+        "angle_mae_radius": 2.527377013366368,
+        "coverage_radius": 1.0,
+        "n_labelled_radius": 54.0,
+        "angle_mae_ulna": 1.9015260955390887,
+        "coverage_ulna": 0.5,
+        "n_labelled_ulna": 22.0
+      }
+    }
+  }
+}

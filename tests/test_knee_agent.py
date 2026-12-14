@@ -148,3 +148,59 @@ def test_our_3d_model_as_the_segmenter(store, tmp_path):
     assert run.grounded, run.violations
     out = reg.call("segment_knee", {"case_id": cid}).output
     assert out["source"].startswith("model:t-knee-tool")
+
+
+# --- T-048: thickness bias calibration --------------------------------------------------------
+def _rows(offsets, n=30, seed=0):
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    rows = []
+    for _ in range(n):
+        r = {}
+        for plate, off in offsets.items():
+            t = float(rng.uniform(1.2, 2.6))
+            r[f"thick_true_{plate}"] = t
+            r[f"thick_pred_{plate}"] = t + off + float(rng.normal(0, 0.02))
+        rows.append(r)
+    return rows
+
+
+def test_fit_offsets_then_bland_altman_shows_the_bias_removed():
+    from orthoagent.evals.knee_eval import bland_altman, fit_thickness_offsets
+
+    offs = {"femoral_cartilage": 0.12, "medial_tibial_cartilage": 0.1}
+    cal = fit_thickness_offsets(_rows(offs), run_id="r1", split="val")
+    assert cal["run_id"] == "r1" and cal["n"] == 30 and cal["fitted_on"] == "val"
+    for plate, off in offs.items():
+        assert cal["mean_offset_mm"][plate] == pytest.approx(off, abs=0.01)
+    test = _rows(offs, n=40, seed=1)
+    before = bland_altman(test, {})
+    after = bland_altman(test, cal["mean_offset_mm"])
+    for plate in offs:
+        assert before[plate]["bias_mm"] == pytest.approx(offs[plate], abs=0.01)
+        assert abs(after[plate]["bias_mm"]) < 0.01
+        lo, hi = after[plate]["loa_mm"]
+        assert lo < after[plate]["bias_mm"] < hi and after[plate]["n"] == 40
+
+
+def test_thickness_tool_applies_a_calibration_to_the_mean_and_keeps_the_raw_value(store):
+    from orthoagent.tools.knee_tools import OracleKneeSegmenter, build_knee_registry
+
+    class Calibrated(OracleKneeSegmenter):
+        name = "model:fake"
+        calibration = {"run_id": "fake", "fitted_on": "val", "n": 40,
+                       "mean_offset_mm": {"medial_tibial_cartilage": 0.1}}  # fmt: skip
+
+    cid = store.case_ids("test")[0]
+    args = {"case_id": cid, "structure": "medial_tibial_cartilage"}
+    raw = _reg(store).call("cartilage_thickness", args)
+    reg = build_knee_registry(store, Calibrated())
+    cal = reg.call("cartilage_thickness", args)
+    assert cal.output["raw_mean_mm"] == raw.output["mean_mm"]
+    assert cal.output["mean_mm"] == pytest.approx(raw.output["mean_mm"] - 0.1, abs=0.006)
+    assert cal.output["calibration"]["mean_offset_mm"] == 0.1
+    assert cal.output["p5_mm"] == raw.output["p5_mm"]  # only the mean is calibrated
+    # a plate without an offset is reported raw, and says so
+    fem = reg.call("cartilage_thickness", {"case_id": cid, "structure": "femoral_cartilage"})
+    assert "calibration" not in fem.output and "raw_mean_mm" not in fem.output

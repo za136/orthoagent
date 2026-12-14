@@ -12,6 +12,9 @@ to call and how to phrase things; it may not invent a number. Rules:
                           (json_schema_extra "from", report.py) must match a value under one of
                           THOSE keys (angulation_deg cannot be "grounded" by probability 0.0)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
+    REGION_MISMATCH       a finding's region names a bone that a cited output measures per bone
+                          (`bones`, e.g. radius/ulna on wrists), but its angulation_deg is not
+                          THAT bone's angle (A-x14: the ulna cannot borrow the radius's angle)
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
     UNIT_MISMATCH         a number in the text carries a unit (mm, cm, deg/°, px) but no tool
                           returned it under a key with that unit's suffix (_mm, _deg, ...): an
@@ -43,6 +46,10 @@ _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_]-)-?\d+(?:\.\d+)?(?!\w|\.\d|-[A-Za
 _UNIT = re.compile(r"\s?(°|deg(?:rees?)?\b|mm\b|millimet(?:er|re)s?\b|cm\b|px\b|pixels?\b)", re.I)
 _UNIT_SUFFIX = {"°": "_deg", "deg": "_deg", "mm": "_mm", "mil": "_mm", "cm": "_cm", "px": "_px",
                 "pix": "_px"}  # fmt: skip
+
+
+# Words a finding's region may use for a bone (A-x14); other bone keys match by their own name.
+_BONE_WORDS = {"radius": ("radius", "radial"), "ulna": ("ulna", "ulnar")}
 
 
 class Violation(BaseModel):
@@ -93,6 +100,27 @@ def _values_with_suffix(obj: Any, suffix: str) -> Iterable[float]:
     elif isinstance(obj, (list, tuple)):
         for v in obj:
             yield from _values_with_suffix(v, suffix)
+
+
+def _bone_angles(outputs: Iterable[Mapping]) -> dict[str, list[float]]:
+    """Angles per bone in outputs that measure bones separately (`bones`). A bone without a
+    measurement (NO_FRAGMENTS) maps to an empty list."""
+    per: dict[str, list[float]] = {}
+    for out in outputs:
+        bones = out.get("bones")
+        if not isinstance(bones, Mapping):
+            continue
+        for bone, d in bones.items():
+            vals = per.setdefault(str(bone), [])
+            a = d.get("angulation_deg") if isinstance(d, Mapping) else None
+            if isinstance(a, (int, float)) and not isinstance(a, bool):
+                vals.append(float(a))
+    return per
+
+
+def _named_bones(region: str, bones: Iterable[str]) -> set[str]:
+    words = set(re.findall(r"[a-z]+", region.lower()))
+    return {b for b in bones if words & set(_BONE_WORDS.get(b, (b.lower(),)))}
 
 
 def _unit_suffix(text: str, end: int) -> str | None:
@@ -163,6 +191,20 @@ def check_report(
                     Violation(
                         code="UNGROUNDED_FIELD",
                         detail=f"finding {i}: {field}={val} not in cited outputs",
+                    )
+                )
+        angle, region = getattr(f, "angulation_deg", None), getattr(f, "region", None)
+        if angle is not None and isinstance(region, str):
+            per_bone = _bone_angles(cited)
+            named = _named_bones(region, per_bone)
+            if named and not any(
+                is_rounding_of(float(angle), a) for b in named for a in per_bone[b]
+            ):
+                v.append(
+                    Violation(
+                        code="REGION_MISMATCH",
+                        detail=f"finding {i}: region {region!r} names {', '.join(sorted(named))} "
+                        f"but angulation_deg={angle} is not its angle in the cited outputs",
                     )
                 )
         for out in cited:

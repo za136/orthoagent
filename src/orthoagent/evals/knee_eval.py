@@ -87,3 +87,53 @@ def evaluate_knee_agent(
         "thickness_bias_mm": bias,
         "mean_turns": sum(r["turns"] for r in rows) / len(rows) if rows else float("nan"),
     }
+
+
+# --- T-048: thickness bias of a segmentation model, calibrated on val -------------------------
+def _pairs(rows: list[dict], plate: str) -> tuple[np.ndarray, np.ndarray]:
+    """(pred, manual) thickness of one plate over eval-knee's per-volume rows (both measured)."""
+    ok = [
+        r for r in rows
+        if r.get(f"thick_pred_{plate}") is not None and r.get(f"thick_true_{plate}") is not None
+    ]  # fmt: skip
+    pred = np.array([r[f"thick_pred_{plate}"] for r in ok], dtype=float)
+    true = np.array([r[f"thick_true_{plate}"] for r in ok], dtype=float)
+    return pred, true
+
+
+def fit_thickness_offsets(rows: list[dict], *, run_id: str, split: str) -> dict[str, Any]:
+    """Per-plate additive bias mean(pred - manual) of a model's mean thickness, from eval-knee's
+    per-volume rows on `split` (val: never test). The knee tool subtracts it from mean_mm."""
+    offsets = {}
+    for p in KNEE_PLATES:
+        pred, true = _pairs(rows, p)
+        if pred.size:
+            offsets[p] = round(float(np.mean(pred - true)), 4)
+    return {
+        "run_id": run_id,
+        "fitted_on": split,
+        "n": len(rows),
+        "method": "mean(pred - manual) of the per-volume mean thickness, per plate",
+        "mean_offset_mm": offsets,
+    }
+
+
+def bland_altman(rows: list[dict], offsets: dict[str, float]) -> dict[str, dict[str, Any]]:
+    """Per plate: bias (mean difference), SD, 95% limits of agreement and MAE of
+    (pred - offset) vs manual; offsets {} = the raw model."""
+    out = {}
+    for p in KNEE_PLATES:
+        pred, true = _pairs(rows, p)
+        if not pred.size:
+            continue
+        d = pred - offsets.get(p, 0.0) - true
+        bias, sd = float(d.mean()), float(d.std(ddof=1)) if d.size > 1 else 0.0
+        out[p] = {
+            "n": int(d.size),
+            "bias_mm": round(bias, 4),
+            "sd_mm": round(sd, 4),
+            "loa_mm": [round(bias - 1.96 * sd, 4), round(bias + 1.96 * sd, 4)],
+            "mae_mm": round(float(np.abs(d).mean()), 4),
+            "bias_se_mm": round(sd / np.sqrt(d.size), 4),
+        }
+    return out

@@ -1,0 +1,35 @@
+# A-x15 SECOND LOOK at the reported folds (D-023): fold 3, with the setting chosen on fold 0
+# (graz_axis_unet_r18_f0_ulnaunk.yaml: ulna 5 -> 6 of 11, mean 2.75 -> 2.27 deg). Identical to
+# graz_axis_unet_r18_f3.yaml except data.axis_unlabelled: unknown. Report next to the first-look
+# folds 1-4 numbers (T-026.md), never instead of them.
+name: graz-axis-unet-r18-f3-ulnaunk
+task: axis
+seed: 0
+data:
+  name: grazpedwri
+  root: data/grazpedwri-448
+  hub_dataset: Zainul123/orthoagent-data/grazpedwri-448
+  image_size: 448
+  augment: true
+  fold: 3
+  axis_unlabelled: unknown
+model:
+  name: unet_resnet18
+  pretrained: true
+train:
+  max_steps: 3000
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 200
+  max_grad_norm: 5.0
+  precision: fp16
+  eval_every_steps: 250
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: true
+  deterministic: false
+  log_every_steps: 50
+hub:
+  repo_id: Zainul123/orthoagent-runs

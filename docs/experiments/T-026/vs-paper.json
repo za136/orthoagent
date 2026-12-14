@@ -1,0 +1,191 @@
+{
+  "paper": "Keuth et al. 2026, arXiv 2606.04700; per-image errors from their repo",
+  "paper_variant": "wrist_cv_pipeline_pca",
+  "folds": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "ours": {
+    "n_images": 140,
+    "n_measured": 140,
+    "image_coverage": 1.0,
+    "mean": 3.509,
+    "median": 2.2,
+    "sd": 4.028,
+    "bone_coverage": {
+      "radius": [
+        140,
+        140
+      ],
+      "ulna": [
+        10,
+        30
+      ]
+    }
+  },
+  "theirs": {
+    "n_images": 140,
+    "n_measured": 132,
+    "image_coverage": 0.9429,
+    "mean": 4.103,
+    "median": 3.049,
+    "sd": 3.924
+  },
+  "paired": {
+    "n": 132,
+    "ours_mean": 3.277,
+    "theirs_mean": 4.103,
+    "ours_median": 2.184,
+    "theirs_median": 3.049,
+    "mean_diff_ours_minus_theirs": -0.826,
+    "ci95_bootstrap": [
+      -1.501,
+      -0.119
+    ],
+    "wilcoxon_p": 0.0037,
+    "ours_lower_images": 82,
+    "spearman_rho": 0.401
+  },
+  "paired_radius_only_images": {
+    "n": 104,
+    "ours_mean": 3.425,
+    "theirs_mean": 4.379,
+    "ours_median": 2.11,
+    "theirs_median": 3.189,
+    "mean_diff_ours_minus_theirs": -0.954,
+    "ci95_bootstrap": [
+      -1.789,
+      -0.093
+    ],
+    "wilcoxon_p": 0.0051,
+    "ours_lower_images": 64,
+    "spearman_rho": 0.416
+  },
+  "per_fold": {
+    "1": {
+      "ours": {
+        "n_images": 27,
+        "n_measured": 27,
+        "image_coverage": 1.0,
+        "mean": 2.318,
+        "median": 1.109,
+        "sd": 2.603
+      },
+      "theirs": {
+        "n_images": 27,
+        "n_measured": 26,
+        "image_coverage": 0.963,
+        "mean": 2.943,
+        "median": 2.88,
+        "sd": 2.221
+      },
+      "bone_coverage": {
+        "radius": [
+          27,
+          27
+        ],
+        "ulna": [
+          1,
+          8
+        ]
+      }
+    },
+    "2": {
+      "ours": {
+        "n_images": 37,
+        "n_measured": 37,
+        "image_coverage": 1.0,
+        "mean": 4.052,
+        "median": 2.139,
+        "sd": 5.591
+      },
+      "theirs": {
+        "n_images": 37,
+        "n_measured": 34,
+        "image_coverage": 0.9189,
+        "mean": 4.959,
+        "median": 3.676,
+        "sd": 4.982
+      },
+      "bone_coverage": {
+        "radius": [
+          37,
+          37
+        ],
+        "ulna": [
+          1,
+          3
+        ]
+      }
+    },
+    "3": {
+      "ours": {
+        "n_images": 35,
+        "n_measured": 35,
+        "image_coverage": 1.0,
+        "mean": 3.026,
+        "median": 2.267,
+        "sd": 2.474
+      },
+      "theirs": {
+        "n_images": 35,
+        "n_measured": 34,
+        "image_coverage": 0.9714,
+        "mean": 3.818,
+        "median": 2.911,
+        "sd": 3.095
+      },
+      "bone_coverage": {
+        "radius": [
+          35,
+          35
+        ],
+        "ulna": [
+          2,
+          8
+        ]
+      }
+    },
+    "4": {
+      "ours": {
+        "n_images": 41,
+        "n_measured": 41,
+        "image_coverage": 1.0,
+        "mean": 4.217,
+        "median": 2.999,
+        "sd": 3.952
+      },
+      "theirs": {
+        "n_images": 41,
+        "n_measured": 38,
+        "image_coverage": 0.9268,
+        "mean": 4.384,
+        "median": 2.812,
+        "sd": 4.196
+      },
+      "bone_coverage": {
+        "radius": [
+          41,
+          41
+        ],
+        "ulna": [
+          6,
+          11
+        ]
+      }
+    }
+  },
+  "geometry": {
+    "n_bones": 170,
+    "mean_abs_shift": 1.759,
+    "max_abs_shift": 17.219,
+    "share_over_0.5deg": 0.635
+  },
+  "notes": [
+    "Metric as in the paper: per image the mean |angle error| over labelled bones that got an angle; images with none are skipped (image_coverage).",
+    "The paper's checkpoint is the best segmentation F1 on the held-out fold itself (best.ckpt monitored on F1/val, val = test fold); ours is the last step, unselected.",
+    "The paper measures angles after resizing to 384x224 without keeping the aspect ratio; we letterbox, so ours are angles in the true geometry (see geometry)."
+  ]
+}

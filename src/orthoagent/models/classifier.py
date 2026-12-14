@@ -56,9 +56,55 @@ class GrayToImageNet(nn.Module):
         return self.backbone((x - self.mean) / self.std)
 
 
+# SKELEX encoder (skhoha/SKELEX config.json, 2026-12-10): ViT-L/16 MAE at 224 px
+SKELEX_REPO = "skhoha/SKELEX"
+SKELEX_ARCH = {
+    "hidden_size": 1024,
+    "num_hidden_layers": 24,
+    "num_attention_heads": 16,
+    "intermediate_size": 4096,
+    "hidden_act": "gelu",
+    "layer_norm_eps": 1e-12,
+    "image_size": 224,
+    "patch_size": 16,
+    "num_channels": 3,
+    "qkv_bias": True,
+}
+
+
+class SkelexClassifier(nn.Module):
+    """T-022 research-only baseline (D-024): the SKELEX encoder (MAE pretraining on skeletal
+    radiographs; weights CC BY-NC-ND 4.0, so a fine-tuned copy is never pushed anywhere), the
+    MAE fine-tuning head: mean of the patch tokens -> LayerNorm -> linear. Masking is off and
+    the patch order fixed (MAE's random shuffle is replaced by an identity `noise`).
+    Expects 3-channel ImageNet-normalised input (wrap in GrayToImageNet)."""
+
+    def __init__(
+        self, num_classes: int, dropout: float, pretrained: bool, config: object | None = None
+    ) -> None:
+        super().__init__()
+        from transformers import ViTMAEConfig, ViTMAEModel
+
+        if pretrained:
+            self.encoder = ViTMAEModel.from_pretrained(SKELEX_REPO, mask_ratio=0.0)
+        else:  # architecture only (weights come from our checkpoint)
+            self.encoder = ViTMAEModel(config or ViTMAEConfig(**SKELEX_ARCH, mask_ratio=0.0))
+        h = self.encoder.config.hidden_size
+        self.norm, self.drop = nn.LayerNorm(h), nn.Dropout(dropout)
+        self.head = nn.Linear(h, num_classes)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, n = x.shape[0], self.encoder.embeddings.patch_embeddings.num_patches
+        noise = torch.arange(n, device=x.device, dtype=torch.float32).expand(b, n)
+        tokens = self.encoder(pixel_values=x, noise=noise).last_hidden_state
+        return self.head(self.drop(self.norm(tokens[:, 1:].mean(dim=1))))
+
+
 def build_classifier(cfg: ModelConfig) -> nn.Module:
     if cfg.name == "tiny_cnn":
         return TinyCNN(cfg.num_classes, cfg.dropout)
+    if cfg.name == "skelex":
+        return GrayToImageNet(SkelexClassifier(cfg.num_classes, cfg.dropout, cfg.pretrained))
 
     import torchvision.models as tvm
 

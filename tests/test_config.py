@@ -36,6 +36,9 @@ def test_new_perf_fields_keep_existing_run_ids():
         "cls-synth-gpu-0744136a"
     )
     assert run_id(load_config(ROOT / "configs/fracture/cls_smoke.yaml")) == "cls-smoke-12785fcc"
+    # A-x15's data.axis_unlabelled came after the T-026 runs
+    f1 = load_config(ROOT / "configs/fracture/graz_axis_unet_r18_f1.yaml")
+    assert run_id(f1) == "graz-axis-unet-r18-f1-b90edfe1"
     base = RunConfig(name="x")
     for field in ("channels_last", "compile"):
         on = RunConfig.model_validate({"name": "x", "train": {field: True}})

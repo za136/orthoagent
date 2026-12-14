@@ -54,7 +54,8 @@ class ScriptedBackend:
 _CASE = re.compile(r"\bcase\s+([A-Za-z0-9_.\-]+)", re.IGNORECASE)
 _KNOWN_ID = re.compile(
     r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+"
-    r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d))\b"
+    r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d)"
+    r"|graz-\d{4}_\d+_\d{2}_WRI-[LR]\d_[A-Z]\d{3})\b"
 )
 MAX_RETRIES = 2  # transient tool errors are retried this many times
 
@@ -113,26 +114,39 @@ class RuleBackend:
         if det["fracture_present"] and "measure_angulation" not in by_tool:
             return self._call("r2", "measure_angulation", case_id)
 
-        evidence, angulation = [det_id], None
+        evidence, angulation, per_bone = [det_id], None, {}
         if "measure_angulation" in by_tool:
             ang_id, ang = by_tool["measure_angulation"]
             evidence.append(ang_id)
             if ang.get("status") == "OK":
                 angulation = ang["angulation_deg"]
+                per_bone = {  # wrists (A-x14): one angle per bone that was measured
+                    b: d["angulation_deg"]
+                    for b, d in (ang.get("bones") or {}).items()
+                    if isinstance(d, dict) and d.get("status") == "OK"
+                }
         if det["fracture_present"]:
             text = f"Fracture detected (probability {det['probability']})."
-            if angulation is not None:
+            if per_bone:
+                angles = ", ".join(f"{b} {a} degrees" for b, a in per_bone.items())
+                text += f" Angulation between fragments: {angles}."
+            elif angulation is not None:
                 text += f" Angulation between fragments {angulation} degrees."
         else:
             text = f"No fracture detected (probability {det['probability']})."
-        finding = {
-            "region": "unspecified",
-            "fracture_present": det["fracture_present"],
-            "probability": det["probability"],
-            "angulation_deg": angulation,
-            "evidence": evidence,
-        }
-        return self._final(case_id, [finding], text)
+
+        def finding(region: str, angle: float | None) -> dict[str, Any]:
+            return {
+                "region": region,
+                "fracture_present": det["fracture_present"],
+                "probability": det["probability"],
+                "angulation_deg": angle,
+                "evidence": evidence,
+            }
+
+        if per_bone and det["fracture_present"]:
+            return self._final(case_id, [finding(b, a) for b, a in per_bone.items()], text)
+        return self._final(case_id, [finding("unspecified", angulation)], text)
 
     @staticmethod
     def _call(call_id: str, tool: str, case_id: str) -> AssistantTurn:

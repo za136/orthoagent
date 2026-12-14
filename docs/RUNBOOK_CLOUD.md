@@ -141,6 +141,28 @@ uv run orthoagent eval-agent --checkpoint runs/<run_id> --n 200
 - Set `data.root` in the config to the mounted path (`/kaggle/input/<name>` on Kaggle).
   Adapters must not hard-code paths.
 
+## Use the tools from any MCP client (T-037)
+
+`orthoagent mcp` serves every tool of a registry plus the grounding gate (`check_report`) over
+MCP stdio. A client such as Claude Code or Claude Desktop can then call the same deterministic
+tools as our agent loop, and ask the gate whether its report is grounded in this session's calls.
+Install the extra first: `uv sync --extra torch --extra mcp`.
+
+Claude Code (project scope):
+```bash
+claude mcp add orthoagent -- uv --directory /path/to/orthoagent run orthoagent mcp \
+  --dataset fracatlas --checkpoint runs/fa-cls-r18-<hash>
+```
+Claude Desktop (`claude_desktop_config.json`):
+```json
+{"mcpServers": {"orthoagent": {"command": "uv",
+  "args": ["--directory", "/path/to/orthoagent", "run", "orthoagent", "mcp", "--combined"]}}}
+```
+The same flags as `orthoagent agent` choose the tools: `--dataset synthetic|fracatlas|grazpedwri`,
+`--checkpoint`/`--detector` for our models, `--axis-model` for GRAZ angulation, and `--combined`
+to add the knee tools. One server process holds one session's ledger. Restart it, or start a
+new client, to reset what `check_report` counts as evidence.
+
 ## Troubleshooting
 
 | Symptom | Cause / fix |

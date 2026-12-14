@@ -26,6 +26,17 @@ push() {
   python -c "from huggingface_hub import upload_folder as u; u(repo_id='$RESULTS_REPO', folder_path='$OUT', path_in_repo='llm_eval/$TAG', commit_message='llm_eval $TAG', allow_patterns=['$TAG-*', 'server-$TAG-*', 'rule-*'])" \
     || echo "WARN: push to $RESULTS_REPO failed (results still in $OUT)"
 }
+# Resume after a lost VM (2026-12-10): fetch this TAG's finished cells from the Hub and skip
+# them. A cell counts as finished when its summary JSON exists (written at the cell's end).
+python - <<PY || echo "WARN: could not fetch earlier results of $TAG"
+import pathlib, shutil
+from huggingface_hub import snapshot_download
+d = snapshot_download("$RESULTS_REPO", allow_patterns=["llm_eval/$TAG/$TAG-*"])
+for f in pathlib.Path(d, "llm_eval", "$TAG").glob("$TAG-*"):
+    shutil.copy(f, "$OUT/" + f.name)
+    print("earlier result:", f.name)
+PY
+done_() { [[ -s "$OUT/$1.json" ]] && echo "=== skip $1: done earlier"; }
 bash "$HERE/llama_install.sh"
 cd /content
 if [[ -d "$REPO" ]]; then MODEL="$REPO/$FILE"; else
@@ -55,24 +66,29 @@ for V in "think|" "nothink|--reasoning-budget 0"; do
   LLM=(--backend openai --base-url "http://127.0.0.1:$PORT/v1" --model oa-model)
   if has xray; then
     for DS in synthetic fracatlas; do
+      done_ "$TAG-$NAME-$DS" && continue
       python -m orthoagent.cli eval-scenarios "${LLM[@]}" --dataset "$DS" \
         --data-root data/fracatlas-448 -v \
         --out "$OUT/$TAG-$NAME-$DS.jsonl" --summary "$OUT/$TAG-$NAME-$DS.json" "$@" || true
       push
     done
   fi
-  if has knee; then  # Module B agent, manual-label segmenter (isolates the LLM's part)
+  if has knee && ! done_ "$TAG-$NAME-knee"; then  # Module B agent, manual-label segmenter
     python -m orthoagent.cli eval-knee-agent "${LLM[@]}" --n 20 \
       --out "$OUT/$TAG-$NAME-knee.jsonl" --summary "$OUT/$TAG-$NAME-knee.json" || true
     push
   fi
   if has combined; then  # T-046: both modules' tools on offer, combined prompt
-    python -m orthoagent.cli eval-scenarios "${LLM[@]}" --combined --dataset fracatlas \
-      --data-root data/fracatlas-448 -v --out "$OUT/$TAG-$NAME-combined-fracatlas.jsonl" \
-      --summary "$OUT/$TAG-$NAME-combined-fracatlas.json" "$@" || true
-    python -m orthoagent.cli eval-knee-agent "${LLM[@]}" --combined --n 20 \
-      --out "$OUT/$TAG-$NAME-combined-knee.jsonl" --summary "$OUT/$TAG-$NAME-combined-knee.json" || true
-    push
+    done_ "$TAG-$NAME-combined-fracatlas" || {
+      python -m orthoagent.cli eval-scenarios "${LLM[@]}" --combined --dataset fracatlas \
+        --data-root data/fracatlas-448 -v --out "$OUT/$TAG-$NAME-combined-fracatlas.jsonl" \
+        --summary "$OUT/$TAG-$NAME-combined-fracatlas.json" "$@" || true
+      push; }
+    done_ "$TAG-$NAME-combined-knee" || {
+      python -m orthoagent.cli eval-knee-agent "${LLM[@]}" --combined --n 20 \
+        --out "$OUT/$TAG-$NAME-combined-knee.jsonl" \
+        --summary "$OUT/$TAG-$NAME-combined-knee.json" || true
+      push; }
   fi
 done
 echo "LLM_EVAL_DONE $TAG"

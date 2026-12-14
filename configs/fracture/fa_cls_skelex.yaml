@@ -1,0 +1,35 @@
+# T-022 baseline, research-only (D-024): the SKELEX encoder (ViT-L/16 MAE pretrained on skeletal
+# radiographs, skhoha/SKELEX, CC BY-NC-ND 4.0) fine-tuned on FracAtlas with OUR pipeline: same
+# cache, split, augmentation and eval-model as fa_cls_r18 (T-021), at SKELEX's native 224 px.
+# ND licence: the fine-tuned weights must never be shared, so there is NO hub section (local only;
+# a lost VM means a rerun). Only metrics leave the VM (scripts/baselines/skelex_fracatlas.sh).
+# 3259 train images / 32 = ~102 steps per epoch -> 3000 steps ~ 29 epochs. ViT-L at 32 x 224 px
+# overflows a 16 GB T4, so 16 per micro-batch x 2 accumulation (same effective batch).
+name: fa-cls-skelex
+task: classification
+seed: 0
+data:
+  name: fracatlas
+  root: data/fracatlas-448
+  hub_dataset: Zainul123/orthoagent-data/fracatlas-448
+  image_size: 224
+  augment: true
+model:
+  name: skelex
+  pretrained: true
+  dropout: 0.1
+train:
+  max_steps: 3000
+  batch_size: 16
+  grad_accum_steps: 2
+  lr: 0.00002
+  weight_decay: 0.05
+  warmup_steps: 300
+  precision: fp16
+  eval_every_steps: 500
+  ckpt_every_steps: 500
+  ckpt_every_minutes: 10
+  num_workers: 2
+  channels_last: false
+  deterministic: false
+  log_every_steps: 50
