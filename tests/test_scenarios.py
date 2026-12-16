@@ -308,3 +308,22 @@ def test_scenario_summary_reports_duplicate_calls_and_mean_turns(tmp_path):
     legacy = summarize_scenarios([{k: v for k, v in r.items() if k != "duplicate_calls"}
                                   for r in rows], "old")  # fmt: skip
     assert legacy["duplicate_call_rate"] is None, "old rows without the count are not 0"
+
+
+def test_samples_that_repeat_a_successful_call_are_not_training_data(tmp_path):
+    """T-039: 100 of rft1's 676 kept samples repeated a call, and fine-tuning taught the habit
+    (160/400 eval runs). Rows saved before `duplicate_calls` existed are checked from messages."""
+    from orthoagent.evals.sft import examples_from_runs
+
+    out, ids = tmp_path / "rows.jsonl", STORE.case_ids("train", 4)
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids, scenarios=("standard",), per_scenario=3,
+        out_jsonl=out, prompts="train", with_tools=True,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 3 and all(r["duplicate_calls"] == 0 for r in rows)
+    flagged = {**rows[0], "duplicate_calls": 1}
+    legacy = {k: v for k, v in rows[1].items() if k != "duplicate_calls"}
+    legacy["messages"] = _replay_first_call(legacy["messages"])
+    ex, stats = examples_from_runs([flagged, legacy, rows[2]])
+    assert len(ex) == 1 and stats["dropped"] == {"repeats": 2}
