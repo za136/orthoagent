@@ -1,3 +1,5 @@
 # Lessons (written by `rsi lesson`; promote the general ones into skills)
 
 - 2026-12-16 (it-0001): An eval iteration that adds cases the code misses must declare them as an exact known-gaps set in the tests (an xfail that can only shrink); any other test asserting a perfect score (here a CLI plumbing test) must check plumbing, not coverage, or the done-check turns red and the judge reverts. → skill `rsi-loop`
+- 2026-12-16 (it-0002): Zero verdict flips on stored runs proves nothing when the new rule never fires on them: count how many rows the rule had anything to check first (T-074: 0 of 2,260 stored LLM runs had per-bone or curve outputs, so only the red-team exercises the rule). → skill `rsi-loop`
+- 2026-12-16 (it-0002): Write the must-accept cases for a new rule before the rule: ambiguous honest phrasings ('radius and ulna: 14.2° and 3.1° respectively', number-first, semicolon lists) decided the design (skip ambiguous clauses) and stop a rule that catches lies by also rejecting honest text. → skill `eval-design`
