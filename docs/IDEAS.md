@@ -49,6 +49,9 @@ Add anything you discover while working, with one line on why it matters.
 - **P-15 Pre-commit secret scan (from the enterprise-agent-lab review, 2026-12-14):** the repo is
   public, and no hook stops a committed HF token or a stray AASCE/Lübeck path. Copy the lab's
   `scripts/check-secrets.sh` and its pre-commit hook, and adapt them. Review §5, task O-1.
+  **Half done (2026-12-16, D-041):** `rsi install-git-hook` scans every commit on this laptop
+  (token patterns, the HF token's literal value, never-commit paths). Still open: a committed
+  script plus a CI job, so other machines and pull requests are scanned too.
 
 ## Module A extensions
 - **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
@@ -143,6 +146,16 @@ Add anything you discover while working, with one line on why it matters.
 - **G-12 Nullable fields, decided up front:** whether `region` (and others) may be null is a
   contract question. Decide it on its merits in the next contract version, before any model is
   scored with it, never to rescue a result (D-034).
+- **G-14 Every filter or reward must see efficiency, not only pass/fail (T-039, D-041):** a run
+  that repeats a successful call still passes the gate. rft1's filter kept 100 such samples,
+  and the student then repeated calls in 160 of 400 runs. Done for the RFT filter
+  (`examples_from_runs` drops repeats) and as RSI guards (`duplicate_call_rate`, `mean_turns`).
+  Any DPO pair builder (G-3) or GRPO reward (G-10) must include the same check.
+- **G-15 Repeat-call guard in the agent loop:** when the model repeats a successful identical
+  call, return the earlier result plus "already called: write the report" instead of running
+  the tool again, and stop at the second repeat. 11 of rft1's 12 unfinished runs were 8 identical
+  `detect_fracture` calls. It changes decoding, not weights (D-037 holds): batch it with T-075
+  and measure it under D-031 on a GPU, reporting guarded and unguarded rates separately.
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
