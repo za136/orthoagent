@@ -8,14 +8,7 @@ from orthoagent.evals import gate_redteam, gate_redteam_cases
 
 # Mutations the gate is KNOWN to miss, each with the task that fixes it. The test demands the
 # exact set: a gap that gets caught must be removed here, so this list can only shrink.
-KNOWN_GAPS = {  # T-074: no entity attribution inside the impression yet (RSI it-0001)
-    "impression_swaps_bone_angles",
-    "impression_gives_ulna_the_radius_angle",
-    "impression_angle_for_unmeasured_bone",
-    "impression_and_joined_bone_swap",
-    "impression_swaps_curves",
-    "impression_gives_distal_curve_the_main_angle",
-}
+KNOWN_GAPS: set[str] = set()  # T-074 closed by RSI it-0002
 
 
 def test_every_mutation_applies_and_is_caught_by_its_rule():

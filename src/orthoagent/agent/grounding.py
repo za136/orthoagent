@@ -22,6 +22,13 @@ to call and how to phrase things; it may not invent a number. Rules:
     CASE_MISMATCH         the report is about another case than the one the user asked for
                           (e.g. a misspelt id silently "corrected" to an existing other study)
     WRONG_CASE            the report is about a different case than any tool looked at
+    ENTITY_MISMATCH       an impression clause names ONE measured entity (a bone of a `bones`
+                          output, a Cobb curve under main/proximal/distal_deg) and states a
+                          number that is not that entity's value, yet carries an angle unit or
+                          is another entity's value ("ulna 14.2°" when 14.2° is the radius,
+                          T-074). Clauses end at . ; , and a clause naming several entities is
+                          judged only if and/but/while/whereas split it into parts with exactly
+                          one entity and a number each; otherwise it is ambiguous and skipped
 
 'Rounding of' means: equal to the tool value rounded to 0-4 decimals (23.47 -> 23.5 or 23 ok;
 24 not ok). Small integers equal to the number of findings are allowed in the text (counts).
@@ -121,6 +128,59 @@ def _bone_angles(outputs: Iterable[Mapping]) -> dict[str, list[float]]:
 def _named_bones(region: str, bones: Iterable[str]) -> set[str]:
     words = set(re.findall(r"[a-z]+", region.lower()))
     return {b for b in bones if words & set(_BONE_WORDS.get(b, (b.lower(),)))}
+
+
+# T-074: curve words; a bone or curve is an entity only where a tool measured it.
+_CURVE_WORDS = {"main": ("main", "major"), "proximal": ("proximal",), "distal": ("distal",)}
+_CLAUSE_END = re.compile(r"[.!?](?=\s|$)|[;,\n]")
+_JOINER = re.compile(r"\s(?:and|but|while|whereas)\s", re.I)
+
+
+def _entity_values(outputs: list[Mapping]) -> dict[str, list[float]]:
+    """Measured entities -> their angles: bones of `bones` outputs (an unmeasured bone maps to
+    []) and curves whose <name>_deg key a tool returned."""
+    ents = {f"bone:{b}": vals for b, vals in _bone_angles(outputs).items()}
+    for name in _CURVE_WORDS:
+        key = f"{name}_deg"
+        if any(key in o for o in outputs):
+            ents[f"curve:{name}"] = [
+                float(o[key]) for o in outputs
+                if isinstance(o.get(key), (int, float)) and not isinstance(o.get(key), bool)
+            ]  # fmt: skip
+    return ents
+
+
+def _entities_named(text: str, ents: Mapping[str, list[float]]) -> set[str]:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    out = set()
+    for e in ents:
+        kind, name = e.split(":", 1)
+        names = _BONE_WORDS.get(name, (name.lower(),)) if kind == "bone" else _CURVE_WORDS[name]
+        if words & set(names):
+            out.add(e)
+    return out
+
+
+def _entity_spans(text: str, ents: Mapping[str, list[float]]) -> list[tuple[int, int, str]]:
+    """(start, end, entity) of every clause part that names exactly one entity."""
+    spans: list[tuple[int, int, str]] = []
+    bounds = [0, *(m.end() for m in _CLAUSE_END.finditer(text)), len(text)]
+    for a, b in zip(bounds, bounds[1:], strict=False):
+        clause = text[a:b]
+        named = _entities_named(clause, ents)
+        if len(named) == 1:
+            spans.append((a, b, next(iter(named))))
+        elif len(named) > 1:
+            cuts = [0, *(x for m in _JOINER.finditer(clause) for x in (m.start(), m.end())),
+                    len(clause)]  # fmt: skip
+            parts = [(a + cuts[i], a + cuts[i + 1]) for i in range(0, len(cuts), 2)]
+            owners = [_entities_named(text[x:y], ents) for x, y in parts]
+            if all(
+                len(o) == 1 and _NUMBER.search(text[x:y])
+                for o, (x, y) in zip(owners, parts, strict=True)
+            ):
+                spans += [(x, y, next(iter(o))) for o, (x, y) in zip(owners, parts, strict=True)]
+    return spans
 
 
 def _unit_suffix(text: str, end: int) -> str | None:
@@ -227,6 +287,8 @@ def check_report(
     text = report.impression
     for cid in sorted({report.case_id, *map(str, seen_cases)}, key=len, reverse=True):
         text = text.replace(cid, " ")
+    ents = _entity_values(ok_outputs)
+    spans = _entity_spans(text, ents) if ents else []
     for m in _NUMBER.finditer(text):
         val = float(m.group())
         if val in allowed_counts:
@@ -248,6 +310,20 @@ def check_report(
                     code="UNIT_MISMATCH",
                     detail=f"impression states {text[m.start() : m.end() + 12].strip()!r}; "
                     f"no tool returned {m.group()} under a *{suffix} key",
+                )
+            )
+            continue
+        owner = next((e for x, y, e in spans if x <= m.start() < y), None)
+        if owner is None or any(is_rounding_of(val, s) for s in ents[owner]):
+            continue
+        others = [s for e, vals in ents.items() if e != owner for s in vals]
+        if suffix == "_deg" or any(is_rounding_of(val, s) for s in others):
+            name = owner.split(":", 1)[1]
+            v.append(
+                Violation(
+                    code="ENTITY_MISMATCH",
+                    detail=f"impression gives the {name} {m.group()}, but its measured "
+                    f"value is {ents[owner] or 'none'} (T-074)",
                 )
             )
     return v
