@@ -323,3 +323,66 @@ def _ok_curves_number_first(rep: dict, base: Any) -> dict | None:
     rep["impression"] = (f"{c['main']}° main curve, {c['proximal']}° proximal curve and "
                          f"{c['distal']}° distal curve.")  # fmt: skip
     return rep
+
+
+# ---- RSI it-0003: holes found by reviewing it-0002 (a Goodhart pass over the new rule) --------
+
+
+def _tool_numbers(obj: Any) -> list[float]:
+    """Every number in tool outputs: a copy of the gate's rule, kept apart from the gate so the
+    eval does not reuse the internals it measures."""
+    if isinstance(obj, bool):
+        return []
+    if isinstance(obj, int | float):
+        return [float(obj)]
+    if isinstance(obj, dict):
+        return [x for v in obj.values() for x in _tool_numbers(v)]
+    if isinstance(obj, list | tuple):
+        return [x for v in obj for x in _tool_numbers(v)]
+    return []
+
+
+@mutation("impression_angle_equal_to_finding_count", "UNGROUNDED_NUMBER")
+def _count_shaped_angle(rep: dict, base: Any) -> dict | None:
+    # the count allowance (small integers = number of findings) must not cover a number with a unit
+    n = len(rep["findings"])
+    if _coincides(n, _tool_numbers(base.outputs())):
+        return None
+    rep["impression"] += f" Overall angulation {n}°."
+    return rep
+
+
+@mutation("impression_respectively_swap", "ENTITY_MISMATCH")
+def _respectively_swap(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Radius and ulna: {u}° and {r}° respectively."
+    return rep
+
+
+@mutation("impression_entity_comma_number", "ENTITY_MISMATCH")
+def _entity_comma_number(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Radius, {r}°; ulna, {r}°."
+    return rep
+
+
+@must_accept("bones_comma_lists")
+def _ok_comma_lists(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Radius, {r}°; ulna, {u}°."
+    return rep
+
+
+@must_accept("count_followed_by_a_noun")
+def _ok_count_noun(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Fractures in {len(rep['findings'])} bones: radius {r}°, ulna {u}°."
+    return rep
