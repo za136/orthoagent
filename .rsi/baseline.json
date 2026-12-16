@@ -1,30 +1,30 @@
 {
-  "label": "baseline",
+  "label": "it-0001 candidate",
   "project": "orthoagent",
   "manifest_digest": "6d391887ce41e3e52bba1b936a88eb77f18b9a80a15ddd6fef3cab0cef939811",
-  "time": "2026-12-16T20:46:08Z",
+  "time": "2026-12-16T20:51:09Z",
   "git": {
-    "sha": "c2e6cfbc4bad96472b0e5aa069fbd3b52009620b",
-    "tree": "8efb1064eb683c371604eb6042c7eebe821da93f",
-    "branch": "feat/rsi-t074",
+    "sha": "35b29382dbfdd752160f056df3667c47d2ef0ef5",
+    "tree": "9ff0a8f5cae8d47406ac83da19c07006bc34cab6",
+    "branch": "rsi/it-0001-t-074-red-team-entity-attribution-in-the",
     "dirty": false
   },
   "verify": {
     "ok": true,
     "exit": 0,
     "timed_out": false,
-    "seconds": 74.9,
+    "seconds": 76.5,
     "tail": [
       "........................................................................ [ 85%]",
       "....................................                                     [100%]",
       "=============================== warnings summary ===============================",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
-      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=61457) is multi-threaded, use of fork() may lead to deadlocks in the child.",
+      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=62515) is multi-threaded, use of fork() may lead to deadlocks in the child.",
       "    self.pid = os.fork()",
       "",
       "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
-      "252 passed, 1 deselected, 2 warnings in 56.60s",
+      "252 passed, 1 deselected, 2 warnings in 55.12s",
       "SMOKE OK  run=cls-smoke-12785fcc  steps=60  loss 0.701 -> 0.444  {'val_loss': 0.5289737656712532, 'val_acc': 0.734375, 'val_auroc': 0.8999258710155671, 'val_sens_at_spec90': 0.676056338028169}",
       "verify: OK"
     ]
@@ -71,17 +71,17 @@
       "kind": "guard"
     },
     "gate_redteam_cases": {
-      "value": 134.0,
+      "value": 152.0,
       "ok": true,
       "kind": "guard"
     },
     "gate_accept_cases": {
-      "value": 18.0,
+      "value": 48.0,
       "ok": true,
       "kind": "guard"
     },
     "gate_catch_rate": {
-      "value": 1.0,
+      "value": 0.8816,
       "ok": true,
       "kind": "target"
     }
