@@ -11,6 +11,7 @@ bench        images/s of a config under a grid of precision/workers/layout/compi
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
 prep-grazpedwri  GRAZPEDWRI-DX uint8 cache (+ D-023 fragment axes); writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
+gate-redteam T-077 crafted lies the gate must reject + honest reports it must accept
 ask          T-046: one agent for X-ray and knee cases (the case id picks the tools)
 regrade      re-score stored eval-scenarios rows (with trajectories) under the current gate
 sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
@@ -682,6 +683,19 @@ def cmd_ask(args: argparse.Namespace) -> int:
     return 0 if run.grounded else 1
 
 
+def cmd_gate_redteam(args: argparse.Namespace) -> int:
+    """T-077: crafted lies the gate must reject, honest reports it must accept."""
+    from orthoagent.evals.gate_redteam import run
+
+    summary = run(n=args.n, teacher=args.teacher)
+    text = json.dumps(summary, indent=2)
+    if args.summary:
+        Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary).write_text(text + "\n")
+    print(text)
+    return 0
+
+
 def cmd_eval_scenarios(args: argparse.Namespace) -> int:
     from orthoagent.evals.scenarios import SCENARIOS, evaluate_scenarios
 
@@ -1275,6 +1289,15 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     agent_args(e)
     e.set_defaults(fn=cmd_eval_agent)
+
+    gr = sub.add_parser("gate-redteam", help="T-077 red-team the grounding gate")
+    gr.add_argument("--n", type=int, default=4, help="synthetic cases per base-run kind")
+    gr.add_argument(
+        "--teacher", action="append", default=[],
+        help="glob of SFT JSONL rows that must stay grounded (repeatable; quote it)",
+    )  # fmt: skip
+    gr.add_argument("--summary", default=None, help="also write the summary JSON here")
+    gr.set_defaults(fn=cmd_gate_redteam)
 
     es = sub.add_parser("eval-scenarios", help="T-032 harder agent eval")
     es.add_argument("--split", default="test")

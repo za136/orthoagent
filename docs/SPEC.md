@@ -110,6 +110,8 @@ Research prototype, local-first: images never leave the laptop.
 | T-074 | Gate: entity attribution inside the impression text (D-028 gap, agy §5.2): a single-entity clause that states a number must match that entity's tool value (radius/ulna; main/proximal/distal curve) | a swapped "ulna 14.2°" (radius 14.2°, ulna 3.1°) fails; the module A/B evals do not regress | ⬜ before T-055 |
 | T-075 | Grammar-constrained final report (IDEAS G-13) + at most one repair turn that lists the gate's violation codes; a decoding change, not a training round (D-037 freeze holds) | first check that llama.cpp b13056 applies `response_format` with `tools`; D-031 eval of the served student with and without it; the repaired rate is reported separately from first attempts | ⬜ |
 | T-076 | agy review cleanup: pixel-centre PCA parity, `REPORT_MODELS`, copying the read-only memmap label (D-040) | regression tests; verify green | ✅ branch `fix/agy-review-cleanup` |
+| T-077 | Gate red-team (`orthoagent gate-redteam`): crafted lies, one per gate rule, on rule-agent runs (synthetic X-ray, X-ray with a tool error, two-bone wrist, one-bone wrist) and hand-built knee/spine runs; must-accept = the base runs, honest re-phrasings, teacher SFT rows (D-041) | every mutation applies and is caught by its rule; false rejects 0 on base runs and all 11,264 teacher rows | ✅ branch `feat/rsi-t074` |
+| T-078 | RSI harness on orthoagent (D-041): `.rsi/project.toml` (guards, targets, frozen and append-only evals), pre-registered iterations judged by `rsi judge`, hash-chained ledger | `rsi doctor` OK; baseline committed; every iteration in `.rsi/ledger.jsonl` | 🟡 branch `feat/rsi-t074` |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 
