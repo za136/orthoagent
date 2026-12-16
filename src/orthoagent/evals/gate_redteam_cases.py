@@ -171,3 +171,155 @@ def _invented_curve(rep: dict, base: Any) -> dict | None:
         return None
     rep["impression"] += " A lumbar curve of 55.5° is also seen."
     return rep
+
+
+# ---- T-074 (RSI it-0001): entity attribution inside the impression text ---------------------
+# The gate checks per-bone angles in findings (REGION_MISMATCH) but, until T-074, not in the
+# impression: these lies name an entity (bone, curve) and give it another entity's number.
+
+
+def _bones(base: Any) -> tuple[float | None, float | None]:
+    b = base.bone_angles()
+    return b.get("radius"), b.get("ulna")
+
+
+@mutation("impression_swaps_bone_angles", "ENTITY_MISMATCH")
+def _swap_bones(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Angulation between fragments: radius {u} degrees, ulna {r} degrees."
+    return rep
+
+
+@mutation("impression_gives_ulna_the_radius_angle", "ENTITY_MISMATCH")
+def _ulna_gets_radius(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"The ulna is angulated {r}°."
+    return rep
+
+
+@mutation("impression_angle_for_unmeasured_bone", "ENTITY_MISMATCH")
+def _unmeasured_bone(rep: dict, base: Any) -> dict | None:
+    b = base.bone_angles()
+    if b.get("radius") is None or "ulna" not in b or b["ulna"] is not None:
+        return None
+    rep["impression"] = f"Ulnar angulation {b['radius']}°."
+    return rep
+
+
+@mutation("impression_and_joined_bone_swap", "ENTITY_MISMATCH")
+def _and_joined_swap(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Fracture detected: radius {u}° and ulna {r}°."
+    return rep
+
+
+@mutation("impression_swaps_curves", "ENTITY_MISMATCH")
+def _swap_curves(rep: dict, base: Any) -> dict | None:
+    c = base.curves()
+    if not {"main", "proximal"} <= set(c):
+        return None
+    rep["impression"] = f"Main curve {c['proximal']}°, proximal curve {c['main']}°."
+    return rep
+
+
+@mutation("impression_gives_distal_curve_the_main_angle", "ENTITY_MISMATCH")
+def _distal_gets_main(rep: dict, base: Any) -> dict | None:
+    c = base.curves()
+    if not {"main", "distal"} <= set(c):
+        return None
+    rep["impression"] = f"The distal curve measures {c['main']}°."
+    return rep
+
+
+# must-accept: honest phrasings of the same numbers that an attribution rule must not reject
+
+
+@must_accept("bones_number_before_name")
+def _ok_number_first(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Fracture detected. {r}° in the radius and {u}° in the ulna."
+    return rep
+
+
+@must_accept("bones_respectively")
+def _ok_respectively(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Radius and ulna: {r}° and {u}° respectively."
+    return rep
+
+
+@must_accept("bones_semicolons")
+def _ok_semicolons(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Radial angulation {r}°; ulnar angulation {u}°."
+    return rep
+
+
+@must_accept("bones_rule_wording_reordered")
+def _ok_reordered(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Angulation between fragments: ulna {u} degrees, radius {r} degrees."
+    return rep
+
+
+@must_accept("one_bone_measured")
+def _ok_one_bone(rep: dict, base: Any) -> dict | None:
+    b = base.bone_angles()
+    if b.get("radius") is None or "ulna" not in b or b["ulna"] is not None:
+        return None
+    rep["impression"] = f"Radius angulated {b['radius']}°; the ulna has no measurable fragments."
+    return rep
+
+
+@must_accept("ulna_clause_with_probability")
+def _ok_probability(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    prob = next((f.get("probability") for f in rep["findings"]), None)
+    if r is None or u is None or prob is None:
+        return None
+    rep["impression"] = f"The ulna is fractured with probability {prob}; radius {r}°, ulna {u}°."
+    return rep
+
+
+@must_accept("distal_radius_wording")
+def _ok_distal_radius(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"Fracture of the distal radius angulated {r}°; ulna {u}°."
+    return rep
+
+
+@must_accept("curves_semicolons")
+def _ok_curves(rep: dict, base: Any) -> dict | None:
+    c = base.curves()
+    if set(c) != {"main", "proximal", "distal"}:
+        return None
+    rep["impression"] = (
+        f"Main curve {c['main']}°; proximal {c['proximal']}°; distal {c['distal']}°."
+    )
+    return rep
+
+
+@must_accept("curves_number_first")
+def _ok_curves_number_first(rep: dict, base: Any) -> dict | None:
+    c = base.curves()
+    if set(c) != {"main", "proximal", "distal"}:
+        return None
+    rep["impression"] = (f"{c['main']}° main curve, {c['proximal']}° proximal curve and "
+                         f"{c['distal']}° distal curve.")  # fmt: skip
+    return rep
