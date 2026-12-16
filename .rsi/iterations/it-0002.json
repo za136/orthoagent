@@ -1,0 +1,29 @@
+{
+  "id": "it-0002",
+  "title": "T-074 gate: entity attribution in the impression",
+  "slug": "t-074-gate-entity-attribution-in-the-imp",
+  "kind": "improve",
+  "hypothesis": "A clause rule in check_report closes the T-074 gap: split the impression at sentence ends, ';' and ','; a clause naming exactly one applicable entity (a bone in a cited-or-any ok output's bones, or a curve whose <name>_deg key exists) owns its numbers; a clause naming several is split at and/but/while/whereas only if every part has exactly one entity and a number (else skipped as ambiguous). An owned number that is not a rounding of that entity's value fails as ENTITY_MISMATCH when it has an angle unit or is another entity's value. Expected: gate_catch_rate 0.882 -> 1.0; false rejects stay 0 on the 48 honest variants and the 11,264 teacher rows; rule evals unchanged.",
+  "targets": [
+    "gate_catch_rate"
+  ],
+  "raises_bar": [],
+  "source": "SPEC T-074; it-0001 raised the bar",
+  "plan": "test first: unit tests with the SPEC example (radius 14.2\u00b0, ulna 3.1\u00b0: 'ulna 14.2\u00b0' fails), curves, ambiguous clauses, unitless probabilities; empty KNOWN_GAPS; then grounding.py; done-check; rsi judge; then regrade stored LLM trajectories and count flips (T-074 acceptance)",
+  "base_branch": "feat/rsi-t074",
+  "baseline_sha": "35b29382dbfdd752160f056df3667c47d2ef0ef5",
+  "baseline": {
+    "tests_passed": 252.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 152.0,
+    "gate_accept_cases": 48.0,
+    "gate_catch_rate": 0.8816
+  },
+  "proposed": "2026-12-16T20:52:50Z"
+}
