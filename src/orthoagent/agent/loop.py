@@ -79,6 +79,20 @@ class AgentRun:
     def grounded(self) -> bool:
         return self.report is not None and not self.violations
 
+    @property
+    def duplicate_calls(self) -> int:
+        """Calls identical (tool + arguments) to an earlier SUCCESSFUL call: wasted turns that
+        a pass/fail verifier cannot see (T-039: self-training on gate-filtered samples raised
+        them from 30 to 153 of 400 runs). A retry after an error is not a duplicate."""
+        seen: set[tuple[str, str]] = set()
+        n = 0
+        for r in self.results.values():
+            key = (r.tool, json.dumps(r.args, sort_keys=True, default=str))
+            n += key in seen
+            if r.ok:
+                seen.add(key)
+        return n
+
 
 def run_agent(
     backend: LLMBackend,
