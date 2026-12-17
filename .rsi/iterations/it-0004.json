@@ -1,0 +1,29 @@
+{
+  "id": "it-0004",
+  "title": "T-079: close the three pinned gate holes",
+  "slug": "t-079-close-the-three-pinned-gate-holes",
+  "kind": "improve",
+  "hypothesis": "Three rule changes in agent/grounding.py close the holes it-0003 pinned, raising gate_catch_rate from 152/169 (0.899) to 169/169 while false rejects stay 0 (56 must-accept, 11,264 teacher rows). (1) The finding-count allowance covers only a number WITHOUT a unit, so 'angulation 2\u00b0' in a 2-finding report must be grounded like any angle. (2) A sentence (ends at . ! ? ; newline) that contains 'respectively' pairs its entity mentions with its numbers by position when both counts match (>= 2); otherwise none of its numbers is attributed. (3) A comma clause that is a bare entity label (one entity, no number, no other words except articles, sides, 'bone', 'curve') owns the following comma clauses that name no entity, up to the first one with a number ('Radius, 14.2\u00b0'). A label with a predicate ('Ulna intact, angulation 14.2\u00b0') owns nothing, so an unnamed radius angle after it is not misattributed.",
+  "targets": [
+    "gate_catch_rate"
+  ],
+  "raises_bar": [],
+  "source": "SPEC T-079 / RSI it-0003 KNOWN_GAPS",
+  "plan": "test first: tests/test_grounding_entities.py gets the three lies as must-fail plus honest neighbours as must-pass (comma lists, a respectively list with commas, curves respectively, a respectively sentence with an extra number, mentions != numbers, 'Ulna intact, angulation 14.2\u00b0', a count followed by a noun); KNOWN_GAPS in tests/test_gate_redteam.py becomes empty; then the three changes. Done when verify is green and gate-redteam shows 169/169 with 0 false rejects including teacher rows; also re-check the 2,260 stored LLM runs for verdict flips.",
+  "base_branch": "rsi/session-20261217",
+  "baseline_sha": "9146d877515dcfebb7709668b13538d0e9df448f",
+  "baseline": {
+    "tests_passed": 268.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 169.0,
+    "gate_accept_cases": 56.0,
+    "gate_catch_rate": 0.8994
+  },
+  "proposed": "2026-12-17T10:03:02Z"
+}
