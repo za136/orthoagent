@@ -52,6 +52,12 @@ Add anything you discover while working, with one line on why it matters.
   **Half done (2026-12-16, D-041):** `rsi install-git-hook` scans every commit on this laptop
   (token patterns, the HF token's literal value, never-commit paths). Still open: a committed
   script plus a CI job, so other machines and pull requests are scanned too.
+- **P-16 DataLoader workers forked from a threaded process (seen 2026-12-17):**
+  `test_bench_reports_throughput_per_variant` makes Python 3.12 warn: "This process is
+  multi-threaded, use of fork() may lead to deadlocks in the child". The warning predates T-067,
+  since torch's own threads are enough. A deadlock would hang verify. Use
+  `multiprocessing_context="forkserver"` for workers (or 0 workers in tests), and check the
+  throughput numbers do not change.
 
 ## Module A extensions
 - **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
