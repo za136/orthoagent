@@ -97,6 +97,7 @@ PROVIDED_BY = {
     "mcp": "mcp",
     "mcp_types": "mcp",
     "anyio": "mcp",
+    "pydicom": "pydicom",  # T-060 (#16): DICOM input for `analyze`
 }
 # Imports that may live only in an optional extra: their code imports them lazily and their
 # tests skip without them. Everything else must come with the documented install.
@@ -107,6 +108,7 @@ OPTIONAL = {
     "mcp": "mcp",
     "mcp_types": "mcp",
     "anyio": "mcp",
+    "pydicom": "dicom",
 }
 DOCUMENTED_INSTALL = ("torch",)  # AGENTS.md: uv sync --extra torch
 
