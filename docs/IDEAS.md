@@ -14,7 +14,7 @@ Add anything you discover while working, with one line on why it matters.
 - **P-5 Viewer:** export cases + masks + axes to the MedOS `viz_bundle` format and view them in
   `~/LAB/apps/labviz`, or build a small Gradio app on HF Spaces. **→ Phase 5 T-062/T-063 (D-037): a local
   Gradio app with overlays; no Space, since images stay on the laptop.**
-- **P-6 Labelling tool:** a minimal web tool to click bone-axis points on X-rays and store JSON
+- **P-6 Labelling tool (→ T-073 labelling mode, D-040: own CC BY axis labels on GRAZPEDWRI-DX):** a minimal web tool to click bone-axis points on X-rays and store JSON
   labels. Not needed for the forearm since D-023 (published labels); only if we need long bones.
 - **P-7 Run lease:** nothing stops two machines (e.g. a queued Kaggle kernel that finally
   starts while Colab trains) from writing the same run id on the HF Hub. A lease file in the
@@ -45,6 +45,10 @@ Add anything you discover while working, with one line on why it matters.
 - **P-12 Steady-state peak memory in `bench`:** reset the peak counter after warmup and report both
   (T-042: fp32 shows ~5 GB even for tiny patches, probably cudnn autotuning workspace during
   warmup). Also log `max_memory_reserved` (what actually limits a run).
+
+- **P-15 Pre-commit secret scan (from the enterprise-agent-lab review, 2026-12-14):** the repo is
+  public, and no hook stops a committed HF token or a stray AASCE/Lübeck path. Copy the lab's
+  `scripts/check-secrets.sh` and its pre-commit hook, and adapt them. Review §5, task O-1.
 
 ## Module A extensions
 - **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
@@ -157,7 +161,24 @@ Add anything you discover while working, with one line on why it matters.
   against the expert-labelled subset. It is a text task that needs no GPU-heavy imaging.
 - **B-x4 nnU-Net baseline** on the D-014 split (T-041 plain U-Net: test cartilage Dice 0.859).
 
+- **G-13 Grammar-constrained final report (from the enterprise-agent-lab review, 2026-12-14; → T-075, D-040):**
+  T-038's main failure was `"region": null`, but `region` is a required `str`. Decoding the
+  final-report turn with a JSON-schema grammar (llama.cpp `response_format`, with bounded
+  `maxItems` as in the lab) would make null impossible at sampling time.
+  - It is a decoding change, not a training round, so D-037's freeze still holds.
+  - First check whether llama.cpp applies the schema when `tools` are also sent.
+  - Measure it under D-031.
+
 ## New modules
+- **M-1 Clinical calculators as tools (from the enterprise-agent-lab review, 2026-12-14):**
+  move Ottawa ankle rules, Mirels and the bone-turnover panel into `tools/clinical.py`.
+  - Each tool is torch-free, and an `unknown` input gives a status, never a guess.
+  - Each threshold names its source; there are `from` keys for the gate.
+  - Red flags become structured booleans (the lab's text matcher ignores negation).
+  - The lab then imports them. The website can show "Is an X-ray indicated?" before the X-ray
+    drop zone.
+
+  Review: `docs/reviews/2026-12-14-enterprise-lab-review.md` §5, Phase 1.
 - **C-1 Knee contact mechanics (physics):** module B meshes → FEBio contact model (cartilage
   as a biphasic or neo-Hookean material) → contact pressure maps. Then a GNN or neural-operator
   surrogate trained on many FEBio runs (generate them on free Kaggle CPU sessions, in

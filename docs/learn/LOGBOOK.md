@@ -17,6 +17,103 @@
 
 ---
 
+## Session 10e — 2026-12-14 — Checking another agent's review (agy), and three small fixes
+
+**TL;DR:** Another agent (Antigravity, "agy") reviewed orthoagent. We checked each claim in the
+code. Most were right; three got fixed with tests. Some of its feature ideas were wrong about
+the data, for example a spine measurement that needs a side view while AASCE only has front
+views. Decision D-040, new tasks T-073..T-076.
+
+**What we did**
+- **Fixed three things (T-076):**
+  - half-pixel axis endpoints;
+  - MCP would have refused spine reports;
+  - torch wrapping a read-only file.
+- **Upgraded four tasks:** T-060, T-061, T-064 and T-067 now include the confirmed traps (DICOM
+  inversion and windowing, detector mm, int8 damage to thin lines).
+- **Added tasks:** T-073 (draggable receipts and a labelling mode), T-074 (gate checks the
+  impression text) and T-075 (grammar-locked report).
+- **The owner decided:** no permission email to the Lübeck authors during development (D-040).
+
+**Why**
+- **Never trust a review you have not checked.** Even a good one mixes true bugs with plausible
+  mistakes.
+- **Licences are about sharing, not selling.** Using the axis model on our own machines is fine.
+  Putting its weights on a public website shares it, even for free. So the plan is to draw our
+  own labels with the T-073 canvas.
+
+**How**
+- Test first. Each fix got a failing test, then the change, then green (246 tests including DDP).
+- One trap: torch prints its "not writable" warning only once per program. So a warnings test
+  passed by luck, and we tested memory sharing instead.
+
+```
+agy claim ──► open the cited line ──► true? ──► test that fails ──► fix ──► green
+                                     └─ false? ──► write down why (D-040 item 3)
+```
+
+**New things:** D-040; T-073..T-076; a triage note on top of `docs/reviews/2026-12-14-agy-feedback.md`.
+
+**New words:** letterbox, MONOCHROME1, windowing (VOI LUT), PixelSpacing vs ImagerPixelSpacing,
+parity test, repair turn (glossary, Part 9).
+
+**Next:** HANDOFF steps 1-3 continue. T-060 now has a sharper definition of done.
+
+**🔁 Recall**
+1. Why did moving the axis endpoints by 0.5 px not change any angle?
+2. Why does "we're not selling it" not make public weights OK?
+3. Why can't AASCE images give a vertebral wedge (Genant) grade?
+
+---
+
+## Session 10d — 2026-12-14 — Our other bone repo: enterprise-agent-lab
+
+**TL;DR:** We reviewed the owner's second bone project, `enterprise-agent-lab` (clinical
+calculators + LLMs served on AWS). It is a good **ops lab**, but its "100%" numbers are
+**circular**, and its red-flag check **ignores "no" and "denies"**. Proposal: orthoagent owns
+the calculators, and the lab serves and deploys them. Review:
+`docs/reviews/2026-12-14-enterprise-lab-review.md` (the same file is in the lab).
+
+**What we did**
+- Read the whole lab: docs, code, Terraform, evals, fine-tuning data. Ran its 17 tests (green).
+- Probed its red-flag detector: "denies saddle anesthesia" → flagged as cauda equina.
+- Re-scored its Sprint 2 outputs. Answers counted as correct contain made-up claims, for example
+  an ankle case quoting a Mirels score although no Mirels tool ran.
+- Wrote one review into both repos. Added IDEAS P-15 (secret-scan hook), G-13 (grammar-locked
+  final report) and M-1 (clinical calculators as orthoagent tools).
+
+**Why**
+- Two repos building "ortho agents" side by side waste effort and confuse the brand. Each needs
+  one clear job.
+- A metric that grades the rules with labels made by the same rules always says 100%. That is
+  exactly the trap orthoagent's grounding gate and pre-registered acceptance (D-031) avoid.
+
+**How**
+- Analogy: the lab gave the student the answer sheet (the prompt says "recommended urgency =
+  X"), then marked the student's urgency against the same sheet.
+- Picture of the proposal:
+
+```
+exam checklist ─► Ottawa rule ─► "X-ray?" ─► orthoagent measures ─► gate ─► report / MedOS
+lab assay (CTX, P1NP) ─► bone-turnover rule ─────────────────────────┘
+(orthoagent = tools + gate · lab = AWS serving · MedOS = contracts + ledger · site = browser)
+```
+
+**New things:** `docs/reviews/2026-12-14-enterprise-lab-review.md`. Nothing in the code changed.
+
+**New words:** circular evaluation, Goodhart's law, claim check, grammar-constrained decoding
+(GBNF), negation detection, IaC / Terraform, secret scan / pre-commit hook, service node
+(glossary, Part 9).
+
+**Next:** the owner answers review §9. Track 1/2 (HANDOFF) continue unchanged.
+
+**🔁 Recall**
+1. Why can't "15/15 urgency accuracy" prove the LLM triages well in the lab?
+2. What does "denies saddle anesthesia" show about matching symptoms by substring?
+3. In the proposal, which repo owns the clinical calculators, and which one owns AWS serving?
+
+---
+
 ## Session 10c — 2026-12-14 — How people will use it: website, MCP, MedOS
 
 **TL;DR:** We read our other repos (the zainlabs website and MedOS) and designed how orthoagent

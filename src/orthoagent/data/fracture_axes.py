@@ -201,13 +201,20 @@ def clean_mask(mask: np.ndarray, radius: int = 1) -> np.ndarray:
     return lab == int(np.argmax(sizes)) + 1
 
 
+def _pixel_centres(mask: np.ndarray) -> np.ndarray:
+    """(x, y) centres (c + 0.5, r + 0.5) of a mask's pixels: the convention of line_masks and
+    tools.geometry.fit_axis (a test holds them together; data/ may not import tools/)."""
+    ys, xs = np.nonzero(mask)
+    return np.stack([xs + 0.5, ys + 0.5], axis=1).astype(np.float64)
+
+
 def principal_direction(mask: np.ndarray, min_pixels: int = 3) -> np.ndarray | None:
     """Unit direction (x, y) of the first principal axis of a binary mask, or None when the
-    mask has fewer than min_pixels pixels. Same PCA as tools.geometry.fit_axis (tested)."""
-    ys, xs = np.nonzero(mask)
-    if xs.size < min_pixels:
+    mask has fewer than min_pixels pixels. Same PCA, on pixel centres, as
+    tools.geometry.fit_axis (tested)."""
+    pts = _pixel_centres(mask)
+    if len(pts) < min_pixels:
         return None
-    pts = np.stack([xs, ys], axis=1).astype(np.float64)
     evals, evecs = np.linalg.eigh(np.cov((pts - pts.mean(axis=0)).T))
     return evecs[:, int(np.argmax(evals))]
 
@@ -218,8 +225,7 @@ def mask_axis(mask: np.ndarray, min_pixels: int = 3) -> tuple[np.ndarray, np.nda
     d = principal_direction(mask, min_pixels)
     if d is None:
         return None
-    ys, xs = np.nonzero(mask)
-    pts = np.stack([xs, ys], axis=1).astype(np.float64)
+    pts = _pixel_centres(mask)
     c = pts.mean(axis=0)
     t = (pts - c) @ d
     return c + t.min() * d, c + t.max() * d

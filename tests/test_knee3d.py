@@ -190,3 +190,26 @@ def test_bench_axes_for_3d():
     assert len(vs) == 4
     v = apply_variant(cfg, vs[-1])
     assert v.data.patch_size == (64, 128, 128) and v.model.checkpointing and v.train.batch_size == 2
+
+
+def test_volume_dataset_copes_with_read_only_memmaps():
+    """The cache hands out read-only memmaps. torch.from_numpy on one shares its memory, which
+    torch warns about (only once per process) and writing to would be undefined behaviour.
+    The dataset must hand torch its own copy of the label."""
+    from orthoagent.data.datasets import OAIZIBVolumeDataset
+
+    src = np.zeros(SHAPE, np.uint8)
+    src.flags.writeable = False
+
+    class RO:
+        def indices(self, split):
+            return [0]
+
+        def image(self, n):
+            return src
+
+        label = image
+
+    item = OAIZIBVolumeDataset(RO(), "val")[0]
+    assert item["label"].shape == SHAPE
+    assert not np.shares_memory(item["label"].numpy(), src)
