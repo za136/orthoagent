@@ -372,45 +372,17 @@ def test_the_agent_finds_a_file_case_id_anywhere_in_the_request():
 # ── our models letterbox for themselves (D-040) ────────────────────────────────────────────
 
 
-@pytest.fixture(scope="module")
-def runs(tmp_path_factory):
-    """A classifier and a detector trained for two steps on a fake 64-px FracAtlas cache."""
-    pytest.importorskip("torch")
-    from orthoagent.core.config import RunConfig
-    from orthoagent.data.fracatlas import prepare
-    from orthoagent.train.trainer import Trainer
-    from tests.test_fracatlas import make_fake_fracatlas
-
-    tmp = tmp_path_factory.mktemp("t060")
-    prepare(make_fake_fracatlas(tmp), tmp / "cache", size=64)
-
-    def train(task, model):
-        cfg = RunConfig.model_validate(
-            {
-                "name": f"t060-{task}",
-                "task": task,
-                "data": {"name": "fracatlas", "root": str(tmp / "cache"), "image_size": 64},
-                "model": {"name": model},
-                "train": {"max_steps": 2, "batch_size": 4, "eval_every_steps": 2},
-            }
-        )
-        return Trainer(cfg, output_root=tmp / "runs", echo=False).fit().run_dir
-
-    return SimpleNamespace(cls=train("classification", "tiny_cnn"),
-                           det=train("detection", "centernet_resnet18"))  # fmt: skip
-
-
 def _xray(h, w, seed=10):
     """8-bit levels, like every image read_image returns."""
     rng = np.random.default_rng(seed)
     return (np.round(rng.random((h, w)) * 255) / 255).astype(np.float32)
 
 
-def test_our_models_letterbox_any_image_for_themselves(runs):
+def test_our_models_letterbox_any_image_for_themselves(tiny_runs):
     from orthoagent.tools.predictors import DetectorFracturePredictor, ModelFracturePredictor
     from orthoagent.tools.xray_tools import Case
 
-    cls, det = ModelFracturePredictor(runs.cls), DetectorFracturePredictor(runs.det)
+    cls, det = ModelFracturePredictor(tiny_runs.cls), DetectorFracturePredictor(tiny_runs.det)
     img = _xray(90, 50)
     lb = Letterbox.fit(img.shape, (64, 64))
     case, boxed = Case("file-a", img), Case("file-a", lb.apply(img))
@@ -460,10 +432,10 @@ def _analyze(capsys, *argv) -> tuple[int, dict]:
     return code, json.loads(capsys.readouterr().out)
 
 
-def test_analyze_gives_a_grounded_report_on_a_file_outside_every_dataset(runs, tmp_path, capsys):
+def test_analyze_gives_a_grounded_report_on_a_file_from_outside(tiny_runs, tmp_path, capsys):
     u8 = np.round(_xray(120, 80) * 255).astype(np.uint8)
     png = _save(tmp_path / "my wrist.png", u8)
-    code, out = _analyze(capsys, png, "--checkpoint", runs.cls, "--detector", runs.det,
+    code, out = _analyze(capsys, png, "--checkpoint", tiny_runs.cls, "--detector", tiny_runs.det,
                          "--threshold", "0")  # fmt: skip
     assert code == 0 and out["grounded"] is True and out["violations"] == []
     assert re.fullmatch(r"file-[0-9a-f]{12}", out["case_id"])
@@ -479,14 +451,14 @@ def test_analyze_gives_a_grounded_report_on_a_file_outside_every_dataset(runs, t
     assert ang["output"]["status"] == "UNAVAILABLE"  # no fragment model unless --axis-model
 
 
-def test_a_dicom_and_its_png_get_the_same_answer(runs, tmp_path, capsys):
+def test_a_dicom_and_its_png_get_the_same_answer(tiny_runs, tmp_path, capsys):
     pytest.importorskip("pydicom")
     u8 = np.round(_xray(100, 140, seed=11) * 255).astype(np.uint8)
     png = _save(tmp_path / "x.png", u8)
     # stored inverted (MONOCHROME1) and windowed C=128 W=256, which maps x to x / 255 exactly
     dcm = _dicom(tmp_path / "x.dcm", 255 - u8, photometric="MONOCHROME1",
                  WindowCenter=128, WindowWidth=256, ImagerPixelSpacing=[0.1, 0.1])  # fmt: skip
-    argv = ["--checkpoint", runs.cls, "--detector", runs.det]
+    argv = ["--checkpoint", tiny_runs.cls, "--detector", tiny_runs.det]
     _, a = _analyze(capsys, png, *argv)
     _, b = _analyze(capsys, dcm, *argv)
     assert b["image"]["spacing_status"] == "APPROX_DETECTOR_MM"
@@ -497,10 +469,10 @@ def test_a_dicom_and_its_png_get_the_same_answer(runs, tmp_path, capsys):
     assert out[0] == out[1] and a["grounded"] and b["grounded"]
 
 
-def test_analyze_refuses_an_unreadable_file_and_runs_no_tool(runs, tmp_path, capsys):
+def test_analyze_refuses_an_unreadable_file_and_runs_no_tool(tiny_runs, tmp_path, capsys):
     bad = tmp_path / "scan.png"
     bad.write_text("no pixels here")
-    code, out = _analyze(capsys, bad, "--checkpoint", runs.cls)
+    code, out = _analyze(capsys, bad, "--checkpoint", tiny_runs.cls)
     assert code == 2 and out["image"]["status"] == "UNREADABLE" and out["tool_calls"] == []
     assert out["grounded"] is False and out["report"] is None
 

@@ -934,3 +934,29 @@ checks.
 
 **Revisit if** a clinician needs EXIF orientation, colour or multi-frame DICOM, or the input
 guard (T-061) shows that a different 16-bit rule serves real exports better.
+
+## D-043: T-062 receipts are data first and a picture second; every picture carries the caution
+
+**Context.** T-062 draws the geometry behind each number on the user's own image. The same
+receipts will be drawn by the web page (T-069, a canvas) and by MedOS (T-071, a `viz_bundle`).
+
+**Decision.**
+1. **`tools/receipts.receipts(tool_calls)` returns plain data.** Each receipt holds the call id
+   the report cites, a shape (`box` or `line`), its points in the image's original pixels, a
+   label and the number it stands for. `render_overlay` is one way to draw them (Pillow); the
+   web canvas and MedOS draw the same list.
+2. **A number without geometry gets no receipt.** That covers a negative detection, a
+   classifier alone (no box), `UNAVAILABLE`, `NO_FRAGMENTS` and a failed call. A receipt is
+   never made up to fill a gap.
+3. **The label is the number and its call id** ("radius 6.53° [r2]"), so the report, the JSON and
+   the picture can be matched by eye. Labels are drawn after every line, so no line crosses a
+   number.
+4. **Every rendered image carries a footer:** "orthoagent research prototype, not for
+   diagnosis", plus the colour legend when it fits. Images get shared without their context.
+
+**What it showed at once:** on the public PA+lateral composite (D-042), the magenta distal axis
+lands in the PA view and the cyan proximal axis in the lateral view. The wrong "radius 6.53°"
+is visible without reading any JSON. That is what receipts are for.
+
+**Revisit if** a clinician needs other shapes (points, arcs for the angle, endplates: T-054), or
+the web canvas needs a different label layout.

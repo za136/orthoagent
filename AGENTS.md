@@ -44,7 +44,7 @@ agent inference.
 | `uv run orthoagent train --config C.yaml [--stop-after N]` | train; resumes automatically |
 | `uv run orthoagent agent --case synth-test-0002` | run the agent on one case (rule backend, oracle tools) |
 | `uv run orthoagent agent --backend openai --model M --base-url URL` | same with a real LLM (Ollama/llama.cpp) |
-| `uv run orthoagent analyze FILE --checkpoint runs/<cls> --detector runs/<det>` | T-060: any PNG/JPG/DICOM (`--extra dicom`) through our models, the tools and the gate; JSON out |
+| `uv run orthoagent analyze FILE --checkpoint runs/<cls> --detector runs/<det> [--overlay out.png]` | T-060: any PNG/JPG/DICOM (`--extra dicom`) through our models, the tools and the gate; JSON out; T-062: `--overlay` draws the receipts |
 | `uv run orthoagent eval-agent --n 50 [--checkpoint runs/<id>]` | score an agent; `--checkpoint` swaps the oracle for our model |
 | `uv run orthoagent synth --out s.png` | eyeball synthetic X-rays |
 | `uv run orthoagent tools` | print the tool JSON schemas the LLM sees |
@@ -92,7 +92,7 @@ src/orthoagent/
   data/       synthetic.py (deterministic fracture X-rays + exact ground truth) · datasets.py (torch Datasets, batch contract) · image_file.py (read one PNG/JPG/DICOM, explicit statuses) · letterbox.py (fit into a model's canvas, exact inverse)
   models/     classifier.py (TinyCNN, torchvision backbones)
   train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train)
-  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools)
+  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools) · receipts.py (geometry behind each number, drawn on the image)
   agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate)
   evals/      agent_eval.py (agent vs ground truth)
   cli.py      `orthoagent ...`
