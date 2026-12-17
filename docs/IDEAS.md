@@ -156,6 +156,18 @@ Add anything you discover while working, with one line on why it matters.
   the tool again, and stop at the second repeat. 11 of rft1's 12 unfinished runs were 8 identical
   `detect_fracture` calls. It changes decoding, not weights (D-037 holds): batch it with T-075
   and measure it under D-031 on a GPU, reporting guarded and unguarded rates separately.
+- **G-16 Numbers the gate still cannot read (RSI session 2, measured 2026-12-17):** numbers as
+  words ('angulation thirty-seven degrees') and slash lists ('3.1°/14.2° for the radius/ulna')
+  pass the gate when invented or swapped. No stored LLM report uses either form (0 of 2,030),
+  so they are rarer than the hyphen and º holes it-0006 closed. A fix needs a small number-word
+  parser in degree/mm contexts and a slash-list pairing like 'respectively'.
+- **G-17 Known false rejects, and a way to pin them (RSI session 2):** the gate rejects two
+  honest phrasings: 'Radius, ulna: 14.2°, 3.1°.' and 'Radius, 14.2° and ulna, 3.1°.' (the comma
+  clause ' 14.2° and ulna,' gives 14.2 to the ulna; older than session 2, from T-074). No
+  stored LLM report or teacher row uses them. The harness can pin a missed lie (`KNOWN_GAPS`),
+  but not a false reject: a must-accept case that fails breaks the `gate_false_rejects` guard.
+  Add `KNOWN_FALSE_REJECTS` (a set that can only shrink, reported apart from the guard) to
+  the red-team and the rsi-harness template, then fix both in an improve round.
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
