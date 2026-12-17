@@ -274,13 +274,14 @@ orthoagent/
 │   │               registry.py (tools → JSON schemas the LLM sees) · xray_tools.py · knee_tools.py
 │   │               predictors.py (our trained models dressed up as tools; each letterboxes for itself)
 │   │               receipts.py (the lines/boxes behind each number, drawn on your image)
-│   │               heads.py (raw network outputs → probabilities, boxes; shared by both runtimes)
+│   │               heads.py (raw network outputs → probabilities, boxes, axes; shared by both runtimes)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
 │   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
 │                   calibration.py · compare.py (DeLong test) · axis_eval.py · sft.py (training data for the LLM)
 │                   gate_redteam.py + gate_redteam_cases.py (lies the gate must catch, honest text it must pass)
 │                   onnx_parity.py (the same cases through PyTorch and ONNX: did any answer change?)
+│                   golden.py (writes tests/golden/: input → expected output for the browser port)
 │
 ├── configs/                            ← one YAML = one experiment (never edit one that has runs; copy it)
 │   ├── fracture/   e.g. fa_cls_r18.yaml (FracAtlas classifier, ResNet18), graz_axis_unet_r18_f0..f4.yaml
@@ -545,15 +546,18 @@ T-079 and five older gate holes (231/231). Real public X-rays showed grounded bu
 answers, and the receipts made one visible at a glance, so the input guard (T-061) matters
 now (IDEAS A-x16). **ONNX** (T-067): the three served models also run as ONNX files, without
 PyTorch, with the same decisions on 359 + 167 real cases. That is the step towards the browser
-page.
+page. **Golden fixtures** (T-068): 124 "input → expected output" cases, written by the Python
+code, that the browser's TypeScript copy must reproduce. They pin five traps a copy would fall
+into, such as Python rounding 12.25 to 12.2 where JavaScript says 12.3.
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
 
 **Next 🔜:** two tracks in parallel (D-037).
 - Laptop, **Phase 5 "first user"**: ~~analyse your own image file (T-060)~~ ✅ → ~~draw the
-  lines behind each number (T-062)~~ ✅ → ~~the models as ONNX files (T-067)~~ ✅ → golden
-  fixtures for the browser code (T-068) → the `web/` package (T-069) → the page (T-070).
+  lines behind each number (T-062)~~ ✅ → ~~the models as ONNX files (T-067)~~ ✅ →
+  ~~golden fixtures for the browser code (T-068)~~ ✅ → the `web/` package (T-069) → the page
+  (T-070).
   Before any public page: refuse images we were not built for (T-061) and ± bands (T-064).
 - GPU: the spine (T-051 → T-055).
 
@@ -572,6 +576,7 @@ MedOS gets JSON contracts.
 ```
 today:   your file ─► read + letterbox ─► tools ─► report + overlay with the lines   (T-060, T-062 ✅)
          the same models as ONNX files: same answers, no PyTorch needed              (T-067 ✅)
+         golden fixtures: the rules the browser copy must match, case by case          (T-068 ✅)
 next:    your file ─► input guard ─► tools ─► report + overlay, in your browser (T-068 → T-070)
                         └─► "unsupported input" (never guess)
 ```
@@ -684,6 +689,11 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | Manifest + sha256 | a small JSON next to the model files saying what each file is, with its fingerprint; a file whose fingerprint differs is refused | T-067 |
 | WebAssembly (WASM) | fast compiled code that browsers run; ONNX Runtime Web uses it so models run without a server | T-069 |
 | Golden fixtures | saved "input → expected output" files from the trusted code; a second implementation must reproduce them | T-068 |
+| Tolerance (`tol`) | how far a number may differ and still count as the same (0 for a rounded field, 1e-4 px for float32 boxes) | T-068 |
+| Round half to even | an exact tie goes to the even digit: round(2.5) = 2, round(12.25, 1) = 12.2. Python does this; JavaScript rounds ties up | T-068, D-045 |
+| float32 vs float64 | 32- vs 64-bit numbers (about 7 vs 16 digits). numpy 2 rounds a Python number to float32 before comparing it with a float32 array | T-068 |
+| Opening / closing | shrink-then-grow removes specks; grow-then-shrink fills holes. scipy treats outside the image as empty, so closing strips edge pixels | T-068 |
+| Eigenvector sign | a direction and its opposite are the same line; solvers pick either, so we always point it down the image (upper endpoint first) | T-068 |
 | Intended purpose | the written statement of what software is for; under EU MDR it decides whether software is a medical device | D-039 |
 | Model release register | the list of each model, its training data, that data's licence, and whether the weights may be published | T-072 |
 | Diagnosis regrade | re-scoring stored answers with one thing changed to see *why* something failed; explains a verdict, never changes it |

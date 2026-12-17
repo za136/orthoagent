@@ -162,6 +162,16 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   with sha256; a file that does not match is refused). `evals/onnx_parity.py` behind
   `orthoagent onnx-check` runs real cases through both runtimes and counts flipped decisions,
   moved numbers and raw-output gaps.
+- **Golden fixtures** (T-068, D-045): everything after the network is a pure function that a
+  browser port can copy:
+  - `tools/heads.py`: `detector_boxes`, `fuse_fracture`, `axis_bones`;
+  - `tools/xray_tools.py`: `fracture_output`, `bone_output` (the tool fields, rounded);
+  - `data/letterbox.py`, `data/fracture_axes.py`, `tools/geometry.py`, `tools/spine.py`.
+
+  `evals/golden.py` (`orthoagent golden`) runs them on synthetic, seeded inputs and writes
+  `tests/golden/<family>.json`. Each case holds its input, the expected output and a
+  tolerance. `tests/test_golden.py` fails when the files no longer match the code, so Python
+  stays the truth and the TypeScript port (T-069) must reproduce every case.
 - **Knee tools** (`tools/knee_tools.py`): `KneeCaseStore` (OAIZIB cache) and a `KneeSegmenter`
   (`OracleKneeSegmenter` = manual labels, or `predictors.ModelKneeSegmenter` = our 3D U-Net).
   One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.
