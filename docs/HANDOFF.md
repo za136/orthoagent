@@ -11,9 +11,11 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
   #18 `feat/t067-onnx` (T-067, D-044). After each merge, retarget the next PR to `main`.
   **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
-  scipy, so 11 tests failed on a fresh clone. Its new install test already lists pydicom (extra
-  `dicom`) and onnx/onnxruntime (extra `onnx`), so it merges green before or after the stack;
-  `pyproject.toml` / `uv.lock` may need a re-lock where both touched them.
+  scipy, so 11 tests failed on a fresh clone. **Merge it after #18.** It conflicts with the
+  stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
+  same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
+  Checked 2026-12-17 on #18's head: a fresh `--extra torch` install gives 308 passed, 22 skipped,
+  `verify: OK` (its install test already lists pydicom and onnx/onnxruntime as optional).
 - **T-060 is done (D-042):** `orthoagent analyze FILE --checkpoint runs/fa-cls-r18-2ce8f816
   --detector runs/fa-det-centernet-r18-b2c1ac65 [--axis-model runs/graz-axis-unet-r18-f0-05842730]`
   takes any PNG/JPG/DICOM (`uv sync --extra dicom`). The file path gives the models the cache
