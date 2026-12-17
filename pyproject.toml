@@ -25,6 +25,8 @@ skelex = ["transformers>=4.50"]
 mcp = [
     "mcp>=2.3,<3",  # T-037: the 2.x API (mcp_types, lowlevel Server on_* handlers, Client)
 ]
+# T-060: DICOM input for `orthoagent analyze` (pixels and spacing only; PNG/JPG need no extra)
+dicom = ["pydicom>=3"]
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.6"]

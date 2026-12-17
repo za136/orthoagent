@@ -3,7 +3,8 @@
 The agent sees only case ids and tool outputs, never pixels. Behind each tool sits a swappable
 component:
 
-    CaseStore          where images (and ground truth, if any) come from
+    CaseStore          where images (and ground truth, if any) come from: synthetic, the dataset
+                       caches, or any file the user names (FileCaseStore, T-060)
     FracturePredictor  oracle (ground truth) now -> own trained classifier/detector later
     FragmentSegmenter  oracle now -> own trained fragment segmentation model later
 
@@ -28,6 +29,7 @@ from orthoagent.data.fracture_axes import (
     line_masks,
     predicted_bones,
 )
+from orthoagent.data.image_file import OK, ImageRead, read_image
 from orthoagent.data.synthetic import SynthSample, render_sample
 from orthoagent.tools.geometry import angulation_from_masks
 from orthoagent.tools.registry import Tool, ToolRegistry
@@ -162,6 +164,44 @@ class GrazCaseStore(FracAtlasCaseStore):
             if it.get("axes") and it.get("axis_fold") is not None
             and (fold is None or it["axis_fold"] == fold)
         ]  # fmt: skip
+
+
+class FileCaseStore:
+    """Case ids 'file-<12 hex>' -> image files the user named (T-060), read by read_image.
+
+    The id is the start of the sha256 of the file's bytes, never its name: a file name can hold
+    a patient's name, and the id reaches the language model and the report. The same bytes
+    give the same id. Cases hold the ORIGINAL pixels (scale 1, no pad), so tools report boxes
+    and axes in the file's own pixels; each model letterboxes for itself (D-040). No ground
+    truth: oracles refuse these cases."""
+
+    PREFIX = "file-"
+    EXAMPLE = "file-0123456789ab"
+
+    def __init__(self) -> None:
+        self._reads: dict[str, ImageRead] = {}
+
+    def add(self, path: str) -> tuple[str | None, ImageRead]:
+        """-> (case id, the read), or (None, the read) when its status is not OK."""
+        read = read_image(path)
+        if read.status != OK:
+            return None, read
+        case_id = self.PREFIX + read.sha256[:12]
+        self._reads[case_id] = read
+        return case_id, read
+
+    def get(self, case_id: str) -> Case:
+        read = self._reads.get(case_id)
+        if read is None:
+            raise KeyError(f"unknown case id {case_id!r}; expected like {self.EXAMPLE!r}")
+        return Case(case_id, read.image)
+
+    def info(self, case_id: str) -> dict:
+        return self._reads[case_id].info()
+
+    def case_ids(self, split: str, n: int | None = None) -> list[str]:
+        ids = list(self._reads)
+        return ids[:n] if n is not None else ids
 
 
 class FracturePredictor(Protocol):
