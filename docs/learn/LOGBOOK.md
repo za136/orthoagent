@@ -17,13 +17,14 @@
 
 ---
 
-## Session 12, part 2 — 2026-12-17 — The models as ONNX files: the same answers without PyTorch
+## Session 12, part 2 — 2026-12-17 — The models as ONNX files: the same decisions without PyTorch
 
 **TL;DR:** Our three served models now also exist as ONNX files (T-067), the format a web
-browser can run. On 359 real test X-rays and 167 wrists they give exactly the answers PyTorch
-gives, and `analyze` is 2.5 times faster because it no longer loads PyTorch. Shrinking the
-files is harder: the half-size version flips one borderline decision, so the fracture models
-ship at full size. The quarter-size version changes answers, so it is not used.
+browser can run. On 359 real test X-rays and 167 wrists they make the same decisions as
+PyTorch, and angles move by a few thousandths of a degree at most. `analyze` is 2.5 times
+faster, because it no longer loads PyTorch. Shrinking the files is harder: the half-size
+version flips one borderline decision, so the fracture models ship at full size. The
+quarter-size version changes answers, so it is not used.
 
 **What we did**
 - `tools/heads.py`: everything after the network in plain numpy: softmax, sigmoid, finding the
@@ -63,7 +64,7 @@ case ─► letterbox ─► network ─► raw heads ─► heads.py ─► pro
   |---|---|---|---|
   | size, MB | 45 / 58 / 57 | 22 / 29 / 29 | 11 / 15 / 15 |
   | fracture decisions changed, of 359 | 0 | 1 | 3 |
-  | wrist angles: largest change, any status changed? | 0.003°, no | 0.036°, no | 1.16°, yes |
+  | wrist angles: largest change, any status changed? | 0.0031°, no | 0.036°, no | 1.16°, yes |
 
 - **The one fp16 flip:** its score was 0.08402 against a threshold of 0.08400; fp16 made it
   0.08395. It is a coin toss, but the rule said zero flips.

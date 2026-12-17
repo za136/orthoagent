@@ -997,9 +997,9 @@ point on FracAtlas test, the fold-0 axis model on GRAZ):
 | | fp32 | fp16w | int8w |
 |---|---|---|---|
 | sizes: classifier / detector / axis | 44.8 / 57.7 / 57.4 MB | 22.5 / 29.2 / 28.8 MB | 11.3 / 14.9 / 14.6 MB |
-| fracture, 359 test cases | 0 flips, \|Δp\| ≤ 3e-6, boxes ≤ 3e-5 px, raw ≤ 8.5e-4 | **1 flip** | 3 flips, a box moved 44 px |
+| fracture, 359 test cases | 0 flips, \|Δp\| ≤ 3e-6, boxes ≤ 3.1e-5 px, raw ≤ 8.6e-4 | **1 flip** | 3 flips, a box moved 44 px |
 | axis, fold 0 (27 wrists, 34 bones) | 0 flips, angles identical | 0 flips, ≤ 0.021° | 1 flip, 0.53° |
-| axis, all folds (167 wrists, 197 bones) | 0 flips, ≤ 0.003° | 0 flips, ≤ 0.036° | 1 flip, 1.16° |
+| axis, all folds (167 wrists, 197 bones) | 0 flips, ≤ 0.0031° | 0 flips, ≤ 0.037° | 1 flip, 1.16° |
 | network, median per image (4-core CPU) | cls 91, det 179, axis 167 ms | the same | slower (122-231 ms) |
 
 - **Served:** the fp32 files for every model, and also the fp16w file for the axis model.

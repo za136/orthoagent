@@ -146,7 +146,8 @@ Add anything you discover while working, with one line on why it matters.
   - **If the size must drop further:** static int8 with calibration images (QDQ), or a smaller
     trunk, each judged by onnx-check. Weight-only int8 failed (D-044), and it was slower, because
     ONNX Runtime does not fold DequantizeLinear on weights.
-  - The largest fp32 raw gap (8.5e-4) sits on the detector's box-size head, which is in pixels.
+  - The largest fp32 raw gap (8.5e-4) sits on the detector's box-size head, which is in pixels
+    (values up to 63, so 1.4e-5 of their size).
     If a future model breaks 1e-3 there, a relative bound for pixel heads is the fair one, set
     before the check.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before

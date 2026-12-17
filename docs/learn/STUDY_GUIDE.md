@@ -544,7 +544,7 @@ PNG, JPG or DICOM, and our models see exactly the pixels they were trained on. *
 T-079 and five older gate holes (231/231). Real public X-rays showed grounded but wrong
 answers, and the receipts made one visible at a glance, so the input guard (T-061) matters
 now (IDEAS A-x16). **ONNX** (T-067): the three served models also run as ONNX files, without
-PyTorch, with the same answers on 359 + 167 real cases. That is the step towards the browser
+PyTorch, with the same decisions on 359 + 167 real cases. That is the step towards the browser
 page.
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
