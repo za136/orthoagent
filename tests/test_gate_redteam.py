@@ -7,10 +7,15 @@ from orthoagent.cli import main
 from orthoagent.evals import gate_redteam, gate_redteam_cases
 
 # Mutations the gate is KNOWN to miss, each with the task that fixes it. The test demands the
-# exact set: a gap that gets caught must be removed here, so this list can only shrink.
-# Mutations the gate is known to miss: an eval round may pin new ones, an improve round empties
-# them. The three pinned by RSI it-0003 were closed by it-0004 (T-079).
-KNOWN_GAPS: set[str] = set()
+# exact set: a gap that gets caught must be removed here, so this list can only shrink. An eval
+# round may pin new ones; the improve round after it empties them (it-0003's three: it-0004).
+KNOWN_GAPS = {  # found attacking it-0004 (RSI it-0005); the fix is it-0006
+    "impression_hyphenated_invented_angle",  # '37.9-degree' is read as an identifier (T-031)
+    "impression_hyphenated_invented_mm",  # '6.7-mm' likewise
+    "impression_ordinal_sign_as_degree",  # 'º' (U+00BA) is a letter to \w, so '37.9º' is unseen
+    "impression_hyphenated_bone_swap",  # so the entity rule never sees '14.2-degree' either
+    "impression_respectively_swap_with_extra_number",  # an extra number makes the pairing give up
+}
 
 
 def test_every_mutation_applies_and_is_caught_by_its_rule():
