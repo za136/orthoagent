@@ -65,3 +65,17 @@
   tool output).
 - **Oracle**: a stand-in that returns the ground-truth answer. Used to test everything around
   a model before the model exists.
+- **ONNX**: an open file format for a trained network: the layers and the weights, without the
+  framework that trained it. **ONNX Runtime** runs such files on a CPU, a GPU or in a browser
+  (ONNX Runtime Web). **Opset**: the version of ONNX's list of operations a file uses (we use 18).
+- **Runtime** (T-067): what executes the network. Ours: PyTorch (the checkpoint) or ONNX Runtime
+  (the exported file); everything before and after the network is shared code.
+- **Raw heads**: a network's direct outputs, before any post-processing (classifier logits,
+  CenterNet heatmap and box sizes, axis-line logits).
+- **Parity test**: the same inputs through two implementations, and a bound on how far their
+  outputs may differ (T-067: raw outputs within 1e-3; no decision flips).
+- **Weight-only quantisation** (fp16w, int8w): store the weights in fewer bits (float16 = half
+  the bytes; int8 with one scale per output channel = a quarter) and turn them back into
+  float32 when the model loads. The arithmetic stays float32; only the download shrinks.
+  **Per-channel scale**: each output channel's weights get their own step size, so a channel
+  of small weights is not crushed by a neighbour with large ones.

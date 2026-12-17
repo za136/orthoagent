@@ -960,3 +960,67 @@ is visible without reading any JSON. That is what receipts are for.
 
 **Revisit if** a clinician needs other shapes (points, arcs for the angle, endplates: T-054), or
 the web canvas needs a different label layout.
+
+## D-044: T-067 one model, two runtimes: the ONNX files are served only where real cases show no change; fp32 everywhere, fp16 weights for the axis model, no int8
+
+**Context.** T-067 exports the served models to ONNX for the browser page (T-069/T-070, D-039)
+and for machines without PyTorch (T-071). D-040 set the bar before any file existed: raw
+outputs within 1e-3, the same decisions and statuses, angles within 0.25°, and no blind int8 on
+heatmap or line heads.
+
+**Decision.**
+1. **The runtime only runs the network.** The letterbox before it and `tools/heads.py` after it
+   (softmax, sigmoid, CenterNet peaks in numpy) are shared, so the two runtimes give the same
+   answers whenever their raw outputs agree. Predictors take `runtime=` (`torch`, `onnx`,
+   `onnx-fp16w`, `onnx-int8w`); the ONNX path never imports torch (a test blocks it). The
+   PyTorch path moved its post-processing to numpy too: its tool outputs on the two public
+   files are identical to before.
+2. **Export:** `train/export.py` (`orthoagent export-onnx`) uses the dynamo exporter with opset 18,
+   a fixed input `[1, 1, S, S]` and one self-contained file. The graphs hold only plain
+   operations (Conv, Resize, MaxPool, Relu, Add, Concat, ...), which ONNX Runtime Web supports.
+3. **A manifest with fingerprints.** `manifest.json` records the run, its config, the input and
+   outputs, and per file its bytes, sha256 and max |Δ| against PyTorch. The runtime refuses a
+   file whose sha256 differs (rule 5: it is not the model described).
+4. **Only weight-only variants, and the heads stay float32.** `fp16w` stores weights as float16
+   and `int8w` as int8 with one scale per output channel. Both turn back into float32 when the
+   model loads, so the arithmetic is float32 and only the download shrinks. The layers that
+   make the outputs (`kept_float`) are never converted; a model whose heads cannot be found is
+   not quantised at all.
+5. **A variant is served only if `onnx-check` passes on real cases.** The rule is the same
+   cases through both runtimes, and the criteria are D-040's, set before the check: no flipped
+   decision or status, angles within 0.25°, and for fp32 raw outputs within 1e-3. We do not move
+   the bar after seeing a result.
+
+**Results** (laptop CPU; the served classifier + detector ensemble at its calibrated operating
+point on FracAtlas test, the fold-0 axis model on GRAZ):
+
+| | fp32 | fp16w | int8w |
+|---|---|---|---|
+| sizes: classifier / detector / axis | 44.8 / 57.7 / 57.4 MB | 22.5 / 29.2 / 28.8 MB | 11.3 / 14.9 / 14.6 MB |
+| fracture, 359 test cases | 0 flips, \|Δp\| ≤ 3e-6, boxes ≤ 3e-5 px, raw ≤ 8.5e-4 | **1 flip** | 3 flips, a box moved 44 px |
+| axis, fold 0 (27 wrists, 34 bones) | 0 flips, angles identical | 0 flips, ≤ 0.021° | 1 flip, 0.53° |
+| axis, all folds (167 wrists, 197 bones) | 0 flips, ≤ 0.003° | 0 flips, ≤ 0.036° | 1 flip, 1.16° |
+| network, median per image (4-core CPU) | cls 91, det 179, axis 167 ms | the same | slower (122-231 ms) |
+
+- **Served:** the fp32 files for every model, and also the fp16w file for the axis model.
+- **fp16w for the fracture models fails, by one case.** Its fused score was 0.08402 against a
+  threshold of 0.08400. fp16w moved it to 0.08395 (the detector's peak 0.16804 → 0.16791). It is
+  a coin-toss case, but the rule said zero flips, so fp16w is not served for detect_fracture.
+- **int8w fails for both models.** Rounding every weight to 8 bits moves detector peaks enough to
+  change answers (p_det 0.157 → 0.190 on one case). It is also slower: ONNX Runtime turns the
+  weights back into float32 on every run.
+- `analyze` on ONNX takes 2.4 s end to end against 6.1 s on PyTorch, mostly because it never
+  imports torch. PyTorch on this laptop is 144 / 244 / 229 ms per network.
+- **Browser timing moves to T-069,** where the worker exists. Native ONNX Runtime needs about
+  0.27 s for classifier + detector, far below D-039's 10 s. WASM is typically a few times slower.
+
+**Consequences.**
+- The page's fracture models are fp32: 102.5 MB, loaded once, cached by the browser.
+- The axis files stay local (D-040 licence); `runs/` is never in git.
+- Follow-ups in IDEAS A-x18: a dead band around the threshold, pre-registered before the next
+  check; classifier fp16w + detector fp32 (80 MB); static int8 with calibration data if the
+  size must drop further.
+
+**Revisit if** the browser timings cross D-039's 10 s, a pre-registered dead-band rule is
+adopted, or a model with large MatMul layers (a ViT) is to be served: this code quantises only
+Conv and Gemm weights.

@@ -17,6 +17,82 @@
 
 ---
 
+## Session 12, part 2 — 2026-12-17 — The models as ONNX files: the same answers without PyTorch
+
+**TL;DR:** Our three served models now also exist as ONNX files (T-067), the format a web
+browser can run. On 359 real test X-rays and 167 wrists they give exactly the answers PyTorch
+gives, and `analyze` is 2.5 times faster because it no longer loads PyTorch. Shrinking the
+files is harder: the half-size version flips one borderline decision, so the fracture models
+ship at full size. The quarter-size version changes answers, so it is not used.
+
+**What we did**
+- `tools/heads.py`: everything after the network in plain numpy: softmax, sigmoid, finding the
+  detector's peaks. Both runtimes share it.
+- Predictors got `runtime=` (`torch`, `onnx`, `onnx-fp16w`, `onnx-int8w`) and `heads(case)`.
+- `train/export.py` and `orthoagent export-onnx`: a run becomes `runs/<id>/onnx/`, three files
+  and a manifest.
+- `evals/onnx_parity.py` and `orthoagent onnx-check`: the same real cases through both runtimes.
+- `analyze --runtime onnx` and `eval-axis --runtime`. PR #18, stacked on #17; #14 learned the
+  new `onnx` extra.
+
+**Why**
+- **The website runs the models in the visitor's browser** (D-039), and a browser needs ONNX
+  files. It also needs proof that they answer exactly like the models we evaluated.
+- **A machine without PyTorch can now run our models** (an MCP user, T-071).
+- **The bar was set before any file existed** (D-040): the same decisions, angles within 0.25°,
+  no blind int8 on the heads. We kept it, even where a result missed by a hair (D-044).
+
+**How**
+```
+case ─► letterbox ─► network ─► raw heads ─► heads.py ─► probability, box, axes
+                     PyTorch     (within      (shared code,
+                     or ONNX      1e-3)        one answer)
+```
+- **Analogy:** one recipe, two kitchens. The kitchen (the runtime) only does the cooking (the
+  network); the same people do the shopping (letterbox) and the plating (heads.py) in both.
+  If the cooked food matches, the plates match.
+- **Shrinking the files:**
+  - `fp16w` stores each weight with about 3 significant digits;
+  - `int8w` stores it as one of 255 steps per output channel;
+  - both are turned back into normal numbers when the model loads, so only the download
+    shrinks;
+  - the last layers (the heads) are never shrunk.
+- **Results** (sizes classifier / detector / axis; D-044 has the full table):
+
+  | | fp32 (full) | fp16w (half) | int8w (quarter) |
+  |---|---|---|---|
+  | size, MB | 45 / 58 / 57 | 22 / 29 / 29 | 11 / 15 / 15 |
+  | fracture decisions changed, of 359 | 0 | 1 | 3 |
+  | wrist angles: largest change, any status changed? | 0.003°, no | 0.036°, no | 1.16°, yes |
+
+- **The one fp16 flip:** its score was 0.08402 against a threshold of 0.08400; fp16 made it
+  0.08395. It is a coin toss, but the rule said zero flips.
+- Commands: `uv sync --extra onnx`; `uv run orthoagent export-onnx --run runs/<id>`;
+  `uv run orthoagent onnx-check --checkpoint runs/<cls> --detector runs/<det> --variants
+  fp32,fp16w,int8w`; `uv run orthoagent analyze FILE ... --runtime onnx`.
+
+**New things** (folders, files, architecture, models, infra)
+- `src/orthoagent/tools/heads.py`, `src/orthoagent/train/export.py`,
+  `src/orthoagent/evals/onnx_parity.py`; `tests/test_heads.py` (8), `tests/test_onnx.py` (20).
+- New optional extra `onnx` (onnx, onnxscript, onnxruntime). `runs/<id>/onnx/` for the three
+  served runs (local only, like every run).
+- D-044; IDEAS A-x18; T-067 ✅; browser timing moved to T-069.
+
+**New words** (also in STUDY_GUIDE.md Part 9): runtime, raw heads, parity test, weight-only
+quantisation, per-channel scale, opset, manifest + sha256.
+
+**Next**
+- **You:** review #18 after #17 (same merge order, merge commits).
+- Track 1: T-068 golden fixtures: the Python heads and geometry write "input → expected
+  output" files that the browser code (T-069) must reproduce.
+
+**🔁 Recall**
+<details><summary>1. Why does the ONNX file give the same report as PyTorch, word for word?</summary>The runtime only runs the network. The letterbox before it and heads.py after it are the same code for both. The raw outputs differ by less than 1e-3: too little to change a rounded number or a decision (0 flips in 359 cases).</details>
+<details><summary>2. Half-size weights changed one decision in 359. Why don't we serve them anyway?</summary>The rule (zero flips) was written down before the check, and changing it after seeing the result is moving the goalposts. A fairer rule (a dead band around the threshold) must be agreed before the next check (IDEAS A-x18).</details>
+<details><summary>3. Why did the int8 files make the models slower, not faster?</summary>They are weight-only: ONNX Runtime turns the int8 weights back into float32 on every run, and the arithmetic stays float32. They only save download size, and they changed answers, so they are not used.</details>
+
+---
+
 ## Session 12 — 2026-12-17 — Your own X-ray file goes in, with receipts; the referee gets sharper
 
 **TL;DR:** `orthoagent analyze FILE` now takes any PNG, JPG or DICOM and gives a checked

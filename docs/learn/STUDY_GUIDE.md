@@ -268,16 +268,19 @@ orthoagent/
 │   ├── models/     classifier.py (ResNet/ConvNeXt) · dense.py (U-Net, CenterNet) · unet3d.py (3D knee)
 │   ├── train/      trainer.py (THE training loop) · sampler.py (resumable data order)
 │   │               tasks*.py (what to train: classify / detect / segment / axis / 3D)
+│   │               export.py (a finished run → ONNX files that run without PyTorch)
 │   │               evaluate*.py, bench.py (speed tests), metrics_ordinal.py (kappa for grades)
 │   ├── tools/      geometry.py (pure math: angles, axes) · cartilage.py (thickness math) · spine.py (Cobb angles)
 │   │               registry.py (tools → JSON schemas the LLM sees) · xray_tools.py · knee_tools.py
 │   │               predictors.py (our trained models dressed up as tools; each letterboxes for itself)
 │   │               receipts.py (the lines/boxes behind each number, drawn on your image)
+│   │               heads.py (raw network outputs → probabilities, boxes; shared by both runtimes)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
 │   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
 │                   calibration.py · compare.py (DeLong test) · axis_eval.py · sft.py (training data for the LLM)
 │                   gate_redteam.py + gate_redteam_cases.py (lies the gate must catch, honest text it must pass)
+│                   onnx_parity.py (the same cases through PyTorch and ONNX: did any answer change?)
 │
 ├── configs/                            ← one YAML = one experiment (never edit one that has runs; copy it)
 │   ├── fracture/   e.g. fa_cls_r18.yaml (FracAtlas classifier, ResNet18), graz_axis_unet_r18_f0..f4.yaml
@@ -540,15 +543,18 @@ PNG, JPG or DICOM, and our models see exactly the pixels they were trained on. *
 (T-062): `--overlay` draws the lines and boxes behind every number. RSI session 2 closed
 T-079 and five older gate holes (231/231). Real public X-rays showed grounded but wrong
 answers, and the receipts made one visible at a glance, so the input guard (T-061) matters
-now (IDEAS A-x16).
+now (IDEAS A-x16). **ONNX** (T-067): the three served models also run as ONNX files, without
+PyTorch, with the same answers on 359 + 167 real cases. That is the step towards the browser
+page.
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
 
 **Next 🔜:** two tracks in parallel (D-037).
 - Laptop, **Phase 5 "first user"**: ~~analyse your own image file (T-060)~~ ✅ → ~~draw the
-  lines behind each number (T-062)~~ ✅ → refuse images we were not built for (T-061) → a
-  local app (T-063).
+  lines behind each number (T-062)~~ ✅ → ~~the models as ONNX files (T-067)~~ ✅ → golden
+  fixtures for the browser code (T-068) → the `web/` package (T-069) → the page (T-070).
+  Before any public page: refuse images we were not built for (T-061) and ± bands (T-064).
 - GPU: the spine (T-051 → T-055).
 
 **Blocked ⛔:** T-047 knee MRI findings — the owner must accept the Kaggle competition rules.
@@ -565,7 +571,8 @@ MedOS gets JSON contracts.
 
 ```
 today:   your file ─► read + letterbox ─► tools ─► report + overlay with the lines   (T-060, T-062 ✅)
-next:    your file ─► input guard ─► tools ─► report + overlay with the lines ─► local app
+         the same models as ONNX files: same answers, no PyTorch needed              (T-067 ✅)
+next:    your file ─► input guard ─► tools ─► report + overlay, in your browser (T-068 → T-070)
                         └─► "unsupported input" (never guess)
 ```
 
@@ -668,6 +675,13 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Conformal band | an error range per number taken from validation errors, so "12° ± 3°" really holds about 90% of the time | T-064 |
 | Longitudinal comparison | measuring the same patient at two times and reporting the change against a threshold | T-066 |
 | ONNX / ONNX Runtime Web | a portable file format for trained models, and the engine that runs it inside a web browser | T-067, T-069 |
+| Runtime | the engine that executes the network: PyTorch (the checkpoint) or ONNX Runtime (the exported file). Everything before (letterbox) and after (heads.py) is the same code | T-067, D-044 |
+| Raw heads | the network's direct outputs before any post-processing: logits, heatmaps, box sizes | T-067 |
+| Parity test | the same inputs through two implementations, with a bound on how far they may differ (raw outputs within 1e-3, no decision flips) | T-067 |
+| Weight-only quantisation (fp16w, int8w) | storing the weights in fewer bits (half or a quarter of the bytes) and turning them back into float32 when the model loads: smaller download, same arithmetic | T-067, D-044 |
+| Per-channel scale | each output channel of a layer gets its own int8 step size, so small weights are not crushed by a neighbour's large ones | T-067 |
+| Opset | the version of ONNX's list of operations a file uses (ours: 18, which ONNX Runtime Web supports) | T-067 |
+| Manifest + sha256 | a small JSON next to the model files saying what each file is, with its fingerprint; a file whose fingerprint differs is refused | T-067 |
 | WebAssembly (WASM) | fast compiled code that browsers run; ONNX Runtime Web uses it so models run without a server | T-069 |
 | Golden fixtures | saved "input → expected output" files from the trusted code; a second implementation must reproduce them | T-068 |
 | Intended purpose | the written statement of what software is for; under EU MDR it decides whether software is a medical device | D-039 |

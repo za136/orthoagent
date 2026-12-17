@@ -130,6 +130,19 @@ Add anything you discover while working, with one line on why it matters.
     it at its next retrain, before knee X-ray files go through `analyze`.
   - A VOI LUT whose descriptor says 16 bits but holds 12-bit values (a known vendor quirk)
     would come out dark: normalise by the LUT's own maximum if a real file shows it.
+- **A-x18 Smaller model files for the page (T-067 follow-ups, D-044):**
+  - **A dead band, pre-registered before the next check:** "no flip of a case farther than d
+    from the threshold", with d set from the variant's own |Δp| bound. Today's rule (zero flips)
+    failed fp16w on one case 0.00002 above the threshold.
+  - **Mixed variants:** that flip came from the detector (p_det 0.16804 → 0.16791; the classifier
+    gave 0.00000 either way). Classifier fp16w + detector fp32 (80 MB instead of 102.5 MB) may
+    pass: onnx-check needs a per-member runtime to test it.
+  - **If the size must drop further:** static int8 with calibration images (QDQ), or a smaller
+    trunk, each judged by onnx-check. Weight-only int8 failed (D-044), and it was slower, because
+    ONNX Runtime does not fold DequantizeLinear on weights.
+  - The largest fp32 raw gap (8.5e-4) sits on the detector's box-size head, which is in pixels.
+    If a future model breaks 1e-3 there, a relative bound for pixel heads is the fair one, set
+    before the check.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 
