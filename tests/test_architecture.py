@@ -98,6 +98,8 @@ PROVIDED_BY = {
     "mcp_types": "mcp",
     "anyio": "mcp",
     "pydicom": "pydicom",  # T-060 (#16): DICOM input for `analyze`
+    "onnx": "onnx",  # T-067: export-onnx
+    "onnxruntime": "onnxruntime",  # T-067: the torch-free runtime
 }
 # Imports that may live only in an optional extra: their code imports them lazily and their
 # tests skip without them. Everything else must come with the documented install.
@@ -109,6 +111,8 @@ OPTIONAL = {
     "mcp_types": "mcp",
     "anyio": "mcp",
     "pydicom": "dicom",
+    "onnx": "onnx",
+    "onnxruntime": "onnx",
 }
 DOCUMENTED_INSTALL = ("torch",)  # AGENTS.md: uv sync --extra torch
 
