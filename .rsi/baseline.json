@@ -1,37 +1,37 @@
 {
-  "label": "baseline",
+  "label": "it-0004 candidate",
   "project": "orthoagent",
   "manifest_digest": "6d391887ce41e3e52bba1b936a88eb77f18b9a80a15ddd6fef3cab0cef939811",
-  "time": "2026-12-17T10:00:01Z",
+  "time": "2026-12-17T10:10:47Z",
   "git": {
-    "sha": "9146d877515dcfebb7709668b13538d0e9df448f",
-    "tree": "9a001cedbb2bc4730e220dfedf89b1b3bd1aa640",
-    "branch": "rsi/session-20261217",
+    "sha": "c32d13676893bbf1d6bbd1f38daf9761532c5c87",
+    "tree": "7a2962b57665f125c41d343b44c6f2406d26ec80",
+    "branch": "rsi/it-0004-t-079-close-the-three-pinned-gate-holes",
     "dirty": false
   },
   "verify": {
     "ok": true,
     "exit": 0,
     "timed_out": false,
-    "seconds": 120.2,
+    "seconds": 91.6,
     "tail": [
-      "........................................................................ [ 80%]",
-      "....................................................                     [100%]",
+      "........................................................................ [ 78%]",
+      "..........................................................               [100%]",
       "=============================== warnings summary ===============================",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
-      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=103744) is multi-threaded, use of fork() may lead to deadlocks in the child.",
+      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=108211) is multi-threaded, use of fork() may lead to deadlocks in the child.",
       "    self.pid = os.fork()",
       "",
       "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
-      "268 passed, 1 deselected, 2 warnings in 89.55s (0:01:29)",
+      "274 passed, 1 deselected, 2 warnings in 68.36s (0:01:08)",
       "SMOKE OK  run=cls-smoke-12785fcc  steps=60  loss 0.701 -> 0.444  {'val_loss': 0.5289737656712532, 'val_acc': 0.734375, 'val_auroc': 0.8999258710155671, 'val_sens_at_spec90': 0.676056338028169}",
       "verify: OK"
     ]
   },
   "metrics": {
     "tests_passed": {
-      "value": 268.0,
+      "value": 274.0,
       "ok": true,
       "kind": "guard"
     },
@@ -81,7 +81,7 @@
       "kind": "guard"
     },
     "gate_catch_rate": {
-      "value": 0.8994,
+      "value": 1.0,
       "ok": true,
       "kind": "target"
     }
