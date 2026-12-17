@@ -26,12 +26,16 @@ TORCH_FREE = {
     "data/kneekl.py",
     "data/grazpedwri.py",
     "data/fracture_axes.py",
+    "data/letterbox.py",
+    "data/image_file.py",
     "tools/cartilage.py",
     "tools/geometry.py",
     "tools/registry.py",
     "tools/xray_tools.py",
     "tools/knee_tools.py",
     "tools/predictors.py",
+    "tools/heads.py",
+    "tools/receipts.py",
     "agent",
     "evals",
     "core/config.py",
@@ -76,3 +80,10 @@ def test_torch_free_modules():
                 if top and mod.split(".")[0] in {"torch", "torchvision"}:
                     bad.append(f"{f.relative_to(PKG)} imports {mod} at module level")
     assert not bad, bad
+
+
+def test_the_cli_offers_exactly_the_predictor_runtimes():
+    from orthoagent.cli import _RUNTIMES
+    from orthoagent.tools.predictors import RUNTIMES
+
+    assert _RUNTIMES == RUNTIMES
