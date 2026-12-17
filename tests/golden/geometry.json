@@ -1,0 +1,32 @@
+{
+ "family": "geometry",
+ "version": 1,
+ "python": [
+  "orthoagent.tools.geometry.line_angle_deg",
+  "orthoagent.tools.geometry.fit_axis",
+  "orthoagent.tools.geometry.angulation_from_masks",
+  "orthoagent.tools.geometry.displacement"
+ ],
+ "notes": [
+  "Points are (x, y); pixel centres are (col + 0.5, row + 0.5). A segment is (p0, p1).",
+  "line_angle_deg(a, b): the acute angle between two lines, degrees(acos(min(1, |da . db|))) with unit directions; degrees(x) = x * (180 / pi) as one multiplication.",
+  "fit_axis(mask): PCA as in axes.json (the same direction rule: p0 is the upper end, the left one when exactly horizontal); fewer than 3 pixels is an error.",
+  "displacement(a, b, mm_per_px): distance_px = |b - a|; without a positive spacing, distance_mm is null and the status UNCALIBRATED (never guess)."
+ ],
+ "cases": [
+{"name": "line_angle_deg: perpendicular", "function": "line_angle_deg", "args": {"a": [[0.0, 0.0], [1.0, 0.0]], "b": [[0.0, 0.0], [0.0, 1.0]]}, "expected": 90.0, "tol": 1e-09},
+{"name": "line_angle_deg: parallel", "function": "line_angle_deg", "args": {"a": [[0.0, 0.0], [1.0, 0.0]], "b": [[5.0, 5.0], [9.0, 5.0]]}, "expected": 0.0, "tol": 1e-09},
+{"name": "line_angle_deg: atan(1/2), about 26.57 degrees", "function": "line_angle_deg", "args": {"a": [[0.0, 0.0], [1.0, 0.0]], "b": [[0.0, 0.0], [2.0, 1.0]]}, "expected": 26.565051177077994, "tol": 1e-09},
+{"name": "line_angle_deg: lines, not vectors: 135 between vectors is 45", "function": "line_angle_deg", "args": {"a": [[0.0, 0.0], [1.0, 0.0]], "b": [[0.0, 0.0], [-1.0, 1.0]]}, "expected": 45.00000000000001, "tol": 1e-09},
+{"name": "line_angle_deg: a zero-length segment is an error", "function": "line_angle_deg", "args": {"a": [[1.0, 1.0], [1.0, 1.0]], "b": [[0.0, 0.0], [1.0, 0.0]]}, "expected": {"error": "ValueError"}, "tol": 1e-09},
+{"name": "fit_axis: a slanted bar: p0 is the upper end", "function": "fit_axis", "args": {"mask": ["....................", "....................", "..............###...", "..............###...", ".............####...", "............####....", "...........####.....", "..........####......", "..........####......", ".........####.......", "........####........", ".......####.........", "......####..........", "......####..........", ".....####...........", "....####............", "...####.............", "...###..............", "...###..............", "...................."]}, "expected": [[16.41677138600751, 2.4337905871974517], [3.583228613992487, 18.56620941280255]], "tol": 1e-09},
+{"name": "fit_axis: a vertical bar", "function": "fit_axis", "args": {"mask": ["............", "............", ".....###....", ".....###....", ".....###....", ".....###....", ".....###....", ".....###....", ".....###....", ".....###....", "............", "............"]}, "expected": [[6.5, 2.5], [6.5, 9.5]], "tol": 1e-09},
+{"name": "fit_axis: a horizontal bar: p0 is the left end", "function": "fit_axis", "args": {"mask": ["............", "............", "............", "............", "............", ".##########.", ".##########.", ".##########.", "............", "............", "............", "............"]}, "expected": [[1.5, 6.5], [10.5, 6.5]], "tol": 1e-09},
+{"name": "fit_axis: two pixels are too few", "function": "fit_axis", "args": {"mask": ["....", ".##.", "....", "...."]}, "expected": {"error": "ValueError"}, "tol": 1e-09},
+{"name": "angulation_from_masks", "function": "angulation_from_masks", "args": {"proximal": ["............", "............", "............", "............", "............", "............", "............", "............", "............", "............", "....###.....", "....###.....", "....###.....", "....###.....", "....###.....", "....###.....", "....###.....", "....###.....", "....###.....", "............"], "distal": ["............", "............", "..........##", "..........##", ".........###", "........####", ".......####.", "......####..", "......####..", ".....####...", "....####....", "...####.....", "..####......", "..####......", ".####.......", "####........", "###.........", "##..........", "##..........", "............"]}, "expected": {"angulation_deg": 37.14362251135144, "proximal_axis": [[5.5, 10.5], [5.5, 18.5]], "distal_axis": [[11.855785366928838, 2.769504422389609], [0.14421463307116245, 18.23049557761039]]}, "tol": 1e-09},
+{"name": "displacement, mm_per_px None", "function": "displacement", "args": {"a": [0.0, 0.0], "b": [3.0, 4.0], "mm_per_px": null}, "expected": {"distance_px": 5.0, "distance_mm": null, "status": "UNCALIBRATED"}, "tol": 1e-12},
+{"name": "displacement, mm_per_px 0.1", "function": "displacement", "args": {"a": [0.0, 0.0], "b": [3.0, 4.0], "mm_per_px": 0.1}, "expected": {"distance_px": 5.0, "distance_mm": 0.5, "status": "OK"}, "tol": 1e-12},
+{"name": "displacement, mm_per_px 0.0", "function": "displacement", "args": {"a": [0.0, 0.0], "b": [3.0, 4.0], "mm_per_px": 0.0}, "expected": {"distance_px": 5.0, "distance_mm": null, "status": "UNCALIBRATED"}, "tol": 1e-12},
+{"name": "displacement, mm_per_px -0.2", "function": "displacement", "args": {"a": [0.0, 0.0], "b": [3.0, 4.0], "mm_per_px": -0.2}, "expected": {"distance_px": 5.0, "distance_mm": null, "status": "UNCALIBRATED"}, "tol": 1e-12}
+ ]
+}

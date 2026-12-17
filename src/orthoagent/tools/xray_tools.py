@@ -285,8 +285,25 @@ def _seg_out(seg: tuple) -> list[list[float]]:
     return [[round(seg[0][0], 1), round(seg[0][1], 1)], [round(seg[1][0], 1), round(seg[1][1], 1)]]
 
 
-def _bone_out(case: Case, d: dict) -> dict:
-    """One bone of a per-bone segmenter, axes mapped back to original image pixels."""
+def fracture_output(case: Case, out: dict) -> dict:
+    """A fracture predictor's answer as detect_fracture reports it: the box mapped back to the
+    original image's pixels; box to 0.1 px, probabilities to 4 decimals (Python's round:
+    exact ties go to even, which the T-068 fixtures hold a port to)."""
+    box = out.get("box_xyxy")
+    res = {
+        "fracture_present": bool(out["fracture_present"]),
+        "probability": round(float(out["probability"]), 4),
+        "box_xyxy": None if box is None else [round(v, 1) for v in case.to_original(box)],
+    }
+    if "raw_probability" in out:  # T-049: a calibrated model keeps its raw score visible
+        res["raw_probability"] = round(float(out["raw_probability"]), 4)
+        res["calibration"] = out["calibration"]
+    return res
+
+
+def bone_output(case: Case, d: dict) -> dict:
+    """One bone of a per-bone segmenter as measure_angulation reports it: axes mapped back to
+    the original image's pixels, to 0.1 px; the angle to 2 decimals."""
     if d["status"] != "OK":
         return {"status": d["status"]}
 
@@ -311,21 +328,10 @@ def build_xray_registry(
 
     def detect_fracture(p: CaseParams) -> dict:
         case = store.get(p.case_id)
-        out = predictor.predict(case)
-        box = out.get("box_xyxy")
-        if box is not None:  # report boxes in original image pixels
-            box = [round(v, 1) for v in case.to_original(box)]
-        res = {
-            "case_id": p.case_id,
-            "fracture_present": bool(out["fracture_present"]),
-            "probability": round(float(out["probability"]), 4),
-            "box_xyxy": box,
-            "source": predictor.name,
-        }
-        if "raw_probability" in out:  # T-049: a calibrated model keeps its raw score visible
-            res["raw_probability"] = round(float(out["raw_probability"]), 4)
-            res["calibration"] = out["calibration"]
-        return res
+        f = fracture_output(case, predictor.predict(case))
+        head = ("fracture_present", "probability", "box_xyxy")
+        res = {"case_id": p.case_id, **{k: f[k] for k in head}, "source": predictor.name}
+        return res | {k: v for k, v in f.items() if k not in head}
 
     def measure_angulation(p: CaseParams) -> dict:
         if not getattr(segmenter, "available", True):
@@ -337,7 +343,7 @@ def build_xray_registry(
             }
         if hasattr(segmenter, "bones"):  # forearm: radius and ulna separately (T-026)
             case = store.get(p.case_id)
-            bones = {b: _bone_out(case, d) for b, d in segmenter.bones(case).items()}
+            bones = {b: bone_output(case, d) for b, d in segmenter.bones(case).items()}
             ok = [b for b, d in bones.items() if d["status"] == "OK"]
             out = {"case_id": p.case_id, "status": "OK" if ok else "NO_FRAGMENTS"}
             if ok:  # the headline angle: the first measured bone (radius before ulna)

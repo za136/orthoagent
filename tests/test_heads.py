@@ -6,6 +6,8 @@ PyTorch or ONNX Runtime ─► raw heads (logits, heatmaps) ─► heads.py ─�
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
@@ -72,3 +74,64 @@ def test_ties_go_to_the_first_pixel_in_reading_order():
 def test_k_larger_than_the_map_returns_every_cell():
     hm, wh, off = _heads(3, 4)
     assert centernet_peaks(hm, wh, off, k=50).shape == (12, 5)
+
+
+def test_detector_boxes_map_the_peaks_back_through_the_letterbox():
+    """T-068: the detector's post-processing as one pure function (the TS port's spec): a
+    16 x 64 image letterboxed into a 32 x 32 canvas (scale 0.5, pad 12 px on top), stride 4."""
+    from orthoagent.tools.heads import detector_boxes
+
+    hm = np.full((1, 1, 8, 8), -9.0, np.float32)
+    hm[0, 0, 4, 2] = 3.0
+    wh, off = np.zeros((1, 2, 8, 8), np.float32), np.zeros((1, 2, 8, 8), np.float32)
+    wh[0, :, 4, 2], off[0, :, 4, 2] = (8.0, 4.0), (0.5, 0.25)
+    (box, score), *_ = detector_boxes({"hm": hm, "wh": wh, "off": off}, 32, (16, 64), k=3)
+    cx, cy = (2 + 0.5) * 4, (4 + 0.25) * 4  # canvas pixels
+    canvas = [cx - 4, cy - 2, cx + 4, cy + 2]
+    assert box == pytest.approx([canvas[0] / 0.5, (canvas[1] - 12) / 0.5,
+                                 canvas[2] / 0.5, (canvas[3] - 12) / 0.5])  # fmt: skip
+    assert score == pytest.approx(1 / (1 + np.exp(-3.0)), rel=1e-6)
+
+
+def test_fuse_fracture_decides_on_the_fused_score_and_calibrates_the_reported_one():
+    """The served decision (D-016, T-049): the mean of the two scores against the operating
+    point; Platt scaling changes only the reported probability, the raw score stays visible."""
+    from orthoagent.tools.heads import fuse_fracture
+
+    box = [1.0, 2.0, 3.0, 4.0]
+    out = fuse_fracture(0.1, box, 0.3, threshold=0.084)
+    assert out == {"fracture_present": True, "probability": pytest.approx(0.2), "box_xyxy": box}
+    assert fuse_fracture(0.05, box, 0.1, threshold=0.084)["box_xyxy"] is None
+    cal = {"a": 2.0, "b": -1.0, "threshold": 0.084, "fitted_on": "val", "n": 10, "method": "platt"}
+    out = fuse_fracture(0.1, box, 0.3, threshold=0.084, calibration=cal)
+    z = 2.0 * math.log(0.2 / 0.8) - 1.0
+    assert out["probability"] == pytest.approx(1 / (1 + math.exp(-z)))
+    assert out["raw_probability"] == pytest.approx(0.2) and out["fracture_present"]
+    block = {"method": "platt", "a": 2.0, "b": -1.0, "threshold": 0.084, "fitted_on": "val",
+             "n": 10, "applies_to": "probability"}  # fmt: skip
+    assert out["calibration"] == block
+    edge = fuse_fracture(0.0, box, 0.0, threshold=0.084, calibration=cal)  # logit clipped at 1e-12
+    assert 0.0 < edge["probability"] < 1e-9 and not edge["fracture_present"]
+
+
+def test_axis_bones_measure_at_the_models_size_and_map_axes_to_the_image():
+    """T-068: the axis model's post-processing as one pure function. A 16 x 64 image sits in
+    the 32 x 32 canvas at scale 0.5 with 12 px on top: angles stay, axes map back."""
+    from orthoagent.data.fracture_axes import CHANNELS, FragmentAxis, line_masks, predicted_bones
+    from orthoagent.tools.heads import axis_bones
+
+    frags = [FragmentAxis("radius", "proximal", (8.0, 14.0), (8.0, 26.0)),
+             FragmentAxis("radius", "distal", (8.0, 14.0), (20.0, 12.0))]  # fmt: skip
+    prob = line_masks(frags, 32, 1.5).astype(np.float32) * np.float32(0.875)
+    assert prob.shape == (len(CHANNELS), 32, 32)
+    out = axis_bones(prob, (16, 64))
+    ref = predicted_bones(prob)
+    assert out["ulna"] == {"status": "NO_FRAGMENTS"} and out["radius"]["status"] == "OK"
+    assert out["radius"]["angulation_deg"] == ref["radius"]["angulation_deg"]
+    for key in ("proximal_axis", "distal_axis"):
+        model_px = np.asarray(ref["radius"][key])
+        expected = (model_px - [0.0, 12.0]) / 0.5
+        np.testing.assert_allclose(np.asarray(out["radius"][key]), expected, atol=1e-9)
+    same = axis_bones(prob, (32, 32))  # no letterbox: axes untouched
+    np.testing.assert_allclose(np.asarray(same["radius"]["distal_axis"]),
+                               np.asarray(ref["radius"]["distal_axis"]))  # fmt: skip
