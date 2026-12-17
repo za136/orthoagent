@@ -401,6 +401,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     import time
 
     from orthoagent.agent.loop import run_agent
+    from orthoagent.tools.receipts import receipts, render_overlay
     from orthoagent.tools.xray_tools import (
         FileCaseStore,
         UnavailableFragmentSegmenter,
@@ -427,6 +428,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         "report": None,
         "grounded": False,
         "violations": [],
+        "receipts": [],
+        "overlay": None,
         "caution": ANALYZE_CAUTION,
     }
     if case_id is not None:
@@ -448,6 +451,13 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             grounded=run.grounded,
             violations=[v.model_dump() for v in run.violations],
         )
+        out["receipts"] = receipts(out["tool_calls"])  # T-062: the geometry behind each number
+        if args.overlay:
+            from PIL import Image
+
+            rgb = render_overlay(store.get(case_id).image, out["receipts"])
+            Image.fromarray(rgb).save(args.overlay)
+            out["overlay"] = args.overlay
     out["seconds"] = round(time.perf_counter() - t0, 2)
     print(json.dumps(out, indent=2))
     if case_id is None:
@@ -1322,6 +1332,10 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--base-url", default="http://localhost:11434/v1")
     an.add_argument("--model", default="medgemma2-e4b")
     an.add_argument("--temperature", type=float, default=0.0)
+    an.add_argument(
+        "--overlay", default=None,
+        help="T-062: write the receipts (boxes, axes, call ids) drawn on the file to this PNG",
+    )  # fmt: skip
     an.set_defaults(fn=cmd_analyze)
 
     def knee_args(q: argparse.ArgumentParser) -> None:
