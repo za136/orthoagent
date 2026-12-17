@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`, T-062 receipts)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`, T-062 receipts, T-067 ONNX)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
@@ -8,11 +8,14 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   **Open PRs, a stack; merge in this order, each with a merge commit (the RSI ledger records
   commit SHAs):** #12 `fix/agy-review-cleanup` (T-076, D-040) → #13 `feat/rsi-t074` (T-039
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
-  #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043). After
-  each merge, retarget the next PR to `main`.
+  #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
+  #18 `feat/t067-onnx` (T-067, D-044). After each merge, retarget the next PR to `main`.
   **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
-  scipy, so 11 tests failed on a fresh clone. It conflicts with #16 only in `pyproject.toml` /
-  `uv.lock` (re-lock) and its new test needs `pydicom` added to `OPTIONAL` (extra `dicom`).
+  scipy, so 11 tests failed on a fresh clone. **Merge it after #18.** It conflicts with the
+  stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
+  same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
+  Checked 2026-12-17 on #18's head: a fresh `--extra torch` install gives 308 passed, 22 skipped,
+  `verify: OK` (its install test already lists pydicom and onnx/onnxruntime as optional).
 - **T-060 is done (D-042):** `orthoagent analyze FILE --checkpoint runs/fa-cls-r18-2ce8f816
   --detector runs/fa-det-centernet-r18-b2c1ac65 [--axis-model runs/graz-axis-unet-r18-f0-05842730]`
   takes any PNG/JPG/DICOM (`uv sync --extra dicom`). The file path gives the models the cache
@@ -22,6 +25,13 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 - **T-062 is done (D-043):** `analyze ... --overlay out.png` draws each number's box or axes
   on the file, labelled "radius 6.53° [r2]" with the call id the report cites, plus a caution
   footer. The JSON always carries the same `receipts` list (for T-069 and T-071).
+- **T-067 is done (D-044):** `orthoagent export-onnx --run runs/<id>` (`uv sync --extra onnx`)
+  writes `runs/<id>/onnx/` (float32, fp16-weight and int8-weight files + manifest with sha256);
+  `--runtime onnx` runs them without torch (`analyze` 2.4 s instead of 6.1 s);
+  `onnx-check` holds them to PyTorch on real cases. fp32 passes everywhere (0 flips on 359
+  FracAtlas test cases; angles identical on fold 0). fp16w passes for the axis model only (the
+  fracture models flip one case sitting 0.00002 above the threshold); int8w fails both. The
+  three served runs are already exported locally.
 - **No GPU job is running** and no Colab session is open (checked 2026-12-16). The `oa-rft`
   round finished; **T-039 is REJECT** against v3, base and v2 (docs/experiments/T-039.md).
   Under D-037 item 4, **SFT v2 with the combined prompt is the served student**, and the LLM
@@ -56,10 +66,11 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
    fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
    `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
-   ~~T-062~~ ✅ → **T-067 ONNX + parity (next)** → T-068 golden fixtures → T-069 `web/`
-   package → T-070 page on zainlabs-site; T-071 MCP `open_image` + MedOS contracts (on
-   `FileCaseStore` and the receipts list); T-061 input guard (with the A-x16 cases) and T-064
-   ± bands before any public page. T-073..T-075 from the agy review (D-040; T-076 cleanup
+   ~~T-062~~ ✅ → ~~T-067~~ ✅ → **T-068 golden fixtures (next: `tools/heads.py` and the
+   geometry tools write input → output JSON for the TS port)** → T-069 `web/` package (it
+   also measures browser timing, moved from T-067) → T-070 page on zainlabs-site; T-071 MCP
+   `open_image` + MedOS contracts (on `FileCaseStore`, the receipts list and `--runtime onnx`);
+   T-061 input guard (with the A-x16 cases) and T-064 ± bands before any public page. T-073..T-075 from the agy review (D-040; T-076 cleanup
    done on branch `fix/agy-review-cleanup`). T-072 release register any time (the axis model is
    not public until the Lübeck authors agree).
 3. **Track 2 (GPU):** T-051 AASCE (unblocked by D-038: Kaggle mirror
@@ -69,6 +80,8 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 4. T-035 (Q4 vs bf16, an L4 hour) on SFT v2 (the served student); T-048 follow-up (GPU).
 
 ## Unverified / known issues
+- **ONNX in a browser is untested:** T-067 ran ONNX Runtime natively (CPU). The graphs use
+  only plain operations, but load and run times in ONNX Runtime Web are T-069's to measure.
 - **The DICOM reader has seen only synthetic DICOMs** (T-060 tests: windows, VOI LUT, MONOCHROME1,
   spacing tags, compressed syntax). No real hospital DX/CR file was available. The first real
   one is its first real test: check its notes and spacing status by eye.

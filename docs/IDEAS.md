@@ -52,6 +52,12 @@ Add anything you discover while working, with one line on why it matters.
   **Half done (2026-12-16, D-041):** `rsi install-git-hook` scans every commit on this laptop
   (token patterns, the HF token's literal value, never-commit paths). Still open: a committed
   script plus a CI job, so other machines and pull requests are scanned too.
+- **P-16 DataLoader workers forked from a threaded process (seen 2026-12-17):**
+  `test_bench_reports_throughput_per_variant` makes Python 3.12 warn: "This process is
+  multi-threaded, use of fork() may lead to deadlocks in the child". The warning predates T-067,
+  since torch's own threads are enough. A deadlock would hang verify. Use
+  `multiprocessing_context="forkserver"` for workers (or 0 workers in tests), and check the
+  throughput numbers do not change.
 
 ## Module A extensions
 - **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
@@ -130,6 +136,20 @@ Add anything you discover while working, with one line on why it matters.
     it at its next retrain, before knee X-ray files go through `analyze`.
   - A VOI LUT whose descriptor says 16 bits but holds 12-bit values (a known vendor quirk)
     would come out dark: normalise by the LUT's own maximum if a real file shows it.
+- **A-x18 Smaller model files for the page (T-067 follow-ups, D-044):**
+  - **A dead band, pre-registered before the next check:** "no flip of a case farther than d
+    from the threshold", with d set from the variant's own |Δp| bound. Today's rule (zero flips)
+    failed fp16w on one case 0.00002 above the threshold.
+  - **Mixed variants:** that flip came from the detector (p_det 0.16804 → 0.16791; the classifier
+    gave 0.00000 either way). Classifier fp16w + detector fp32 (80 MB instead of 102.5 MB) may
+    pass: onnx-check needs a per-member runtime to test it.
+  - **If the size must drop further:** static int8 with calibration images (QDQ), or a smaller
+    trunk, each judged by onnx-check. Weight-only int8 failed (D-044), and it was slower, because
+    ONNX Runtime does not fold DequantizeLinear on weights.
+  - The largest fp32 raw gap (8.5e-4) sits on the detector's box-size head, which is in pixels
+    (values up to 63, so 1.4e-5 of their size).
+    If a future model breaks 1e-3 there, a relative bound for pixel heads is the fair one, set
+    before the check.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 

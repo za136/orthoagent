@@ -394,8 +394,8 @@ def test_our_models_letterbox_any_image_for_themselves(tiny_runs):
 
 
 def test_the_axis_model_maps_its_axes_back_to_the_file_pixels():
-    torch = pytest.importorskip("torch")
     from orthoagent.data.fracture_axes import FragmentAxis, line_masks, predicted_bones
+    from orthoagent.tools.heads import sigmoid
     from orthoagent.tools.predictors import ModelAxisSegmenter
     from orthoagent.tools.xray_tools import Case
 
@@ -405,15 +405,15 @@ def test_the_axis_model_maps_its_axes_back_to_the_file_pixels():
         FragmentAxis("ulna", "proximal", (44.0, 4.0), (44.0, 28.0)),
         FragmentAxis("ulna", "distal", (44.0, 34.0), (47.0, 58.0)),
     ]
-    logits = torch.from_numpy(np.where(line_masks(axes, 64, 2.0), 8.0, -8.0).astype(np.float32))
-    seg = ModelAxisSegmenter.__new__(ModelAxisSegmenter)  # a stub net with a known output
+    logits = np.where(line_masks(axes, 64, 2.0), 8.0, -8.0).astype(np.float32)
+    seg = ModelAxisSegmenter.__new__(ModelAxisSegmenter)  # a stub network with a known output
     seg.cfg = SimpleNamespace(data=SimpleNamespace(image_size=64))
-    seg.model = lambda x: logits[None]
-    seg.threshold, seg.rel, seg.device, seg._torch = 0.5, None, "cpu", torch
+    seg._net = lambda image: {"logits": logits[None]}
+    seg.threshold, seg.rel = 0.5, None
     img = np.zeros((150, 400), np.float32)  # a wide file, letterboxed into 64 x 64
     lb = Letterbox.fit(img.shape, (64, 64))
     got = seg.bones(Case("file-w", img))
-    ref = predicted_bones(logits.sigmoid().numpy())
+    ref = predicted_bones(sigmoid(logits))
     for bone in ("radius", "ulna"):
         assert got[bone]["status"] == ref[bone]["status"] == "OK"
         assert got[bone]["angulation_deg"] == pytest.approx(ref[bone]["angulation_deg"])

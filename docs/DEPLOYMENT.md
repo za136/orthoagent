@@ -66,9 +66,11 @@ Read docs/reviews/2026-12-14-product-direction.md first (D-037: "measurements wi
 5. A download button exports the report as JSON (the same contract as the CLI).
 
 **How it is built:**
-- **Models:** exported to ONNX (T-067), parity-tested against PyTorch, quantised (fp16/int8) and
-  loaded lazily, one per tool. The ONNX Runtime WASM files are self-hosted, because the site
-  allows no third-party requests.
+- **Models:** exported to ONNX (T-067, D-044), parity-tested against PyTorch on real cases, and
+  loaded lazily, one per tool. The fracture classifier and detector ship as their float32
+  files (44.8 + 57.7 MB, cached after the first visit): their fp16-weight files flipped one
+  borderline decision, and int8 weights changed answers. The ONNX Runtime WASM files are
+  self-hosted, because the site allows no third-party requests.
 - **Geometry: a TypeScript port of `tools/` plus golden fixtures (T-068).**
   - Python stays the truth. It writes fixture files (input mask or landmarks → expected
     output), and the TS tests must match them. Any drift fails a test.
