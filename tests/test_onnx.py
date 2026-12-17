@@ -213,16 +213,26 @@ def test_onnx_check_holds_the_fracture_models_to_pytorch_on_a_split(
     assert code == (0 if all(s["pass"] for s in out.values()) else 1)
 
 
-def test_onnx_check_scores_the_axis_model_on_its_own_fold(runs, exported, tiny_axis_run, capsys):
+@pytest.mark.parametrize("fold", [None, "all"])
+def test_onnx_check_scores_the_axis_model_on_its_own_fold_or_all(
+    runs, exported, tiny_axis_run, capsys, fold
+):
+    """Default: the run's own (held-out) fold. `--fold all`: every labelled wrist, which also
+    holds the ONNX file to PyTorch on the images the model was trained on."""
     from orthoagent.cli import main
     from orthoagent.tools.xray_tools import GrazCaseStore
 
     argv = ["onnx-check", "--axis-model", str(runs["axis"]), "--data-root",
             str(tiny_axis_run.cache), "--variants", "fp32"]  # fmt: skip
-    code = main(argv)
-    out = json.loads(capsys.readouterr().out)["measure_angulation"]["fp32"]
-    n = len(GrazCaseStore(str(tiny_axis_run.cache)).axis_case_ids(tiny_axis_run.fold))
-    assert code == 0 and out["n_cases"] == n > 0 and out["status_flips"] == 0 and out["pass"]
+    code = main(argv + (["--fold", fold] if fold else []))
+    res = json.loads(capsys.readouterr().out)
+    out = res["measure_angulation"]["fp32"]
+    store = GrazCaseStore(str(tiny_axis_run.cache))
+    own, every = store.axis_case_ids(tiny_axis_run.fold), store.axis_case_ids()
+    assert 0 < len(own) < len(every)  # the fixture can tell the two apart
+    n, label = (len(every), "fold all") if fold else (len(own), f"fold {tiny_axis_run.fold}")
+    assert code == 0 and out["n_cases"] == n and res["cases"].endswith(label)
+    assert out["status_flips"] == 0 and out["pass"]
 
 
 class _Store:
