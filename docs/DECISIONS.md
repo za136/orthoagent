@@ -789,3 +789,60 @@ not ask the Lübeck authors for permission yet: nothing is sold or distributed.
 
 **Revisit if** a public release date is set (then send the T-072 request first), or our own
 labels cannot reach the T-026 error level.
+
+## D-041: Self-improvement (RSI) runs through a harness: pre-registered rounds, a deterministic judge, evals the improver cannot edit, a hash-chained ledger. T-039 is rejected, so SFT v2 is served
+
+**Context.** The owner asked the project to improve itself ("invoke RSI") and for a harness
+that other projects can reuse. T-039 had just shown the danger. Rejection sampling kept
+samples that passed the gate but repeated tool calls, and fine-tuning amplified the habit:
+160 of 400 eval runs repeat a call, and 12 runs never finish (docs/experiments/T-039.md). A
+loop that improves against a verifier amplifies whatever the verifier cannot see. So every
+round must be scored by checks that the round cannot change.
+
+**Decision.**
+1. **The harness** is `~/rsi-harness`: a separate local repo with the engine (`rsi`, Python
+   standard library only), a Claude Code plugin (hooks, skills, agents) and a
+   `grounded-agent` project template. It is not pushed yet. orthoagent keeps only
+   `.rsi/project.toml`, the ledger, the baseline, the iteration records and the lessons.
+2. **Pre-registered rounds.** Before any code, `rsi propose` commits the hypothesis, the kind
+   and the target metrics on the work branch. The code goes on its own branch,
+   `rsi/it-NNNN-*`.
+3. **A deterministic judge.** `rsi judge` runs the done-check and every metric command. It
+   compares them with the baseline as of the pre-registration commit and returns KEEP, REVERT
+   or INCONCLUSIVE. No LLM decides.
+4. **One kind per round.** An `eval` round may only raise the bar: new must-reject cases
+   lower the target; must-accept cases may only grow. An `improve` round must move a target
+   by its minimum effect while every guard holds. A round never does both, so a fix cannot
+   arrive with a test written to fit it.
+5. **Protected paths.**
+   - Frozen during a round: `evals/acceptance.py` (D-031), `evals/scenarios.py`,
+     `evals/gate_redteam.py`, `configs/splits/**` and `.rsi/**` (except `.rsi/state/`).
+   - Append-only: `evals/gate_redteam_cases.py`.
+   - Never committed: data, runs, weights, AASCE.
+   - The judge reads the manifest from the base commit, so a round cannot loosen its own rules.
+6. **Guards** (must not get worse):
+   - the test count;
+   - rule-agent scenario pass rate (minimum 1.0) and duplicate-call rate (maximum 0);
+   - mean turns, the Module A grounded rate (minimum 1.0) and angulation MAE;
+   - gate false rejects (0, including the 11,264 local teacher rows);
+   - the sizes of the red-team suites.
+   **Target:** `gate_catch_rate` (T-077).
+7. **Budget.** 3 rounds per session; the loop stops after 2 reverts in a row. A human starts
+   the next session.
+8. **Ledger.** Each `.rsi/ledger.jsonl` entry carries the hash of the previous one;
+   `rsi ledger verify` checks the whole chain.
+9. **Pre-commit scan.** `rsi install-git-hook` scans every commit on this laptop: token
+   patterns, the HF token's literal value and forbidden paths. It is local
+   (`.git/hooks` is not versioned), so P-15 is only half done.
+10. **T-039 is rejected** against v3, base and v2. Under D-037 item 4, SFT v2 with the
+    combined prompt is served, and there are no more fine-tuning rounds.
+
+**First session (2026-12-16):** three rounds, all KEEP.
+- it-0001 (eval) added the T-074 cases.
+- it-0002 (improve) added `ENTITY_MISMATCH`: red-team 134/152 → 152/152, still 0 false
+  rejects.
+- it-0003 (eval) pinned three holes found by attacking the new rule (T-079).
+
+**Revisit if** a human review rejects something the judge kept. That means a guard is
+missing: add the guard, never override the judge. Revisit also if three rounds per session
+proves too few or too many.

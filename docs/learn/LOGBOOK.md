@@ -17,6 +17,101 @@
 
 ---
 
+## Session 11 — 2026-12-16 — The project learns to improve itself, with a referee it cannot bribe
+
+**TL;DR:** We built a reusable self-improvement harness (`~/rsi-harness`) and ran it on
+orthoagent. Three rounds, all kept. The gate now catches "ulna 14.2°" when 14.2° is the
+radius's angle (T-074), and three new holes are pinned as tests for next time (T-079). T-039
+failed: the fine-tuned model learned to repeat tool calls, so we serve SFT v2.
+
+**What we did**
+- **Judged T-039 (rft1): REJECT** against v3, base and v2. Why: it repeats tool calls that
+  already worked (160 of 400 runs), and 12 runs never finish. We serve SFT v2 with the
+  combined prompt (D-037 item 4).
+- **Made repeats visible:**
+  - every run counts its `duplicate_calls`;
+  - scenario summaries report `duplicate_call_rate` and `mean_turns`;
+  - the RFT filter now drops samples that repeat a call.
+- **Built a gate red-team (T-077):** `orthoagent gate-redteam` writes crafted lies (one per gate
+  rule) and honest re-phrasings. The gate must reject every lie and accept every honest text.
+- **Built the harness** `~/rsi-harness`:
+  - the engine `rsi`;
+  - a Claude Code plugin (4 hooks, 6 skills, 2 agents);
+  - a project template (`rsi new`) for other "LLM explains, code computes, gate checks" ideas.
+- **Ran RSI session 1 on orthoagent (D-041):**
+  - it-0001 (eval): 6 new lies the gate missed, so the catch rate fell to 134/152;
+  - it-0002 (improve): new gate rule `ENTITY_MISMATCH`, 152/152, still 0 false rejects;
+  - it-0003 (eval): we attacked the new rule and found 3 holes, now pinned (152/169, on purpose).
+- **Using the harness found two bugs in it**, both fixed test-first:
+  - the secret scan would block commits on branches without a manifest;
+  - `rsi next` did not say STOP when the budget was used.
+
+**Why**
+- **A self-improvement loop amplifies whatever its checker cannot see.** T-039 proved it. The
+  filter checked only pass/fail, so it kept samples with wasted calls, and each round of
+  training multiplied them: 3 (v2) → 30 (v3) → 160 (rft1) runs.
+- **So the referee must be out of the player's reach:**
+  - the scoring code is frozen during a round;
+  - the cases file can only grow;
+  - the judge is code, not an LLM;
+  - the hypothesis is committed before the code, so nobody can move the goalposts.
+- **"Raise the bar" and "clear the bar" are separate rounds.** An eval round adds harder tests;
+  an improve round makes the code pass them. Never both at once, so a fix cannot come with a
+  test bent to fit it.
+
+**How**
+```
+ baseline ──► propose ──────────► own branch ──► code, test first ──► rsi judge
+    ▲         (hypothesis                                               │
+    │          committed first)                             KEEP ───────┴─────── REVERT
+    │                                                         │                     │
+    └──────── new baseline ◄── merge + rsi lesson ◄───────────┘             branch dropped
+
+         at most 3 rounds per session; a human starts the next session
+```
+- Commands: `rsi doctor`, `rsi session --max 3`, `rsi baseline`,
+  `rsi propose --kind eval --raises-bar gate_catch_rate ...`, `rsi judge`, `rsi lesson`,
+  `rsi keep`, `rsi report`, `rsi ledger verify`.
+- **The T-074 rule in one breath:** split the impression into clauses at `.` `;` `,`. If a
+  clause names exactly one measured bone or curve, its numbers must be that one's values.
+  Unclear clauses ("radius and ulna: 14.2° and 3.1° respectively") are skipped, because
+  rejecting honest text is also a failure.
+- **Honesty note (rule 1):** T-077's tests were written right after a smoke run, not strictly
+  before the code. T-074, the RFT filter fix and both harness fixes were test-first.
+
+**New things** (folders, files, architecture, models, infra)
+- `.rsi/`:
+  - `project.toml` (what "better" means), `ledger.jsonl`, `baseline.json`, `iterations/`,
+    `lessons.md`;
+  - `state/` is scratch and is git-ignored.
+- `src/orthoagent/evals/gate_redteam.py` (runner, frozen) and `gate_redteam_cases.py` (cases,
+  append-only).
+- `tests/test_grounding_entities.py`; `docs/experiments/T-039.md`.
+- CLI `orthoagent gate-redteam [--teacher GLOB] [--summary F]`; gate code `ENTITY_MISMATCH`.
+- Infra:
+  - `~/rsi-harness`, a separate local repo, not pushed;
+  - a git pre-commit hook here that scans every commit for secrets.
+- D-041; T-039, T-074, T-077, T-078 done; T-079 new.
+
+**New words** (also in STUDY_GUIDE.md Part 9): RSI, pre-registration, deterministic judge,
+guard metric, target metric, Goodhart's law, red-team (must-reject / must-accept), known
+gaps, entity attribution, hash-chained ledger, session budget, duplicate call.
+
+**Next**
+- **You:**
+  - review `rsi report`;
+  - merge `fix/agy-review-cleanup`, then `feat/rsi-t074`;
+  - decide whether the harness goes to GitHub (it needs a licence first).
+- Next RSI session: T-079, close the three pinned holes.
+- Track 1 (laptop): T-060 `analyze <file>`.
+
+**🔁 Recall**
+<details><summary>1. Every sample rft1 learned from passed the gate. Why did it still get worse?</summary>The gate only checks that the report is grounded. A run that calls the same tool 8 times and still ends grounded passes. The filter kept 100 such samples, and fine-tuning turned the habit into 160 of 400 runs.</details>
+<details><summary>2. Why may an "eval" round never also change the code it tests?</summary>Then the fix and the test could be bent to fit each other, and the score would rise without the gate getting any better. Raising the bar and clearing it are separate, separately judged rounds.</details>
+<details><summary>3. Why does the new rule skip "Radius and ulna: 14.2° and 3.1° respectively"?</summary>The clause names two bones, and the rule cannot split it into one-bone parts, so it is unclear. Rejecting honest text is also a failure (a false reject), so the rule stays quiet. The swapped version of this sentence is one of the three pinned holes (T-079).</details>
+
+---
+
 ## Session 10e — 2026-12-14 — Checking another agent's review (agy), and three small fixes
 
 **TL;DR:** Another agent (Antigravity, "agy") reviewed orthoagent. We checked each claim in the

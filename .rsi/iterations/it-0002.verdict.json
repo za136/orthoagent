@@ -1,0 +1,133 @@
+{
+  "iteration": "it-0002",
+  "sha": "730fca29900bec28576c30bd6381457ef6e0a092",
+  "judged": "2026-12-16T20:59:27Z",
+  "decision": "KEEP",
+  "reasons": [
+    "gate_catch_rate: 0.8816 -> 1.0"
+  ],
+  "checks": [
+    {
+      "name": "tests_passed",
+      "kind": "guard",
+      "direction": "higher",
+      "target": false,
+      "baseline": 252.0,
+      "candidate": 267.0,
+      "gain": 15.0,
+      "status": "better",
+      "note": ""
+    },
+    {
+      "name": "rule_scenario_pass_rate",
+      "kind": "guard",
+      "direction": "higher",
+      "target": false,
+      "baseline": 1.0,
+      "candidate": 1.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "rule_duplicate_call_rate",
+      "kind": "guard",
+      "direction": "lower",
+      "target": false,
+      "baseline": 0.0,
+      "candidate": 0.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "rule_mean_turns",
+      "kind": "guard",
+      "direction": "lower",
+      "target": false,
+      "baseline": 2.4583333333333335,
+      "candidate": 2.4583333333333335,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "agent_grounded_rate",
+      "kind": "guard",
+      "direction": "higher",
+      "target": false,
+      "baseline": 1.0,
+      "candidate": 1.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "angulation_mae_deg",
+      "kind": "guard",
+      "direction": "lower",
+      "target": false,
+      "baseline": 0.16105451186811745,
+      "candidate": 0.16105451186811745,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "gate_false_rejects",
+      "kind": "guard",
+      "direction": "lower",
+      "target": false,
+      "baseline": 0.0,
+      "candidate": 0.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "gate_teacher_false_rejects",
+      "kind": "guard",
+      "direction": "lower",
+      "target": false,
+      "baseline": 0.0,
+      "candidate": 0.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "gate_redteam_cases",
+      "kind": "guard",
+      "direction": "higher",
+      "target": false,
+      "baseline": 152.0,
+      "candidate": 152.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "gate_accept_cases",
+      "kind": "guard",
+      "direction": "higher",
+      "target": false,
+      "baseline": 48.0,
+      "candidate": 48.0,
+      "gain": 0.0,
+      "status": "held",
+      "note": ""
+    },
+    {
+      "name": "gate_catch_rate",
+      "kind": "target",
+      "direction": "higher",
+      "target": true,
+      "baseline": 0.8816,
+      "candidate": 1.0,
+      "gain": 0.11839999999999995,
+      "status": "improved",
+      "note": ""
+    }
+  ],
+  "protect": []
+}

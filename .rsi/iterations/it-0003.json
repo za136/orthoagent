@@ -1,0 +1,29 @@
+{
+  "id": "it-0003",
+  "title": "Red-team: three gate holes found by reviewing it-0002",
+  "slug": "red-team-three-gate-holes-found-by-revie",
+  "kind": "eval",
+  "hypothesis": "Reviewing it-0002 found three lies the gate passes today: (1) an angle equal to the finding count ('Overall angulation 2\u00b0' in a 2-finding report, '0\u00b0' in a report with none): the count allowance {len(findings)} runs before the unit check (pre-existing, older than T-074); (2) a swap inside a 'respectively' list, skipped as ambiguous by it-0002's design; (3) an entity cut from its number by a comma ('Radius, 14.2\u00b0; ulna, 14.2\u00b0.'). As must-reject cases they lower gate_catch_rate below 1.0; two honest variants (comma lists with the right values, a count followed by a noun) join must-accept and pass today, so false rejects stay 0.",
+  "targets": [],
+  "raises_bar": [
+    "gate_catch_rate"
+  ],
+  "source": "self-review of it-0002 (Goodhart pass)",
+  "plan": "append 3 mutations + 2 must-accept to evals/gate_redteam_cases.py (numbers collected by a local copy of the gate's rule, so the eval does not reuse gate internals); pin them in KNOWN_GAPS; done-check; judge. The fix is the NEXT session's improve round (budget 3/3 used).",
+  "base_branch": "feat/rsi-t074",
+  "baseline_sha": "730fca29900bec28576c30bd6381457ef6e0a092",
+  "baseline": {
+    "tests_passed": 267.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 152.0,
+    "gate_accept_cases": 48.0,
+    "gate_catch_rate": 1.0
+  },
+  "proposed": "2026-12-16T21:01:35Z"
+}

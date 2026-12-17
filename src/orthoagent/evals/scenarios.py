@@ -281,6 +281,7 @@ def evaluate_scenarios(
                 "violations": [v.code for v in run.violations] if run else ["BACKEND_ERROR"],
                 "tools_called": [r.tool for r in run.results.values()] if run else [],
                 "turns": run.turns if run else 0,
+                "duplicate_calls": run.duplicate_calls if run else 0,
                 "error": err,
                 "final_text": run.final_text if run else None,
                 "messages": run.messages if run else None,  # full trajectory: re-gradable
@@ -299,6 +300,13 @@ def evaluate_scenarios(
     return summarize_scenarios(rows, backend.name)
 
 
+def _duplicate_rate(rows: list[dict]) -> float | None:
+    """Share of runs that repeat a successful call; None for rows stored before T-039 counted
+    it (an unknown is not a 0)."""
+    known = [r["duplicate_calls"] for r in rows if "duplicate_calls" in r]
+    return sum(d > 0 for d in known) / len(known) if known else None
+
+
 def summarize_scenarios(rows: list[dict], backend_name: str) -> dict[str, Any]:
     names = list(dict.fromkeys(r["scenario"] for r in rows))
     by = {}
@@ -310,11 +318,14 @@ def summarize_scenarios(rows: list[dict], backend_name: str) -> dict[str, Any]:
             "grounded_rate": sum(r["grounded"] for r in sub) / len(sub) if sub else float("nan"),
             "mean_turns": sum(r["turns"] for r in sub) / len(sub) if sub else float("nan"),
             "mean_seconds": sum(r["seconds"] for r in sub) / len(sub) if sub else float("nan"),
+            "duplicate_call_rate": _duplicate_rate(sub),
             "violations": dict(Counter(c for r in sub for c in r["violations"])),
         }
     return {
         "backend": backend_name,
         "overall_pass_rate": sum(r["passed"] for r in rows) / len(rows),
+        "mean_turns": sum(r["turns"] for r in rows) / len(rows),
+        "duplicate_call_rate": _duplicate_rate(rows),  # T-039 guard metric
         "scenarios": by,
     }
 
@@ -378,6 +389,7 @@ def regrade(rows: list[dict], store: CaseStore) -> list[dict]:
         passed = score(r["scenario"], run, truth if exists else None)
         out.append(
             {**r, "passed": passed, "grounded": run.grounded,
-             "violations": [v.code for v in run.violations]}
+             "violations": [v.code for v in run.violations],
+             "duplicate_calls": run.duplicate_calls}
         )  # fmt: skip
     return out

@@ -49,6 +49,8 @@ agent inference.
 | `uv run orthoagent tools` | print the tool JSON schemas the LLM sees |
 | `uv run orthoagent mcp [--combined]` | serve the tools + grounding gate over MCP stdio (`--extra mcp`; RUNBOOK) |
 | `uv run orthoagent eval-axis --run runs/<id>` | T-026 fragment-axis angle error on the run's D-023 fold |
+| `uv run orthoagent gate-redteam [--teacher 'data/sft-v*/*.jsonl']` | T-077: crafted lies the gate must reject, honest reports it must accept |
+| `~/rsi-harness/plugin/bin/rsi status` | self-improvement loop (D-041): open round, budget, baseline; during a round, files frozen in `.rsi/project.toml` are off limits |
 | `scripts/kaggle/push.sh C.yaml` | run a committed+pushed config on Kaggle |
 
 ## Engineering rules (how we work, not bureaucracy)

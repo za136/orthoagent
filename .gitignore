@@ -12,3 +12,6 @@ __pycache__/
 *.gguf
 .env
 scripts/kaggle/build/
+
+# RSI harness scratch: scoreboards, verdicts, open iteration (T-078)
+.rsi/state/

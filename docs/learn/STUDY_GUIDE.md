@@ -254,6 +254,8 @@ orthoagent/
 ├── AGENTS.md / CLAUDE.md / GEMINI.md   ← instructions for AI coding agents (CLAUDE/GEMINI just point to AGENTS)
 ├── README.md                           ← front page
 ├── pyproject.toml, uv.lock             ← Python project + exact dependency versions (managed by `uv`)
+├── .rsi/                               ← self-improvement records (D-041): project.toml (what "better" means)
+│                                         ledger.jsonl (every round) · lessons.md · state/ (scratch, not in git)
 │
 ├── src/orthoagent/                     ← ALL the real code (see Part 2 for the layers)
 │   ├── cli.py                          ← every `orthoagent <command>` lives here (~30 commands)
@@ -273,6 +275,7 @@ orthoagent/
 │   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
 │                   calibration.py · compare.py (DeLong test) · axis_eval.py · sft.py (training data for the LLM)
+│                   gate_redteam.py + gate_redteam_cases.py (lies the gate must catch, honest text it must pass)
 │
 ├── configs/                            ← one YAML = one experiment (never edit one that has runs; copy it)
 │   ├── fracture/   e.g. fa_cls_r18.yaml (FracAtlas classifier, ResNet18), graz_axis_unet_r18_f0..f4.yaml
@@ -310,6 +313,7 @@ orthoagent/
 | "What does this term mean?" (short) | `docs/GLOSSARY.md`, or Part 9 below |
 | "What did others already build?" | `docs/PRIOR_ART.md` |
 | "Ideas for later?" | `docs/IDEAS.md` |
+| "What did the self-improvement loop try, and keep?" | `rsi report` (or `.rsi/ledger.jsonl`, `.rsi/lessons.md`); the harness itself lives in `~/rsi-harness` |
 | "Which way next, and why?" | `docs/reviews/` (dated direction reviews with the reasoning) |
 | "How do people and agents use it?" | `docs/DEPLOYMENT.md` (website in-browser, local MCP, MedOS contracts) |
 | "Why does the project exist?" | `docs/VISION.md` |
@@ -413,6 +417,8 @@ flowchart LR
 - `eval-scenarios` (T-032): nasty tests — prompt injection, tool errors, unknown cases,
   distractor tools, paraphrases.
 - `regrade`: re-score old conversations with a newer gate, without needing a GPU again.
+- `gate-redteam` (T-077): tests the **gate itself**. It writes crafted lies, one per gate rule,
+  that the gate must reject, and honest re-phrasings it must accept.
 
 **The decision grid** — which cell is weak tells us what to work on:
 
@@ -439,6 +445,26 @@ optional next: RFT = let the student try many times, keep runs the gate passes, 
 <details><summary>2. What are the 3 kinds of backend?</summary>Rule (no AI baseline/teacher), Scripted (tests), OpenAI-compatible (a real LLM).</details>
 <details><summary>3. In the grid, what does "base LLM + oracle tools" measure?</summary>How much the LLM's own reasoning costs us, with perfect tools — if it's clearly worse than the rule baseline, fine-tuning is justified (D-005).</details>
 <details><summary>4. What is GGUF and why do we want it?</summary>A file format for compressed (quantized) LLMs that llama.cpp runs. It lets the fine-tuned model run offline on the 16 GB laptop.</details>
+
+### The loop around the flows: self-improvement (RSI) 🔁
+
+🧠 **Analogy:** a student who grades their own exam will be tempted to cheat. So the exam is
+locked in a drawer (frozen evals), a machine does the grading (the deterministic judge), and
+the student writes down the plan before studying (pre-registration). The harness
+(`~/rsi-harness`, D-041) does exactly this for code changes.
+
+```
+ measure ─► write the hypothesis down ─► change the code (test first) ─► judge ─► KEEP or REVERT
+    ▲                                                                              │
+    └──────────────────────────── new baseline + a lesson ◄────────────────────────┘
+```
+
+- **Two kinds of round.** An *eval* round raises the bar: it adds tests the code fails today.
+  An *improve* round clears the bar. One round never does both.
+- **Guards** must not get worse (tests, pass rates, repeated calls...). **Targets** must rise.
+- **Budget:** 3 rounds per session, and then a human looks.
+- **Why so strict?** T-039 showed it: a loop amplifies whatever its checker cannot see. The
+  filter only checked pass/fail, so wasted tool calls grew from 3 to 160 of 400 runs.
 
 ---
 
@@ -492,7 +518,7 @@ flowchart LR
 
 ## Part 8 — Where we are now
 
-_(Snapshot 2026-12-14. The live version is always `docs/HANDOFF.md`.)_
+_(Snapshot 2026-12-16. The live version is always `docs/HANDOFF.md`.)_
 
 **Done ✅:** Phase 0 skeleton · real fracture classifier, detector, segmenter · real angle
 measurement that beats the published paper · knee 3D segmentation, thickness tool, KL grader ·
@@ -500,7 +526,12 @@ knee agent · MCP server · calibration of probabilities · base-LLM comparison 
 scored (T-038: it **failed** its pass test; v2 is still the best fine-tuned model) · the ulna
 fix (A-x15: ulnae measured 10 → 18 of 30, D-036).
 
-**Running 🔄:** one rejection-sampling round (T-039, Colab L4).
+**Judged ⚖️:** the rejection-sampling round (T-039) **failed**: the model learned to repeat
+tool calls. SFT v2 is served, and the LLM is now frozen (D-037).
+
+**New 🆕 (session 11):** the self-improvement harness (D-041). Its first session taught the
+gate to check *which bone or curve* a number belongs to inside the impression (T-074), and
+pinned three new holes for the next session (T-079).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
@@ -666,6 +697,10 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Claim check | a test that every number or fact in a text matches a tool output (our gate is one) |
 | Grammar-constrained decoding (GBNF) | the model may only pick tokens that keep the output valid against a schema |
 | Negation detection | noticing "no" or "denies" before a symptom, so "denies X" is not read as X (NegEx is the classic method) |
+| Red-team (must-reject / must-accept) | attack your own checker: crafted lies it must reject, and honest texts it must still accept |
+| False reject | the gate refuses an honest report; as bad as letting a lie through, just in the other direction |
+| Entity attribution | which thing a number belongs to: "ulna 14.2°" claims the ulna has 14.2° (`ENTITY_MISMATCH`, T-074) |
+| Duplicate call | calling the same tool with the same arguments again after it already worked: a wasted turn (T-039) |
 
 ### 🛠️ Engineering & infra
 | Term | Plain meaning |
@@ -693,6 +728,15 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Windowing (VOI LUT) | which grey range of a 12/16-bit X-ray is shown as black to white; a bad window hides the bone |
 | PixelSpacing vs ImagerPixelSpacing | mm per pixel at the patient vs at the detector; the detector value overstates bone size by roughly 5–15% |
 | Parity test | a test that two implementations (Python vs TypeScript, PyTorch vs ONNX) give the same answer |
+| RSI (recursive self-improvement) | a loop where the system improves itself: measure, change, judge, keep or revert, repeat |
+| Pre-registration | writing the hypothesis and the success metric down (in a commit) BEFORE doing the work |
+| Deterministic judge | code, not a person or an LLM, that decides KEEP / REVERT from the numbers, the same way every time |
+| Guard metric / target metric | guard = must not get worse; target = what the round tries to improve |
+| Goodhart's law | "when a measure becomes a target, it stops being a good measure": the reason for guards and frozen evals |
+| Frozen / append-only file | frozen = may not change during a round; append-only = may only grow (the bar only rises) |
+| Known gaps | tests the code is known to fail, listed by name; the list may only shrink (`KNOWN_GAPS`) |
+| Hash-chained ledger | a log where each entry contains the fingerprint of the previous one, so a silent edit breaks the chain |
+| Session budget | the most rounds a self-improvement session may run before a human looks (3 here) |
 
 ---
 
