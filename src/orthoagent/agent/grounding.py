@@ -28,10 +28,15 @@ to call and how to phrase things; it may not invent a number. Rules:
                           is another entity's value ("ulna 14.2°" when 14.2° is the radius,
                           T-074). Clauses end at . ; , and a clause naming several entities is
                           judged only if and/but/while/whereas split it into parts with exactly
-                          one entity and a number each; otherwise it is ambiguous and skipped
+                          one entity and a number each; otherwise it is ambiguous and skipped.
+                          T-079: a bare label ("Radius," "The main curve,") owns the comma
+                          clauses after it up to the first number; a sentence with
+                          "respectively" pairs its entity mentions with its numbers by position,
+                          and when the two counts differ none of its numbers is attributed
 
 'Rounding of' means: equal to the tool value rounded to 0-4 decimals (23.47 -> 23.5 or 23 ok;
-24 not ok). Small integers equal to the number of findings are allowed in the text (counts).
+24 not ok). Small integers equal to the number of findings are allowed in the text (counts),
+unless a unit follows them: "2°" is an angle, whatever the count (T-079).
 """
 
 from __future__ import annotations
@@ -132,8 +137,12 @@ def _named_bones(region: str, bones: Iterable[str]) -> set[str]:
 
 # T-074: curve words; a bone or curve is an entity only where a tool measured it.
 _CURVE_WORDS = {"main": ("main", "major"), "proximal": ("proximal",), "distal": ("distal",)}
-_CLAUSE_END = re.compile(r"[.!?](?=\s|$)|[;,\n]")
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)|[;\n]")
+_COMMA = re.compile(",")
 _JOINER = re.compile(r"\s(?:and|but|while|whereas)\s", re.I)
+_RESPECTIVELY = re.compile(r"\brespectively\b", re.I)
+# T-079: words a bare entity label may carry besides the entity's own name ("The left radius,").
+_LABEL_WORDS = {"the", "a", "an", "left", "right", "bone", "curve"}
 
 
 def _entity_values(outputs: list[Mapping]) -> dict[str, list[float]]:
@@ -150,26 +159,74 @@ def _entity_values(outputs: list[Mapping]) -> dict[str, list[float]]:
     return ents
 
 
+def _entity_words(entity: str) -> tuple[str, ...]:
+    kind, name = entity.split(":", 1)
+    return _BONE_WORDS.get(name, (name.lower(),)) if kind == "bone" else _CURVE_WORDS[name]
+
+
 def _entities_named(text: str, ents: Mapping[str, list[float]]) -> set[str]:
     words = set(re.findall(r"[a-z]+", text.lower()))
-    out = set()
-    for e in ents:
-        kind, name = e.split(":", 1)
-        names = _BONE_WORDS.get(name, (name.lower(),)) if kind == "bone" else _CURVE_WORDS[name]
-        if words & set(names):
-            out.add(e)
-    return out
+    return {e for e in ents if words & set(_entity_words(e))}
 
 
 def _entity_spans(text: str, ents: Mapping[str, list[float]]) -> list[tuple[int, int, str]]:
-    """(start, end, entity) of every clause part that names exactly one entity."""
+    """(start, end, entity): the stretches of text whose numbers belong to one entity."""
     spans: list[tuple[int, int, str]] = []
-    bounds = [0, *(m.end() for m in _CLAUSE_END.finditer(text)), len(text)]
+    bounds = [0, *(m.end() for m in _SENTENCE_END.finditer(text)), len(text)]
+    for a, b in zip(bounds, bounds[1:], strict=False):
+        if _RESPECTIVELY.search(text, a, b):
+            spans += _respectively_spans(text, a, b, ents)
+        else:
+            spans += _clause_spans(text, a, b, ents)
+    return spans
+
+
+def _respectively_spans(
+    text: str, a: int, b: int, ents: Mapping[str, list[float]]
+) -> list[tuple[int, int, str]]:
+    """T-079: "Radius and ulna: 14.2° and 3.1° respectively" pairs by position: the i-th entity
+    mention owns the i-th number. Unequal counts leave the pairing unknown: nothing is owned."""
+    mentions = [
+        e
+        for w in re.finditer(r"[a-z]+", text[a:b].lower())
+        for e in ents
+        if w.group() in _entity_words(e)
+    ]
+    numbers = list(_NUMBER.finditer(text, a, b))
+    if len(mentions) < 2 or len(mentions) != len(numbers):
+        return []
+    return [(n.start(), n.end(), e) for e, n in zip(mentions, numbers, strict=True)]
+
+
+def _is_label(clause: str, entity: str) -> bool:
+    """A clause that only names the entity ("Radius," "The main curve,"), with no predicate."""
+    words = set(re.findall(r"[a-z]+", clause.lower()))
+    return not words - set(_entity_words(entity)) - _LABEL_WORDS
+
+
+def _clause_spans(
+    text: str, start: int, end: int, ents: Mapping[str, list[float]]
+) -> list[tuple[int, int, str]]:
+    """Clauses of one sentence end at commas. A clause naming one entity owns its numbers; a
+    bare label also owns the unnamed clauses after it, up to the first one with a number."""
+    spans: list[tuple[int, int, str]] = []
+    bounds = [start, *(m.end() for m in _COMMA.finditer(text, start, end)), end]
+    label: tuple[int, str] | None = None  # (start, entity) of a bare label awaiting its number
     for a, b in zip(bounds, bounds[1:], strict=False):
         clause = text[a:b]
         named = _entities_named(clause, ents)
+        has_number = _NUMBER.search(clause) is not None
+        if label is not None and not named:
+            if has_number:
+                spans.append((label[0], b, label[1]))
+                label = None
+            continue
+        label = None
         if len(named) == 1:
-            spans.append((a, b, next(iter(named))))
+            entity = next(iter(named))
+            spans.append((a, b, entity))
+            if not has_number and _is_label(clause, entity):
+                label = (a, entity)
         elif len(named) > 1:
             cuts = [0, *(x for m in _JOINER.finditer(clause) for x in (m.start(), m.end())),
                     len(clause)]  # fmt: skip
@@ -291,7 +348,8 @@ def check_report(
     spans = _entity_spans(text, ents) if ents else []
     for m in _NUMBER.finditer(text):
         val = float(m.group())
-        if val in allowed_counts:
+        suffix = _unit_suffix(text, m.end())
+        if val in allowed_counts and suffix is None:  # a count, not "2°" (T-079)
             continue
         if not any(is_rounding_of(val, s) for s in all_numbers):
             v.append(
@@ -301,7 +359,6 @@ def check_report(
                 )
             )
             continue
-        suffix = _unit_suffix(text, m.end())
         if suffix and not any(
             is_rounding_of(val, s) for s in _values_with_suffix(ok_outputs, suffix)
         ):
