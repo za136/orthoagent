@@ -14,8 +14,11 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 - **RSI (D-041):** the harness is `~/rsi-harness` (a separate local repo, **not pushed**). This
   repo has `.rsi/project.toml` (guards, the target `gate_catch_rate`, frozen and append-only
   evals) and a hash-chained ledger. Session 1 used its budget (3/3), all KEEP:
-  T-074 cases → T-074 `ENTITY_MISMATCH` (red-team 152/152) → three new holes pinned (T-079,
-  red-team now 152/169 on purpose). `rsi report` prints the session; `rsi ledger verify` OK.
+  T-074 cases → T-074 `ENTITY_MISMATCH` (red-team 152/152) → three new holes pinned (T-079).
+  **Session 2 (2026-12-17, branch `rsi/session-20261217`), 3/3, all KEEP:** T-079 closed
+  (169/169) → five older holes pinned (hyphenated '37.9-degree' / '6.7-mm' numbers and '37.9º'
+  were never scanned) → closed: red-team **231/231**, 0 false rejects (112 honest variants,
+  11,264 teacher rows). `rsi report` prints both sessions; `rsi ledger verify` OK.
   A local pre-commit secret scan is installed (`.git/hooks/pre-commit`, P-15 half done).
 - **Session 10 results** (all in docs): T-038 SFT v3 **REJECT** (D-034; 14/18 combined
   failures are `"region": null`); T-031 done (MedGemma nothink weak); A-x15 fold 0: ulna 5 → 6 of
@@ -33,8 +36,10 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 
 1. **Owner:** review session 11 (`rsi report`, LOGBOOK), merge the two branches in order, and
    decide whether `~/rsi-harness` goes to GitHub (it needs a licence first).
-   **Next RSI session = T-079:** `rsi session --max 3`, `rsi baseline`, then improve rounds
-   until `KNOWN_GAPS` in `tests/test_gate_redteam.py` is empty (skill `rsi-loop`).
+   Session 2 waits for review too (`rsi/session-20261217`, stacked on `feat/rsi-t074`).
+   **Next RSI session, after your review:** G-17 first (pin the two known false rejects, then
+   fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
+   `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): T-060 `analyze <file>`
    → T-062 overlays → T-067 ONNX + parity → T-068 golden fixtures → T-069 `web/` package →
    T-070 page on zainlabs-site; T-071 MCP `open_image` + MedOS contracts; T-061 input guard and
