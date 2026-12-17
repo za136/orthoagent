@@ -47,6 +47,7 @@ agent inference.
 | `uv run orthoagent analyze FILE --checkpoint runs/<cls> --detector runs/<det> [--overlay out.png]` | T-060: any PNG/JPG/DICOM (`--extra dicom`) through our models, the tools and the gate; JSON out; T-062: `--overlay` draws the receipts; T-067: `--runtime onnx` runs the ONNX files (no torch) |
 | `uv run orthoagent export-onnx --run runs/<id>` | T-067: the run as ONNX files (`--extra onnx`): float32 + weight-only fp16/int8 + `manifest.json`, into `runs/<id>/onnx/` |
 | `uv run orthoagent onnx-check --checkpoint runs/<cls> --detector runs/<det> --variants fp32,fp16w,int8w` | T-067: PyTorch vs the ONNX files on the real test split (`--axis-model runs/<axis>` for the angles); exit 0 = every variant passes D-044 |
+| `uv run orthoagent golden [--check]` | T-068: write (or compare) `tests/golden/`, the input → output cases the TypeScript port must reproduce |
 | `uv run orthoagent eval-agent --n 50 [--checkpoint runs/<id>]` | score an agent; `--checkpoint` swaps the oracle for our model |
 | `uv run orthoagent synth --out s.png` | eyeball synthetic X-rays |
 | `uv run orthoagent tools` | print the tool JSON schemas the LLM sees |
@@ -96,10 +97,10 @@ src/orthoagent/
   train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train) · export.py (a run → ONNX files)
   tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools; PyTorch or ONNX runtime) · heads.py (raw outputs → numbers, numpy) · receipts.py (geometry behind each number, drawn on the image)
   agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate)
-  evals/      agent_eval.py (agent vs ground truth) · onnx_parity.py (PyTorch vs ONNX, case by case)
+  evals/      agent_eval.py (agent vs ground truth) · onnx_parity.py (PyTorch vs ONNX, case by case) · golden.py (fixtures for the TS port)
   cli.py      `orthoagent ...`
 configs/      YAML experiments (configs/fracture/, later configs/knee/)
 scripts/      verify.sh · smoke.sh · kaggle/{push.sh, run.py}
-tests/        one file per area; test_architecture.py enforces layers
+tests/        one file per area; test_architecture.py enforces layers; golden/ = the T-068 fixtures
 docs/         see "Start every session" above
 ```

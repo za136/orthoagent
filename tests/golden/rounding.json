@@ -1,0 +1,50 @@
+{
+ "family": "rounding",
+ "version": 1,
+ "python": [
+  "builtins.round"
+ ],
+ "notes": [
+  "ndigits null: round to an integer, an exact half to the even one (2.5 -> 2, 3.5 -> 4).",
+  "ndigits n: Python's round(x, n) on the double's exact value; an exact tie (only when representable, e.g. 12.25 or 0.125) goes to the even digit: 12.25 -> 12.2. JavaScript's Math.round and toFixed round ties up (12.3): a port needs its own round.",
+  "Near ties are not ties: 2.675 is 2.67499999... -> 2.67; 0.05 is 0.0500000...03 -> 0.1.",
+  "The tools round with it: probabilities to 4 decimals, angles to 2, pixels to 1; Letterbox.fit rounds the scaled size with ndigits null."
+ ],
+ "cases": [
+{"name": "round(0.5)", "function": "round", "args": {"x": 0.5, "ndigits": null}, "expected": 0, "tol": 0.0},
+{"name": "round(1.5)", "function": "round", "args": {"x": 1.5, "ndigits": null}, "expected": 2, "tol": 0.0},
+{"name": "round(2.5)", "function": "round", "args": {"x": 2.5, "ndigits": null}, "expected": 2, "tol": 0.0},
+{"name": "round(-0.5)", "function": "round", "args": {"x": -0.5, "ndigits": null}, "expected": 0, "tol": 0.0},
+{"name": "round(-2.5)", "function": "round", "args": {"x": -2.5, "ndigits": null}, "expected": -2, "tol": 0.0},
+{"name": "round(3.5)", "function": "round", "args": {"x": 3.5, "ndigits": null}, "expected": 4, "tol": 0.0},
+{"name": "round(268.8)", "function": "round", "args": {"x": 268.8, "ndigits": null}, "expected": 269, "tol": 0.0},
+{"name": "round(4.48)", "function": "round", "args": {"x": 4.48, "ndigits": null}, "expected": 4, "tol": 0.0},
+{"name": "round(12.25, 1)", "function": "round", "args": {"x": 12.25, "ndigits": 1}, "expected": 12.2, "tol": 0.0},
+{"name": "round(12.35, 1)", "function": "round", "args": {"x": 12.35, "ndigits": 1}, "expected": 12.3, "tol": 0.0},
+{"name": "round(0.05, 1)", "function": "round", "args": {"x": 0.05, "ndigits": 1}, "expected": 0.1, "tol": 0.0},
+{"name": "round(0.25, 1)", "function": "round", "args": {"x": 0.25, "ndigits": 1}, "expected": 0.2, "tol": 0.0},
+{"name": "round(0.75, 1)", "function": "round", "args": {"x": 0.75, "ndigits": 1}, "expected": 0.8, "tol": 0.0},
+{"name": "round(-0.25, 1)", "function": "round", "args": {"x": -0.25, "ndigits": 1}, "expected": -0.2, "tol": 0.0},
+{"name": "round(2.675, 1)", "function": "round", "args": {"x": 2.675, "ndigits": 1}, "expected": 2.7, "tol": 0.0},
+{"name": "round(1e-09, 1)", "function": "round", "args": {"x": 1e-09, "ndigits": 1}, "expected": 0.0, "tol": 0.0},
+{"name": "round(-1e-09, 1)", "function": "round", "args": {"x": -1e-09, "ndigits": 1}, "expected": -0.0, "tol": 0.0},
+{"name": "round(123.45, 1)", "function": "round", "args": {"x": 123.45, "ndigits": 1}, "expected": 123.5, "tol": 0.0},
+{"name": "round(99.95, 1)", "function": "round", "args": {"x": 99.95, "ndigits": 1}, "expected": 100.0, "tol": 0.0},
+{"name": "round(448.0, 1)", "function": "round", "args": {"x": 448.0, "ndigits": 1}, "expected": 448.0, "tol": 0.0},
+{"name": "round(0.125, 2)", "function": "round", "args": {"x": 0.125, "ndigits": 2}, "expected": 0.12, "tol": 0.0},
+{"name": "round(0.375, 2)", "function": "round", "args": {"x": 0.375, "ndigits": 2}, "expected": 0.38, "tol": 0.0},
+{"name": "round(-0.125, 2)", "function": "round", "args": {"x": -0.125, "ndigits": 2}, "expected": -0.12, "tol": 0.0},
+{"name": "round(2.675, 2)", "function": "round", "args": {"x": 2.675, "ndigits": 2}, "expected": 2.67, "tol": 0.0},
+{"name": "round(1.005, 2)", "function": "round", "args": {"x": 1.005, "ndigits": 2}, "expected": 1.0, "tol": 0.0},
+{"name": "round(6.525, 2)", "function": "round", "args": {"x": 6.525, "ndigits": 2}, "expected": 6.53, "tol": 0.0},
+{"name": "round(6.535, 2)", "function": "round", "args": {"x": 6.535, "ndigits": 2}, "expected": 6.54, "tol": 0.0},
+{"name": "round(89.995, 2)", "function": "round", "args": {"x": 89.995, "ndigits": 2}, "expected": 90.0, "tol": 0.0},
+{"name": "round(5e-05, 4)", "function": "round", "args": {"x": 5e-05, "ndigits": 4}, "expected": 0.0001, "tol": 0.0},
+{"name": "round(0.00015, 4)", "function": "round", "args": {"x": 0.00015, "ndigits": 4}, "expected": 0.0001, "tol": 0.0},
+{"name": "round(0.03125, 4)", "function": "round", "args": {"x": 0.03125, "ndigits": 4}, "expected": 0.0312, "tol": 0.0},
+{"name": "round(0.84125, 4)", "function": "round", "args": {"x": 0.84125, "ndigits": 4}, "expected": 0.8413, "tol": 0.0},
+{"name": "round(0.99995, 4)", "function": "round", "args": {"x": 0.99995, "ndigits": 4}, "expected": 1.0, "tol": 0.0},
+{"name": "round(0.999999999999, 4)", "function": "round", "args": {"x": 0.999999999999, "ndigits": 4}, "expected": 1.0, "tol": 0.0},
+{"name": "round(0.5, 4)", "function": "round", "args": {"x": 0.5, "ndigits": 4}, "expected": 0.5, "tol": 0.0}
+ ]
+}

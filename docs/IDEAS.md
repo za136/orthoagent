@@ -136,6 +136,13 @@ Add anything you discover while working, with one line on why it matters.
     it at its next retrain, before knee X-ray files go through `analyze`.
   - A VOI LUT whose descriptor says 16 bits but holds 12-bit values (a known vendor quirk)
     would come out dark: normalise by the LUT's own maximum if a real file shows it.
+- **A-x19 Golden fixture follow-ups (T-068, D-045):**
+  - Fixtures for what T-069 ports next: the rule report text (agent layer), the receipts, and
+    the DICOM pixel reader (pixels and spacing only).
+  - Local end-to-end goldens: `analyze` JSON for a few public files with the real ONNX files,
+    compared in the browser. They need the models, so they stay out of git.
+  - An axis within about 1e-16 of horizontal can flip its endpoint order between
+    implementations. If a real image ever hits it, compare the axes as unordered pairs.
 - **A-x18 Smaller model files for the page (T-067 follow-ups, D-044):**
   - **A dead band, pre-registered before the next check:** "no flip of a case farther than d
     from the threshold", with d set from the variant's own |Δp| bound. Today's rule (zero flips)

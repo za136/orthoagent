@@ -195,3 +195,28 @@ def test_mask_axis_uses_pixel_centres_like_line_masks_and_fit_axis():
     p0, p1 = mask_axis(m)
     assert p0[0] == pytest.approx(20.0, abs=1e-9) and p1[0] == pytest.approx(20.0, abs=1e-9)
     np.testing.assert_allclose(np.array([p0, p1]), np.array(fit_axis(m)), atol=1e-9)
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+@pytest.mark.parametrize(
+    "line, first_end",
+    [(((12.0, 50.0), (30.0, 8.0)), "upper"), (((10.0, 20.0), (50.0, 20.0)), "left")],
+)
+def test_axis_endpoints_do_not_depend_on_the_eigen_solver_sign(monkeypatch, sign, line, first_end):
+    """T-068: LAPACK may return either sign of the principal eigenvector, and a port's 2 x 2
+    solver its own. The upper end comes first (the left end for an exactly horizontal axis), so
+    golden fixtures, receipts and overlays agree on every machine."""
+    from orthoagent.data.fracture_axes import mask_axis
+    from orthoagent.tools.geometry import fit_axis
+
+    m = line_masks([FragmentAxis("radius", "proximal", *line)], 64, 1.5)[0]
+    real = np.linalg.eigh
+    monkeypatch.setattr(np.linalg, "eigh", lambda a: (lambda w, v: (w, sign * v))(*real(a)))
+    d = principal_direction(m)
+    (x0, y0), (x1, y1) = fit_axis(m)
+    q0, q1 = mask_axis(m)
+    if first_end == "upper":
+        assert d[1] > 0 and y0 < y1
+    else:
+        assert d[1] == 0 and d[0] > 0 and y0 == y1 and x0 < x1
+    np.testing.assert_allclose([q0, q1], [(x0, y0), (x1, y1)], atol=1e-9)

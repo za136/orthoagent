@@ -79,3 +79,19 @@
   float32 when the model loads. The arithmetic stays float32; only the download shrinks.
   **Per-channel scale**: each output channel's weights get their own step size, so a channel
   of small weights is not crushed by a neighbour with large ones.
+- **Golden fixtures** (T-068): saved "input → expected output" cases written by the trusted
+  code (Python), which a second implementation (the browser's TypeScript) must reproduce, each
+  within a stated tolerance. If the two drift apart, a test fails.
+- **Round half to even** ("banker's rounding"): an exact tie goes to the even digit, so
+  `round(2.5)` is 2 and `round(12.25, 1)` is 12.2. Python rounds this way; JavaScript's
+  `Math.round` and `toFixed` round ties up (3 and 12.3).
+- **float32 / float64**: numbers stored in 32 or 64 bits (about 7 or 16 significant digits).
+  Networks compute in float32. Since numpy 2, comparing a float32 array with a Python number
+  first rounds that number to float32 (NEP 50), which can include one more pixel than a float64
+  comparison would.
+- **Opening / closing** (morphology): an opening (shrink, then grow) removes specks thinner than
+  the shape used, and a closing (grow, then shrink) fills small holes. scipy counts the
+  outside of the image as empty, so a closing also strips pixels on the image edge.
+- **Eigenvector sign**: a principal direction is only defined up to its sign (v and -v are the
+  same line). Which sign a solver returns is arbitrary, so we turn the direction to point down
+  the image, and an axis's first endpoint is always its upper end.

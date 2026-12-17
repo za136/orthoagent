@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`, T-062 receipts, T-067 ONNX)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`, T-062 receipts, T-067 ONNX, T-068 golden fixtures)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
@@ -9,9 +9,10 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   commit SHAs):** #12 `fix/agy-review-cleanup` (T-076, D-040) → #13 `feat/rsi-t074` (T-039
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
   #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
-  #18 `feat/t067-onnx` (T-067, D-044). After each merge, retarget the next PR to `main`.
+  #18 `feat/t067-onnx` (T-067, D-044) → #19 `feat/t068-golden` (T-068, D-045). After each
+  merge, retarget the next PR to `main`.
   **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
-  scipy, so 11 tests failed on a fresh clone. **Merge it after #18.** It conflicts with the
+  scipy, so 11 tests failed on a fresh clone. **Merge it after the stack (#19).** It conflicts with the
   stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
   same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
   Checked 2026-12-17 on #18's head: a fresh `--extra torch` install gives 308 passed, 22 skipped,
@@ -32,6 +33,14 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   FracAtlas test cases; angles identical on fold 0). fp16w passes for the axis model only (the
   fracture models flip one case sitting 0.00002 above the threshold); int8w fails both. The
   three served runs are already exported locally.
+- **T-068 is done (D-045):** `orthoagent golden` writes `tests/golden/`: 7 families, 124 cases
+  that the TypeScript port must reproduce. `tests/test_golden.py` fails when the code moves a
+  number without regenerating the files.
+  - The post-processing now lives in pure functions: `heads.detector_boxes`, `fuse_fracture`,
+    `axis_bones`; `xray_tools.fracture_output`, `bone_output`.
+  - The fixtures pin five traps a port would fall into: Python's round, float32 thresholds,
+    scipy's edge erosion, the tie rules, and the axis endpoint order. The endpoint order came
+    from LAPACK; it is now fixed: upper end first.
 - **No GPU job is running** and no Colab session is open (checked 2026-12-16). The `oa-rft`
   round finished; **T-039 is REJECT** against v3, base and v2 (docs/experiments/T-039.md).
   Under D-037 item 4, **SFT v2 with the combined prompt is the served student**, and the LLM
@@ -66,9 +75,13 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
    fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
    `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
-   ~~T-062~~ ✅ → ~~T-067~~ ✅ → **T-068 golden fixtures (next: `tools/heads.py` and the
-   geometry tools write input → output JSON for the TS port)** → T-069 `web/` package (it
-   also measures browser timing, moved from T-067) → T-070 page on zainlabs-site; T-071 MCP
+   ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**:
+   - TypeScript + Vitest + onnxruntime-web, run against `tests/golden/`;
+   - it also measures browser timing (moved from T-067);
+   - this laptop has node 26 and npm, but no pnpm and no browser for headless tests;
+   - it must settle Pillow's resampler (D-045).
+
+   Then T-070, the page on zainlabs-site; T-071 MCP
    `open_image` + MedOS contracts (on `FileCaseStore`, the receipts list and `--runtime onnx`);
    T-061 input guard (with the A-x16 cases) and T-064 ± bands before any public page. T-073..T-075 from the agy review (D-040; T-076 cleanup
    done on branch `fix/agy-review-cleanup`). T-072 release register any time (the axis model is

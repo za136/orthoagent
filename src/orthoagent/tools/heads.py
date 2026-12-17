@@ -2,16 +2,24 @@
 
     PyTorch ──────┐
                   ├─► raw heads ─► softmax · sigmoid · centernet_peaks ─► probabilities, boxes
-    ONNX Runtime ─┘                (this file; the browser port mirrors it, T-068)
+    ONNX Runtime ─┘                detector_boxes · fuse_fracture       (the served decision)
+                                   axis_bones                           (axes and angles)
 
 Both runtimes only run the network, so their tool outputs agree whenever their heads agree.
 `centernet_peaks` is the training decoder (`models.dense.decode_centernet`) for one image, held
 to it by tests/test_heads.py. Ties go to the first pixel in reading order (row by row).
+The browser port (T-069) mirrors this file; the golden fixtures (T-068, tests/golden/) hold it
+to these functions case by case.
 """
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
+
+from orthoagent.data.fracture_axes import predicted_bones
+from orthoagent.data.letterbox import Letterbox
 
 
 def softmax(z: np.ndarray, axis: int = -1) -> np.ndarray:
@@ -52,3 +60,64 @@ def centernet_peaks(
     cx, cy = (xs + off2[0, idx]) * stride, (ys + off2[1, idx]) * stride
     rows = [cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2, score[idx]]
     return np.stack(rows, 1).astype(np.float32)
+
+
+def detector_boxes(
+    heads: dict[str, np.ndarray], size: int, image_hw: tuple[int, int], k: int = 5
+) -> list[tuple[list[float], float]]:
+    """A CenterNet model's heads for one image (hm [1, 1, s, s], wh and off [1, 2, s, s]) ->
+    the top-k (box_xyxy, score), best first, the box in the image's own pixels. The image
+    reached the size x size model through Letterbox.fit(image_hw, (size, size))."""
+    stride = size // heads["hm"].shape[-1]
+    det = centernet_peaks(heads["hm"][0], heads["wh"][0], heads["off"][0], k=k, stride=stride)
+    lb = Letterbox.fit(image_hw, (size, size))
+    return [(lb.box_to_original([float(v) for v in d[:4]]), float(d[4])) for d in det]
+
+
+def fuse_fracture(
+    p_cls: float,
+    box: list[float],
+    p_det: float,
+    threshold: float,
+    calibration: dict | None = None,
+) -> dict:
+    """The served detect_fracture decision (D-016, T-049): fused score = mean(classifier
+    probability, detector peak score), compared with the operating point `threshold`. The box
+    is kept only for a fracture. A Platt calibration ({"a", "b", ...}) changes the reported
+    probability only: `raw_probability` keeps the fused score that made the decision."""
+    prob = (p_cls + p_det) / 2
+    present = prob >= threshold
+    out = {"fracture_present": present, "probability": prob, "box_xyxy": box if present else None}
+    if calibration is not None:
+        a, b = float(calibration["a"]), float(calibration["b"])
+        q = min(max(prob, 1e-12), 1 - 1e-12)  # the clip of evals.calibration._logit
+        out["probability"] = 1 / (1 + math.exp(-(a * math.log(q / (1 - q)) + b)))
+        out["raw_probability"] = prob
+        out["calibration"] = {
+            "method": "platt",
+            "a": a,
+            "b": b,
+            "threshold": threshold,
+            "fitted_on": calibration.get("fitted_on"),
+            "n": calibration.get("n"),
+            "applies_to": "probability",
+        }
+    return out
+
+
+def axis_bones(
+    prob: np.ndarray, image_hw: tuple[int, int], threshold: float = 0.5, rel: float | None = None
+) -> dict[str, dict]:
+    """An axis model's probabilities ([len(CHANNELS), S, S], the sigmoid of its logits) for an
+    image that reached it through Letterbox.fit(image_hw, (S, S)) -> per bone, as
+    fracture_axes.predicted_bones, with the axes in the image's own pixels. The post-processing
+    runs at the model's size (its thresholds and line widths were chosen there); a letterbox
+    keeps angles."""
+    lb = Letterbox.fit(image_hw, prob.shape[-2:])
+    out = predicted_bones(prob, threshold, rel)
+    for d in out.values():
+        for key in ("proximal_axis", "distal_axis"):
+            if d.get(key) is not None and not lb.identity:
+                p0, p1 = lb.to_original(np.asarray(d[key], np.float64))
+                d[key] = (tuple(p0), tuple(p1))
+    return out

@@ -27,13 +27,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from pathlib import Path
 
 import numpy as np
 
 from orthoagent.data.letterbox import Letterbox
-from orthoagent.tools.heads import centernet_peaks, sigmoid, softmax
+from orthoagent.tools.heads import axis_bones, detector_boxes, fuse_fracture, sigmoid, softmax
 from orthoagent.tools.xray_tools import Case
 
 RUNTIMES = ("torch", "onnx", "onnx-fp16w", "onnx-int8w")  # onnx = the float32 file
@@ -234,12 +233,8 @@ class DetectorFracturePredictor:
         self, case: Case, k: int = 5, heads: dict | None = None
     ) -> list[tuple[list[float], float]]:
         """Top-k (box_xyxy in the case image's pixels, score), best first."""
-        size = self.cfg.data.image_size
         h = heads if heads is not None else self.heads(case)
-        stride = size // h["hm"].shape[-1]
-        det = centernet_peaks(h["hm"][0], h["wh"][0], h["off"][0], k=k, stride=stride)
-        lb = Letterbox.fit(case.image.shape, (size, size))
-        return [(lb.box_to_original([float(v) for v in d[:4]]), float(d[4])) for d in det]
+        return detector_boxes(h, self.cfg.data.image_size, case.image.shape, k)
 
     def predict(self, case: Case, heads: dict | None = None) -> dict:
         box, score = self.boxes(case, k=1, heads=heads)[0]
@@ -310,29 +305,7 @@ class EnsemblePredictor:
                     for m in ("cls", "det")}  # fmt: skip
             p_cls = self.classifier.probability(case, heads=part["cls"])
             box, p_det = self.detector.boxes(case, k=1, heads=part["det"])[0]
-        prob = (p_cls + p_det) / 2
-        present = prob >= self.threshold
-        out = {
-            "fracture_present": present,
-            "probability": prob,
-            "box_xyxy": box if present else None,
-        }
-        if self._calibration is not None:
-            cal = self._calibration
-            q = min(max(prob, 1e-12), 1 - 1e-12)  # the clip of evals.calibration._logit
-            z = math.log(q / (1 - q))
-            out["probability"] = 1 / (1 + math.exp(-(float(cal["a"]) * z + float(cal["b"]))))
-            out["raw_probability"] = prob
-            out["calibration"] = {
-                "method": "platt",
-                "a": float(cal["a"]),
-                "b": float(cal["b"]),
-                "threshold": self.threshold,
-                "fitted_on": cal.get("fitted_on"),
-                "n": cal.get("n"),
-                "applies_to": "probability",
-            }
-        return out
+        return fuse_fracture(p_cls, box, p_det, self.threshold, self._calibration)
 
 
 class ModelKneeSegmenter:
@@ -461,17 +434,6 @@ class ModelAxisSegmenter:
         return sigmoid((heads if heads is not None else self.heads(case))["logits"])[0]
 
     def bones(self, case: Case, heads: dict | None = None) -> dict[str, dict]:
-        """Per bone, axes in the case image's pixels. Post-processing runs at the model's size
-        (its thresholds and line widths were chosen there); a letterbox keeps angles."""
-        from orthoagent.data.fracture_axes import predicted_bones
-
-        size = self.cfg.data.image_size
+        """Per bone, axes in the case image's pixels (heads.axis_bones)."""
         prob = self.probabilities(case, heads)
-        lb = Letterbox.fit(case.image.shape, (size, size))
-        out = predicted_bones(prob, self.threshold, self.rel)
-        for d in out.values():
-            for key in ("proximal_axis", "distal_axis"):
-                if d.get(key) is not None and not lb.identity:
-                    p0, p1 = lb.to_original(np.asarray(d[key], np.float64))
-                    d[key] = (tuple(p0), tuple(p1))
-        return out
+        return axis_bones(prob, case.image.shape, self.threshold, self.rel)
