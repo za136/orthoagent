@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`, T-062 receipts)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
@@ -8,7 +8,8 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   **Open PRs, a stack; merge in this order, each with a merge commit (the RSI ledger records
   commit SHAs):** #12 `fix/agy-review-cleanup` (T-076, D-040) → #13 `feat/rsi-t074` (T-039
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
-  #16 `feat/t060-analyze-file` (T-060, D-042). After each merge, retarget the next PR to `main`.
+  #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043). After
+  each merge, retarget the next PR to `main`.
   **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
   scipy, so 11 tests failed on a fresh clone. It conflicts with #16 only in `pyproject.toml` /
   `uv.lock` (re-lock) and its new test needs `pydicom` added to `OPTIONAL` (extra `dicom`).
@@ -18,6 +19,9 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   pixels bit for bit (4,024/4,024 FracAtlas, 400/400 GRAZ), ~6 s on the laptop CPU. On public
   files it was grounded but sometimes wrong: a close-up film photo missed its fracture, and a
   two-view composite got a cross-view angle (IDEAS A-x16). T-061 must refuse both.
+- **T-062 is done (D-043):** `analyze ... --overlay out.png` draws each number's box or axes
+  on the file, labelled "radius 6.53° [r2]" with the call id the report cites, plus a caution
+  footer. The JSON always carries the same `receipts` list (for T-069 and T-071).
 - **No GPU job is running** and no Colab session is open (checked 2026-12-16). The `oa-rft`
   round finished; **T-039 is REJECT** against v3, base and v2 (docs/experiments/T-039.md).
   Under D-037 item 4, **SFT v2 with the combined prompt is the served student**, and the LLM
@@ -52,10 +56,10 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
    fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
    `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
-   **T-062 overlays (next: tools already return geometry in the file's pixels)** → T-067 ONNX +
-   parity → T-068 golden fixtures → T-069 `web/` package → T-070 page on zainlabs-site; T-071
-   MCP `open_image` + MedOS contracts (on `FileCaseStore`); T-061 input guard (with the A-x16
-   cases) and T-064 ± bands before any public page. T-073..T-075 from the agy review (D-040; T-076 cleanup
+   ~~T-062~~ ✅ → **T-067 ONNX + parity (next)** → T-068 golden fixtures → T-069 `web/`
+   package → T-070 page on zainlabs-site; T-071 MCP `open_image` + MedOS contracts (on
+   `FileCaseStore` and the receipts list); T-061 input guard (with the A-x16 cases) and T-064
+   ± bands before any public page. T-073..T-075 from the agy review (D-040; T-076 cleanup
    done on branch `fix/agy-review-cleanup`). T-072 release register any time (the axis model is
    not public until the Lübeck authors agree).
 3. **Track 2 (GPU):** T-051 AASCE (unblocked by D-038: Kaggle mirror

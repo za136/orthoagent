@@ -272,6 +272,7 @@ orthoagent/
 │   ├── tools/      geometry.py (pure math: angles, axes) · cartilage.py (thickness math) · spine.py (Cobb angles)
 │   │               registry.py (tools → JSON schemas the LLM sees) · xray_tools.py · knee_tools.py
 │   │               predictors.py (our trained models dressed up as tools; each letterboxes for itself)
+│   │               receipts.py (the lines/boxes behind each number, drawn on your image)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
 │   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
@@ -535,17 +536,19 @@ gate to check *which bone or curve* a number belongs to inside the impression (T
 pinned three new holes for the next session (T-079).
 
 **New 🆕 (session 12):** **your own file goes in** (T-060): `orthoagent analyze FILE` reads a
-PNG, JPG or DICOM, and our models see exactly the pixels they were trained on. RSI session 2
-closed T-079 and five older gate holes (231/231). Real public X-rays showed grounded but
-wrong answers, so the input guard (T-061) matters now (IDEAS A-x16).
+PNG, JPG or DICOM, and our models see exactly the pixels they were trained on. **Receipts**
+(T-062): `--overlay` draws the lines and boxes behind every number. RSI session 2 closed
+T-079 and five older gate holes (231/231). Real public X-rays showed grounded but wrong
+answers, and the receipts made one visible at a glance, so the input guard (T-061) matters
+now (IDEAS A-x16).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
 
 **Next 🔜:** two tracks in parallel (D-037).
-- Laptop, **Phase 5 "first user"**: ~~analyse your own image file (T-060)~~ ✅ → draw the
-  lines behind each number (T-062) → refuse images we were not built for (T-061) → a local
-  app (T-063).
+- Laptop, **Phase 5 "first user"**: ~~analyse your own image file (T-060)~~ ✅ → ~~draw the
+  lines behind each number (T-062)~~ ✅ → refuse images we were not built for (T-061) → a
+  local app (T-063).
 - GPU: the spine (T-051 → T-055).
 
 **Blocked ⛔:** T-047 knee MRI findings — the owner must accept the Kaggle competition rules.
@@ -561,7 +564,7 @@ visitor's browser** (the X-ray never leaves their computer); agents use the loca
 MedOS gets JSON contracts.
 
 ```
-today:   your file ─► read + letterbox ─► tools ─► report (numbers cite call ids)   (T-060 ✅)
+today:   your file ─► read + letterbox ─► tools ─► report + overlay with the lines   (T-060, T-062 ✅)
 next:    your file ─► input guard ─► tools ─► report + overlay with the lines ─► local app
                         └─► "unsupported input" (never guess)
 ```
@@ -660,7 +663,7 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | Second look | rerunning the test folds with a setting chosen after seeing them once; reported *next to* the first look, never instead |
 | Sign test | the simplest paired test: count how many cases got better vs worse (9 vs 1 ulnae), and ask how likely that split is by coin flips |
 | Input guard | a first tool that checks the image is the kind a module was built for (modality, body region, view) and refuses otherwise | T-061, D-037 |
-| Visual receipt / overlay | the lines, points or boxes a number was computed from, drawn on the image, so a person can check it by eye | T-062 |
+| Visual receipt / overlay | the lines, points or boxes a number was computed from, drawn on the image, so a person can check it by eye; kept as data first (`receipts()`), drawn second (`render_overlay`) | T-062 |
 | Out-of-distribution (OOD) | input unlike the training data (a chest X-ray given to a wrist model); models still output confident numbers on it | T-061 |
 | Conformal band | an error range per number taken from validation errors, so "12° ± 3°" really holds about 90% of the time | T-064 |
 | Longitudinal comparison | measuring the same patient at two times and reporting the change against a threshold | T-066 |
