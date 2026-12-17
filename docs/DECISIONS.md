@@ -862,3 +862,75 @@ best judgement" before reviewing session 1, so session 2 runs on its own branch
 **Revisit if** a human review rejects something the judge kept. That means a guard is
 missing: add the guard, never override the judge. Revisit also if three rounds per session
 proves too few or too many.
+
+## D-042: T-060 file input: content-hash case ids, cache-parity reading, explicit refusals, and each model letterboxes for itself
+
+**Context.** Until T-060 every entry point took dataset case ids only. `orthoagent analyze
+<file>` must take any PNG, JPG or DICOM, feed the same tools, models and gate, and never guess
+(rule 5). D-040 asked for a rectangular letterbox with an exact round trip and four DICOM
+checks.
+
+**Decision.**
+1. **The case id is `file-` + the first 12 hex of the file's sha256, never its name.** File
+   names often hold patient names, and the id reaches the language model, which may be a remote
+   API, and the report. The same bytes always give the same id.
+2. **Reading matches the training caches exactly** (`data/image_file.py`):
+   - 8-bit images are converted with Pillow `convert("L")`, as the FracAtlas cache was.
+   - 16-bit PNGs keep their own window, the top 8 bits of the depth they use, as the
+     GRAZPEDWRI-DX cache did. A full-range file shifts by 8 and matches its cache; 12-bit data
+     in a 16-bit file shifts by 4 instead of turning black.
+   - The letterbox (`data/letterbox.py`) is the caches' recipe. Checked on the real files:
+     4,024 of 4,024 readable FracAtlas JPEGs and 400 of 400 sampled GRAZ PNGs come out
+     bit-identical to their cache rows.
+   - No EXIF rotation, because the caches did not apply one either.
+3. **What the file path refuses, and how.** Each failure gets an explicit status, never pixels:
+   - `UNREADABLE`: not an image, or a broken file. A truncated JPEG is refused; the cache
+     decoded such files and blanked the tail, but for a user's file that would be a guess.
+     All 59 truncated FracAtlas JPEGs get this status.
+   - `UNSUPPORTED_IMAGE`: multi-frame images, colour DICOM, non-square pixels (angles measured
+     in pixels would be distorted).
+   - `UNSUPPORTED_DICOM_COMPRESSION`: compressed DICOM that no installed decoder can read.
+   - `DICOM_READER_MISSING`: a DICOM without pydicom installed. pydicom is the optional
+     `dicom` extra; PNG and JPG need no extra.
+   - `BLANK_IMAGE`: no contrast at all.
+4. **DICOM pixels:**
+   - The modality LUT (or slope and intercept) comes first.
+   - Then the file's own VOI: the first window (LINEAR, LINEAR_EXACT or SIGMOID) or the VOI
+     LUT sequence. With neither, a p1–p99 window, so that one saturated lead marker cannot
+     crush the bone's contrast.
+   - `MONOCHROME1` is inverted, so bone is always bright.
+   - Only pixels and technical tags are read; patient tags never reach the result.
+5. **Spacing status** (no X-ray tool reports millimetres yet; this is the contract for those
+   that will):
+   - `CALIBRATED_MM`: `PixelSpacing` with a calibration type of GEOMETRY or FIDUCIAL.
+   - `APPROX_DETECTOR_MM`: `ImagerPixelSpacing` (the detector plane, so the anatomy appears
+     5–15% magnified), or `PixelSpacing` of unknown calibration.
+   - `UNCALIBRATED`: no spacing, as with every PNG and JPG.
+6. **Each model letterboxes for itself, and predictors return geometry in the case's own
+   pixels** (`predictors._model_input`):
+   - A cache case is already at the model's size, so nothing changes for it.
+   - A file case keeps its original pixels (scale 1), and each model maps its boxes and axes
+     back to them.
+   - The axis post-processing still runs at the model's size, where its thresholds were chosen.
+   - `_check_size` is gone. A spine model can letterbox to 1024 × 512.
+7. **`analyze` needs one of our models** (`--checkpoint` and/or `--detector`). Oracles need
+   ground truth, and a file has none.
+   - It covers Module A only. `--axis-model` is opt-in, because nothing checks yet that the
+     file is a wrist.
+   - It prints JSON with the image status, every tool call, the report, the gate verdict and a
+     caution line.
+   - Exit codes: 0 grounded, 1 not grounded, 2 refused.
+
+**What the first real files showed** (public Wikimedia Commons images, used locally, not in git):
+- The pipeline works and is fast: grounded reports in about 6 s of wall time on the laptop CPU,
+  including model loading.
+- It also showed the D-037 gap with real files:
+  - A close-up photograph of a wrist film with a distal radius fracture came out "no fracture
+    (probability 0.0322)".
+  - A two-view composite (PA and lateral in one file) got "radius 6.53°" from a proximal axis
+    in the lateral view and a distal axis in the PA view.
+- Both are grounded, and both are wrong. T-061 must refuse both before any public page (IDEAS
+  A-x16).
+
+**Revisit if** a clinician needs EXIF orientation, colour or multi-frame DICOM, or the input
+guard (T-061) shows that a different 16-bit rule serves real exports better.

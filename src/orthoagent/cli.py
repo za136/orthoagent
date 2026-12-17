@@ -6,6 +6,7 @@ run-id       print the run id a config maps to
 synth        write a PNG grid of synthetic X-rays for eyeballing
 tools        print the agent tool schemas (what the LLM sees)
 agent        run the agent on one case and print the report + grounding result
+analyze      T-060: one image file (PNG/JPG/DICOM) -> our models, tools and gate -> JSON
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
@@ -386,6 +387,72 @@ def cmd_agent(args: argparse.Namespace) -> int:
         "GROUNDED" if run.grounded else f"NOT GROUNDED: {[v.model_dump() for v in run.violations]}"
     )
     return 0 if run.grounded else 1
+
+
+ANALYZE_CAUTION = (
+    "Research and education use only, not for diagnosis. Nothing checks yet that the file is a "
+    "radiograph of a region our models know (input guard T-061)."
+)
+
+
+def cmd_analyze(args: argparse.Namespace) -> int:
+    """T-060: one image file through our models, the X-ray tools and the gate; JSON out.
+    Exit 0 grounded, 1 not grounded, 2 the file was refused (its status) or no model given."""
+    import time
+
+    from orthoagent.agent.loop import run_agent
+    from orthoagent.tools.xray_tools import (
+        FileCaseStore,
+        UnavailableFragmentSegmenter,
+        build_xray_registry,
+    )
+
+    if not (args.checkpoint or args.detector):
+        print(
+            "analyze needs our models: --checkpoint RUN (classifier) and/or --detector RUN "
+            "(CenterNet); both together are the D-016 ensemble. A file has no ground truth for "
+            "an oracle.",
+            file=sys.stderr,
+        )
+        return 2
+    t0 = time.perf_counter()
+    store = FileCaseStore()
+    case_id, read = store.add(args.file)
+    out = {
+        "file": args.file,
+        "case_id": case_id,
+        "image": read.info(),
+        "tool_calls": [],
+        "final_text": None,
+        "report": None,
+        "grounded": False,
+        "violations": [],
+        "caution": ANALYZE_CAUTION,
+    }
+    if case_id is not None:
+        if args.axis_model:  # the user says it is a wrist: nothing checks it yet (T-061)
+            from orthoagent.tools.predictors import ModelAxisSegmenter
+
+            seg = ModelAxisSegmenter(args.axis_model, rel=args.axis_rel, device=args.device)
+        else:
+            seg = UnavailableFragmentSegmenter()
+        reg = build_xray_registry(store, _predictor(args)[0], seg)
+        run = run_agent(_backend(args), reg, f"Assess case {case_id}.")
+        out.update(
+            tool_calls=[
+                {"call_id": r.call_id, "tool": r.tool, "args": r.args, "output": r.for_llm()}
+                for r in run.results.values()
+            ],
+            final_text=run.final_text,
+            report=run.report.model_dump() if run.report is not None else None,
+            grounded=run.grounded,
+            violations=[v.model_dump() for v in run.violations],
+        )
+    out["seconds"] = round(time.perf_counter() - t0, 2)
+    print(json.dumps(out, indent=2))
+    if case_id is None:
+        return 2
+    return 0 if out["grounded"] else 1
 
 
 def _knee(args: argparse.Namespace):
@@ -1231,6 +1298,31 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--case", default="synth-test-0001")
     agent_args(a)
     a.set_defaults(fn=cmd_agent)
+
+    an = sub.add_parser(
+        "analyze", help="T-060: one PNG/JPG/DICOM file through our models, tools and gate"
+    )
+    an.add_argument("file", help="an X-ray image file: PNG, JPG or DICOM (--extra dicom)")
+    an.add_argument("--checkpoint", default=None, help="classifier run dir (T-021)")
+    an.add_argument("--detector", default=None, help="CenterNet run dir (T-023)")
+    an.add_argument(
+        "--threshold", type=float, default=None,
+        help="decision threshold (default: the model's or its calibration file's val point)",
+    )  # fmt: skip
+    an.add_argument("--det-threshold", type=float, default=0.3, help="detector threshold")
+    an.add_argument(
+        "--axis-model", default=None,
+        help="axis run (T-026) for measure_angulation; only for wrist radiographs, which "
+        "nothing checks yet (T-061)",
+    )  # fmt: skip
+    an.add_argument("--axis-rel", type=float, default=None, help="axis faint-fragment fallback")
+    an.add_argument("--calibration", default=None, help="model calibration JSON or none")
+    an.add_argument("--device", default="cpu")
+    an.add_argument("--backend", choices=["rule", "openai"], default="rule")
+    an.add_argument("--base-url", default="http://localhost:11434/v1")
+    an.add_argument("--model", default="medgemma2-e4b")
+    an.add_argument("--temperature", type=float, default=0.0)
+    an.set_defaults(fn=cmd_analyze)
 
     def knee_args(q: argparse.ArgumentParser) -> None:
         q.add_argument("--backend", choices=["rule", "openai"], default="rule")
