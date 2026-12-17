@@ -164,6 +164,27 @@ def test_identifier_digits_are_not_claims_but_ranges_are():
     assert [v.detail.split()[2] for v in check_report(rep, {})] == ["1.5", "2.0", "-3"]
 
 
+def test_a_number_glued_to_a_unit_is_a_claim_not_an_identifier():
+    """T-079 (RSI it-0006): 'a 37.9-degree angulation' and '37.9º' (the ordinal sign that
+    stands in for °) were never scanned, so invented numbers passed. Digits glued to any other
+    word stay names ('0003-left', '4-week', 'T1-L5', 'a 2-finding report')."""
+
+    def numbers_flagged(text: str, outputs: dict | None = None) -> list[str]:
+        res = {"m": _ok(outputs)} if outputs else {}
+        rep = FractureReport(case_id="c", findings=[], impression=text)
+        return [v.detail.split()[2] for v in check_report(rep, res)]
+
+    assert numbers_flagged("A 37.9-degree angulation and a 6.7-mm step; angle 12.5º.") == [
+        "37.9", "6.7", "12.5"
+    ]  # fmt: skip
+    assert numbers_flagged("Not study 0003-left; a 4-week follow-up of T1-L5, 2-finding.") == []
+    assert numbers_flagged("Range 14.2-15.0 degrees.") == ["14.2", "15.0"]
+    out = {"case_id": "c", "angulation_deg": 37.9, "gap_px": 6.7}
+    assert numbers_flagged("A 37.9-degree angulation; angle 37.9º.", out) == []
+    rep = FractureReport(case_id="c", findings=[], impression="A 6.7-mm gap.")
+    assert [v.code for v in check_report(rep, {"m": _ok(out)})] == ["UNIT_MISMATCH"]
+
+
 def _ok(output: dict):
     from orthoagent.tools.registry import ToolResult
 

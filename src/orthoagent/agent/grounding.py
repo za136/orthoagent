@@ -52,12 +52,17 @@ from orthoagent.tools.registry import ToolResult
 # A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
 # Digits joined to a word by a hyphen are part of an identifier ('synth-val-0003', 'kneexr-test-
 # 9003175_1'), not claims; a hyphen between numbers is a range ('1.5-2.0') and both ends count.
+# T-079: a unit word after the hyphen makes a claim ('a 37.9-degree angulation'), and º
+# (U+00BA, the ordinal sign people type for °) ends a number although \w counts it as a letter.
 # The report's own case ids are also blanked out of the text before scanning.
-_NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_]-)-?\d+(?:\.\d+)?(?!\w|\.\d|-[A-Za-z_])")
-# A unit right after a number -> the tool-key suffix that number must come from.
-_UNIT = re.compile(r"\s?(°|deg(?:rees?)?\b|mm\b|millimet(?:er|re)s?\b|cm\b|px\b|pixels?\b)", re.I)
-_UNIT_SUFFIX = {"°": "_deg", "deg": "_deg", "mm": "_mm", "mil": "_mm", "cm": "_cm", "px": "_px",
-                "pix": "_px"}  # fmt: skip
+_UNIT_WORD = r"(?:deg(?:rees?)?|mm|millimet(?:er|re)s?|cm|px|pixels?)\b"
+_NUMBER = re.compile(
+    rf"(?<![\w.])(?<![A-Za-z_]-)-?\d+(?:\.\d+)?(?!(?!º)\w|\.\d|-(?!(?i:{_UNIT_WORD}))[A-Za-z_])"
+)
+# A unit right after a number (or hyphen-joined) -> the tool-key suffix it must come from.
+_UNIT = re.compile(rf"[\s-]?(°|º|{_UNIT_WORD})", re.I)
+_UNIT_SUFFIX = {"°": "_deg", "º": "_deg", "deg": "_deg", "mm": "_mm", "mil": "_mm", "cm": "_cm",
+                "px": "_px", "pix": "_px"}  # fmt: skip
 
 
 # Words a finding's region may use for a bone (A-x14); other bone keys match by their own name.
@@ -141,6 +146,9 @@ _SENTENCE_END = re.compile(r"[.!?](?=\s|$)|[;\n]")
 _COMMA = re.compile(",")
 _JOINER = re.compile(r"\s(?:and|but|while|whereas)\s", re.I)
 _RESPECTIVELY = re.compile(r"\brespectively\b", re.I)
+# What may stand between the numbers of one list, and between the list and "respectively".
+_LIST_SEP = re.compile(rf"\s*(?:°|º|{_UNIT_WORD})?\s*(?:,\s*)?(?:(?:and|or)\s+)?", re.I)
+_LIST_END = re.compile(rf"\s*(?:°|º|{_UNIT_WORD})?\s*,?\s*", re.I)
 # T-079: words a bare entity label may carry besides the entity's own name ("The left radius,").
 _LABEL_WORDS = {"the", "a", "an", "left", "right", "bone", "curve"}
 
@@ -185,7 +193,9 @@ def _respectively_spans(
     text: str, a: int, b: int, ents: Mapping[str, list[float]]
 ) -> list[tuple[int, int, str]]:
     """T-079: "Radius and ulna: 14.2° and 3.1° respectively" pairs by position: the i-th entity
-    mention owns the i-th number. Unequal counts leave the pairing unknown: nothing is owned."""
+    mention owns the i-th number of the list that ends at "respectively" (other numbers in the
+    sentence, such as a probability, stay out of it), else the i-th number of the sentence.
+    When neither count matches the mentions, the pairing is unknown and nothing is owned."""
     mentions = [
         e
         for w in re.finditer(r"[a-z]+", text[a:b].lower())
@@ -193,9 +203,24 @@ def _respectively_spans(
         if w.group() in _entity_words(e)
     ]
     numbers = list(_NUMBER.finditer(text, a, b))
-    if len(mentions) < 2 or len(mentions) != len(numbers):
-        return []
-    return [(n.start(), n.end(), e) for e, n in zip(mentions, numbers, strict=True)]
+    word = _RESPECTIVELY.search(text, a, b)
+    for nums in (_list_before(text, numbers, word.start() if word else a), numbers):
+        if len(mentions) >= 2 and len(nums) == len(mentions):
+            return [(n.start(), n.end(), e) for e, n in zip(mentions, nums, strict=True)]
+    return []
+
+
+def _list_before(text: str, numbers: list[re.Match], end: int) -> list[re.Match]:
+    """The numbers of the list that ends at `end`: "14.2° and 3.1° respectively" -> 14.2, 3.1;
+    in "(probability 0.93): 14.2° and 3.1°" the probability is not part of it."""
+    run: list[re.Match] = []
+    for n in reversed([n for n in numbers if n.end() <= end]):
+        gap = _LIST_SEP if run else _LIST_END
+        if not gap.fullmatch(text, n.end(), end):
+            break
+        run.insert(0, n)
+        end = n.start()
+    return run
 
 
 def _is_label(clause: str, entity: str) -> bool:

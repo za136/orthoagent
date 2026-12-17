@@ -141,3 +141,24 @@ def test_a_bare_entity_label_owns_the_number_after_its_comma():
 def test_an_entity_clause_with_a_predicate_owns_no_later_number():
     # 'intact' makes the clause a statement of its own; the angle after it is the unnamed radius's
     assert _codes(_wrist(ulna=None), "Ulna intact, angulation 14.2°.") == []
+
+
+# ---- RSI it-0006: hyphenated numbers and the list before "respectively" ----------------------
+
+
+def test_hyphenated_angles_are_attributed_like_any_other():
+    w = _wrist()
+    assert _codes(w, "The ulna shows a 14.2-degree angulation.") == ["ENTITY_MISMATCH"]
+    assert _codes(w, "The radius shows a 14.2-degree angulation; the ulna a 3.1-degree one.") == []
+
+
+def test_respectively_pairs_the_number_list_that_ends_at_the_word():
+    w = _wrist()
+    swap = "Radius and ulna (probability 0.93): 3.1° and 14.2° respectively."
+    assert set(_codes(w, swap)) == {"ENTITY_MISMATCH"}
+    assert _codes(w, "Radius and ulna (probability 0.93): 14.2° and 3.1° respectively.") == []
+    assert _codes(w, "Radius and ulna are angulated 14.2 and 3.1 degrees respectively.") == []
+    swap = "Radius and ulna are angulated 3.1 and 14.2 degrees respectively."
+    assert set(_codes(w, swap)) == {"ENTITY_MISMATCH"}
+    # the word before the numbers: the list rule does not apply, all numbers still pair
+    assert _codes(w, "The radius and ulna respectively measure 14.2° and 3.1°.") == []
