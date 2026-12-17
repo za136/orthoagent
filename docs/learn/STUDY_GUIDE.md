@@ -262,6 +262,7 @@ orthoagent/
 │   ├── core/       config.py (YAML → typed settings, run id) · checkpoint.py · fsutil.py (safe writes)
 │   │               rng.py (randomness) · metrics.py (JSONL logs) · store.py (Hugging Face Hub sync)
 │   ├── data/       synthetic.py (fake X-rays with perfect answers) · fracatlas.py · grazpedwri.py
+│   │               image_file.py (read YOUR file: PNG/JPG/DICOM, or say why not) · letterbox.py (fit, map back)
 │   │               fracture_axes.py (Lübeck angle labels) · oaizib.py (knee MRI) · kneekl.py (knee X-ray)
 │   │               datasets.py (the "batch contract": what every sample looks like) · augment.py
 │   ├── models/     classifier.py (ResNet/ConvNeXt) · dense.py (U-Net, CenterNet) · unet3d.py (3D knee)
@@ -270,7 +271,7 @@ orthoagent/
 │   │               evaluate*.py, bench.py (speed tests), metrics_ordinal.py (kappa for grades)
 │   ├── tools/      geometry.py (pure math: angles, axes) · cartilage.py (thickness math) · spine.py (Cobb angles)
 │   │               registry.py (tools → JSON schemas the LLM sees) · xray_tools.py · knee_tools.py
-│   │               predictors.py (our trained models dressed up as tools)
+│   │               predictors.py (our trained models dressed up as tools; each letterboxes for itself)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
 │   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
@@ -518,7 +519,7 @@ flowchart LR
 
 ## Part 8 — Where we are now
 
-_(Snapshot 2026-12-16. The live version is always `docs/HANDOFF.md`.)_
+_(Snapshot 2026-12-17. The live version is always `docs/HANDOFF.md`.)_
 
 **Done ✅:** Phase 0 skeleton · real fracture classifier, detector, segmenter · real angle
 measurement that beats the published paper · knee 3D segmentation, thickness tool, KL grader ·
@@ -533,18 +534,25 @@ tool calls. SFT v2 is served, and the LLM is now frozen (D-037).
 gate to check *which bone or curve* a number belongs to inside the impression (T-074), and
 pinned three new holes for the next session (T-079).
 
+**New 🆕 (session 12):** **your own file goes in** (T-060): `orthoagent analyze FILE` reads a
+PNG, JPG or DICOM, and our models see exactly the pixels they were trained on. RSI session 2
+closed T-079 and five older gate holes (231/231). Real public X-rays showed grounded but
+wrong answers, so the input guard (T-061) matters now (IDEAS A-x16).
+
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
 
 **Next 🔜:** two tracks in parallel (D-037).
-- Laptop, **Phase 5 "first user"**: analyse your own image file (T-060) → draw the lines behind
-  each number (T-062) → refuse images we were not built for (T-061) → a local app (T-063).
+- Laptop, **Phase 5 "first user"**: ~~analyse your own image file (T-060)~~ ✅ → draw the
+  lines behind each number (T-062) → refuse images we were not built for (T-061) → a local
+  app (T-063).
 - GPU: the spine (T-051 → T-055).
 
 **Blocked ⛔:** T-047 knee MRI findings — the owner must accept the Kaggle competition rules.
 
-🗺️ **You are here:** the engine works (models, tools, gate), but nobody can use it yet: it only
-takes dataset case ids. The new direction is **"measurements with receipts"**: measure what
+🗺️ **You are here:** the engine works (models, tools, gate), and since T-060 it takes your own
+image file. Nothing yet refuses a file it was not built for. The direction is
+**"measurements with receipts"**: measure what
 clinicians draw by hand, show the lines, refuse wrong input. The LLM is frozen after T-039
 (`docs/reviews/2026-12-14-product-direction.md` explains why).
 
@@ -553,7 +561,7 @@ visitor's browser** (the X-ray never leaves their computer); agents use the loca
 MedOS gets JSON contracts.
 
 ```
-today:   dataset case id ─► tools ─► report (numbers cite call ids)
+today:   your file ─► read + letterbox ─► tools ─► report (numbers cite call ids)   (T-060 ✅)
 next:    your file ─► input guard ─► tools ─► report + overlay with the lines ─► local app
                         └─► "unsupported input" (never guess)
 ```
@@ -727,6 +735,12 @@ next:    your file ─► input guard ─► tools ─► report + overlay with 
 | MONOCHROME1 | a DICOM image stored inverted (bone dark); we flip it so bone is bright, as in training |
 | Windowing (VOI LUT) | which grey range of a 12/16-bit X-ray is shown as black to white; a bad window hides the bone |
 | PixelSpacing vs ImagerPixelSpacing | mm per pixel at the patient vs at the detector; the detector value overstates bone size by roughly 5–15% |
+| DICOM | the hospital file format for medical images: pixels plus tags (who, how, pixel size); we read only pixels and technical tags (`data/image_file.py`) |
+| Transfer syntax | how a DICOM's pixels are packed (raw, or compressed like JPEG 2000); a compressed one needs a decoder, else `UNSUPPORTED_DICOM_COMPRESSION` |
+| p1–p99 window | when a file has no window: map the 1st percentile to black and the 99th to white, so a few very bright pixels (a lead marker) cannot wash out the bone |
+| Radiographic magnification | X-rays fan out from a point, so anatomy far from the detector looks 5–15% bigger on the image; why detector mm are only "approximate" |
+| Content hash (case id) | a fingerprint of a file's bytes (sha256); `file-20942aa57e02` names the case without the file name, which may hold a patient's name |
+| Stacked PRs | pull requests built on each other (#12 → #13 → #15 → #16); merge them in order, each into the one below it |
 | Parity test | a test that two implementations (Python vs TypeScript, PyTorch vs ONNX) give the same answer |
 | RSI (recursive self-improvement) | a loop where the system improves itself: measure, change, judge, keep or revert, repeat |
 | Pre-registration | writing the hypothesis and the success metric down (in a commit) BEFORE doing the work |

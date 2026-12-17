@@ -17,6 +17,104 @@
 
 ---
 
+## Session 12 — 2026-12-17 — Your own X-ray file goes in; the referee gets sharper
+
+**TL;DR:** `orthoagent analyze FILE` now takes any PNG, JPG or DICOM and gives a checked
+report in about 6 seconds on the laptop (T-060). The models see exactly the pixels they were
+trained on. The first public X-rays also showed that a checked answer can still be wrong:
+the input guard (T-061) must come before any public page. RSI session 2 closed eight holes in
+the grounding gate (231/231).
+
+**What we did**
+- **Opened the review PRs, a stack:** #12 → #13 → #15 → #16, plus #14 on its own. Nothing is
+  merged: you review and merge.
+- **Found and fixed an install bug (#14):** a fresh `uv sync --extra torch` lacked scipy, so 11
+  tests failed on a clean clone. A new test now checks that every import is installed by the
+  documented command or belongs to an optional extra.
+- **RSI session 2 (#15, three rounds, all kept):**
+  - it-0004 closed T-079's three holes (169/169);
+  - it-0005 attacked that fix and found five older holes: "a 37.9-degree angulation", "a
+    6.7-mm step" and "37.9º" were never even read as numbers, so invented values passed;
+  - it-0006 closed them: 231/231 caught, 0 honest reports rejected.
+  - The harness lost lessons written after `rsi keep` from its report: fixed in rsi-harness
+    0.1.2 (local branch).
+- **T-060 `analyze <file>` (#16):**
+  - `data/letterbox.py`: fits any image into a model's canvas and maps points back exactly;
+  - `data/image_file.py`: reads one file, or says precisely why it cannot;
+  - `FileCaseStore`: a file becomes a case named `file-<hash>`;
+  - every model now letterboxes for itself;
+  - the `analyze` command prints one JSON answer.
+- **Checked it on real files:**
+  - all 4,024 readable FracAtlas JPEGs and 400 GRAZ PNGs come out bit-identical to the
+    training caches;
+  - two public Wikimedia X-rays went through end to end.
+
+**Why**
+- **Until today the system only knew dataset ids.** Nobody could bring their own X-ray, so
+  every other Phase 5 step (overlays, the web page, MCP) had nothing to stand on (D-037).
+- **Same pixels as in training, or the model is guessing.** A model trained on 448-pixel
+  letterboxed images must get exactly that. So the file path copies the caches' recipe, and
+  we proved it on every FracAtlas image.
+- **Never guess (rule 5) starts at the file.** A broken, compressed or multi-view file gets a
+  named status (`UNREADABLE`, `UNSUPPORTED_DICOM_COMPRESSION`, ...), never pixels that merely
+  look plausible.
+- **Privacy by default.** File names often contain patient names, and the case id goes to the
+  language model. So the id is a hash of the file's bytes, and patient tags in a DICOM are
+  never read.
+
+**How**
+```
+ your file ──► read_image ──────────────► FileCaseStore ──► agent loop ──► tools ──► gate ──► JSON
+              (grey, 8-bit levels,          "file-20942aa57e02"               │
+               bone bright, a status)                                         ▼
+                                              each model:  letterbox in ──► predict ──► map back out
+```
+- **The letterbox, as an analogy:** a widescreen film on a square TV. Scale it down until it
+  fits, centre it, black bars on the sides. Every point on the TV maps back to exactly one
+  point in the film: `original = (screen − bar) / scale`.
+- **DICOM in four checks** (the agy review's list):
+  - `MONOCHROME1` files store bone dark, so we flip them;
+  - the file's own window (the brightness range a radiologist would look at), or else a
+    p1–p99 stretch, so one bright lead marker cannot wash out the bone;
+  - `ImagerPixelSpacing` measures at the detector, where the anatomy appears 5–15% bigger,
+    so mm from it are only "approximate";
+  - a compressed file that no installed decoder can read gets a status.
+- Command: `uv run orthoagent analyze wrist.png --checkpoint runs/fa-cls-r18-2ce8f816
+  --detector runs/fa-det-centernet-r18-b2c1ac65 [--axis-model runs/graz-axis-unet-r18-f0-05842730]`.
+- **What the real files taught:**
+  - A close-up photo of a wrist film: "no fracture (0.03)", but it has one.
+  - PA and lateral views in one file: the angle used one fragment from each view (6.53°),
+    which is meaningless.
+  - Both reports passed the gate: every number came from a tool. **Grounded is not correct**
+    (D-037). Split into single views, the same file gave sensible boxes and axes.
+
+**New things** (folders, files, architecture, models, infra)
+- `src/orthoagent/data/letterbox.py` (`Letterbox`) and `src/orthoagent/data/image_file.py`
+  (`read_image`, `ImageRead`, the statuses).
+- `FileCaseStore` in `tools/xray_tools.py`; `orthoagent analyze`; `tests/test_analyze.py` (50
+  tests).
+- Contract change: a predictor's boxes and axes are in the case image's pixels (D-042).
+- New optional extra `dicom` (pydicom 3).
+- D-042; IDEAS A-x16 (cases the input guard must refuse), A-x17 (file follow-ups); T-060 ✅,
+  T-079 ✅.
+
+**New words** (also in STUDY_GUIDE.md Part 9): letterbox, DICOM, photometric interpretation
+(MONOCHROME1/2), window / VOI LUT, transfer syntax, pixel spacing vs imager pixel spacing,
+radiographic magnification, content hash, stacked PRs.
+
+**Next**
+- **You:** review and merge #12 → #13 → #15 → #16 (each with a merge commit), and #14 any time.
+- Track 1: T-062 overlays. The tools already return geometry in the file's pixels, so drawing
+  it is the next small step.
+- T-061 input guard, with today's two wrong answers as test cases.
+
+**🔁 Recall**
+<details><summary>1. Why is a file's case id a hash and not its file name?</summary>File names often contain patient names, and the case id is sent to the language model (maybe a remote one) and written into the report. A hash of the bytes identifies the file without revealing anything, and the same file always gets the same id.</details>
+<details><summary>2. How do we know the models see a file the way they saw their training images?</summary>The file path uses the caches' exact recipe (8-bit grey, Pillow bilinear, centred on black). We ran every readable FracAtlas JPEG and 400 GRAZ PNGs through it: all bit-identical to their cache rows.</details>
+<details><summary>3. The two-view composite got a grounded report of "radius 6.53°". What went wrong, and which task fixes it?</summary>The axis model took one fragment from the lateral view and the other from the PA view, so the angle compares two different pictures. The gate cannot see this, because the number did come from a tool. The input guard (T-061) must count the views and refuse such a file.</details>
+
+---
+
 ## Session 11 — 2026-12-16 — The project learns to improve itself, with a referee it cannot bribe
 
 **TL;DR:** We built a reusable self-improvement harness (`~/rsi-harness`) and ran it on

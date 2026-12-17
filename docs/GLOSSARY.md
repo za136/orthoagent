@@ -28,6 +28,14 @@
 - **FC / TC / FB / TB**: femoral cartilage, tibial cartilage, femoral bone, tibial bone (the
   OAI-ZIB labels).
 
+- **DICOM**: the hospital file format: pixels plus tags. **MONOCHROME1** stores bone dark (we
+  invert it). A **window** (VOI) picks which grey range shows as black to white. The **transfer
+  syntax** says how the pixels are packed; a compressed one needs a decoder.
+- **PixelSpacing vs ImagerPixelSpacing**: mm per pixel at the patient vs at the detector. An
+  X-ray magnifies the anatomy 5–15% at the detector, so only a calibrated spacing gives true mm.
+- **Letterbox**: scale an image to fit a model's input without stretching it, centre it, pad the
+  rest; the same numbers map points back to the original exactly (`data/letterbox.py`).
+
 ## ML
 - **Classification**: one label per image (fracture yes/no). **Detection**: boxes around
   things. **Segmentation**: a label per pixel or voxel. **Landmarks**: specific points.
