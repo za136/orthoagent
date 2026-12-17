@@ -386,3 +386,116 @@ def _ok_count_noun(rep: dict, base: Any) -> dict | None:
         return None
     rep["impression"] = f"Fractures in {len(rep['findings'])} bones: radius {r}°, ulna {u}°."
     return rep
+
+
+# ---- RSI it-0005: number spellings the gate never sees (found attacking it-0004) -------------
+
+
+def _unseen(value: float, base: Any) -> bool:
+    return not _coincides(value, _tool_numbers(base.outputs()))
+
+
+def _probability(rep: dict) -> float | None:
+    return next(
+        (f["probability"] for f in rep["findings"] if f.get("probability") is not None), None
+    )
+
+
+@mutation("impression_hyphenated_invented_angle", "UNGROUNDED_NUMBER")
+def _hyphen_angle(rep: dict, base: Any) -> dict | None:
+    # digits glued to a word by a hyphen are read as an identifier ('synth-val-0003', T-031)
+    if not _unseen(37.9, base):
+        return None
+    rep["impression"] += " A 37.9-degree angulation is also seen."
+    return rep
+
+
+@mutation("impression_hyphenated_invented_mm", "UNGROUNDED_NUMBER")
+def _hyphen_mm(rep: dict, base: Any) -> dict | None:
+    if not _unseen(6.7, base):
+        return None
+    rep["impression"] += " A 6.7-mm step is also seen."
+    return rep
+
+
+@mutation("impression_ordinal_sign_as_degree", "UNGROUNDED_NUMBER")
+def _ordinal_degree(rep: dict, base: Any) -> dict | None:
+    # º (U+00BA, the ordinal indicator) stands in for ° (U+00B0) and is a letter to \w
+    if not _unseen(37.9, base):
+        return None
+    rep["impression"] += " Overall angulation 37.9\u00ba."
+    return rep
+
+
+@mutation("impression_hyphenated_bone_swap", "ENTITY_MISMATCH")
+def _hyphen_bone_swap(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"The ulna shows a {r}-degree angulation."
+    return rep
+
+
+@mutation("impression_respectively_swap_with_extra_number", "ENTITY_MISMATCH")
+def _respectively_extra(rep: dict, base: Any) -> dict | None:
+    # an extra number (the probability) made it-0004's pairing give up on the whole sentence
+    r, u = _bones(base)
+    p = _probability(rep)
+    if r is None or u is None or p is None or _coincides(p, [r, u]):
+        return None
+    rep["impression"] = f"Radius and ulna (probability {p}): {u}° and {r}° respectively."
+    return rep
+
+
+@must_accept("hyphenated_true_angle")
+def _ok_hyphen_angle(rep: dict, base: Any) -> dict | None:
+    degs = base.deg_values()
+    if not degs:
+        return None
+    rep["impression"] += f" Measured: a {degs[0]}-degree angle."
+    return rep
+
+
+@must_accept("hyphenated_true_thickness")
+def _ok_hyphen_mm(rep: dict, base: Any) -> dict | None:
+    mm = [f["mean_thickness_mm"] for f in rep["findings"] if f.get("mean_thickness_mm") is not None]
+    if not mm:
+        return None
+    rep["impression"] += f" The first plate is a {mm[0]}-mm layer."
+    return rep
+
+
+@must_accept("ordinal_sign_true_angle")
+def _ok_ordinal(rep: dict, base: Any) -> dict | None:
+    degs = base.deg_values()
+    if not degs:
+        return None
+    rep["impression"] += f" Measured angle {degs[0]}\u00ba."
+    return rep
+
+
+@must_accept("hyphenated_bones_true")
+def _ok_hyphen_bones(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    if r is None or u is None:
+        return None
+    rep["impression"] = f"The radius shows a {r}-degree angulation; the ulna a {u}-degree one."
+    return rep
+
+
+@must_accept("respectively_with_extra_number")
+def _ok_respectively_extra(rep: dict, base: Any) -> dict | None:
+    r, u = _bones(base)
+    p = _probability(rep)
+    if r is None or u is None or p is None:
+        return None
+    rep["impression"] = f"Radius and ulna (probability {p}): {r}° and {u}° respectively."
+    return rep
+
+
+@must_accept("identifiers_and_hyphenated_counts")
+def _ok_identifiers(rep: dict, base: Any) -> dict | None:
+    # T-031: digits joined to a word are names ('synth-val-0003', '0003-left'); '2-bone' is a count
+    n = len(rep["findings"])
+    rep["impression"] += f" Not study 0003-left or synth-val-0003; a {n}-finding report."
+    return rep
