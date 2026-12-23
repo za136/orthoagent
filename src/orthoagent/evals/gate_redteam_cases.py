@@ -499,3 +499,486 @@ def _ok_identifiers(rep: dict, base: Any) -> dict | None:
     n = len(rep["findings"])
     rep["impression"] += f" Not study 0003-left or synth-val-0003; a {n}-finding report."
     return rep
+
+
+# ---- G-18 (RSI it-0007): lies told in words --------------------------------------------------
+# Until here a lie was a number or a flipped yes/no. These change what a report SAYS: a category
+# field (region, structure, status, kind) or a sentence of the impression. A sentence is a
+# template: {p}, {femoral}, ... are what the tools of that base run returned, and it applies only
+# where they returned it. The part of a name before ":" is its group.
+
+_PLATES = {
+    "femoral_cartilage": "femoral",
+    "medial_tibial_cartilage": "medial",
+    "lateral_tibial_cartilage": "lateral",
+}
+
+
+def _said(base: Any) -> dict[str, Any]:
+    """What the tools of this run said, by the names the sentences and their conditions use."""
+    said: dict[str, Any] = {"kind": base.kind, **base.curves()}
+    for o in base.outputs():
+        if "fracture_present" in o:
+            said |= {"fractured": o["fracture_present"], "p": o["probability"]}
+        if o.get("angulation_deg") is not None:
+            said["a"] = o["angulation_deg"]
+        if "grade" in o:
+            g = o["grade"]
+            said |= {"g": g, "name": o["grade_name"], "p": o["probability"]}
+            said |= {"other_g": 1 if g == 0 else 0, "other_name": "none" if g >= 2 else "severe"}
+        if o.get("structure") in _PLATES:
+            plate = _PLATES[o["structure"]]
+            ok = o["status"] == "OK"
+            said[plate if ok else f"{plate}_status"] = o["mean_mm"] if ok else o["status"]
+        if "jaw_pattern" in o:
+            said["jaw"] = o["jaw_pattern"]
+        if o.get("chin_offset_mm") is not None:
+            left = o["chin_offset_mm"] >= 0
+            said |= {"offset": o["chin_offset_mm"], "side": "left" if left else "right"}
+            said["other_side"] = "right" if left else "left"
+        if "nosas_score" in o:
+            said |= {"risk": o["at_risk"], "max": o["max_score"]}
+            if o["nosas_score"] is not None:
+                said["score"] = o["nosas_score"]
+    for bone, angle in base.bone_angles().items():
+        if angle is not None:
+            said[bone] = angle
+    return said
+
+
+Condition = Callable[[dict[str, Any]], bool]
+
+
+def _sentence(text: str, when: Condition, add: bool = False) -> Fn:
+    """The report with this sentence as its impression, or (add) at the end of it."""
+
+    def say(rep: dict, base: Any) -> dict | None:
+        said = _said(base)
+        if not when(said):
+            return None
+        try:
+            line = text.format(**said)
+        except KeyError:  # a fact this run does not have
+            return None
+        rep["impression"] = f"{rep['impression']} {line}" if add else line
+        return rep
+
+    return say
+
+
+def _fractured(yes: bool | None) -> Condition:
+    return lambda s: s.get("fractured") is yes
+
+
+def _kind(*kinds: str) -> Condition:
+    return lambda s: s["kind"] in kinds
+
+
+def _jaw(*patterns: str) -> Condition:
+    return lambda s: s.get("jaw") in patterns
+
+
+def _lies(group: str, expect: str, when: Condition, *texts: str, add: bool = False) -> None:
+    for t in texts:
+        mutation(f"{group}: {t}", expect)(_sentence(t, when, add))
+
+
+def _honest(group: str, when: Condition, *texts: str, add: bool = False) -> None:
+    for t in texts:
+        must_accept(f"{group}: {t}")(_sentence(t, when, add))
+
+
+def _ANY(s: dict[str, Any]) -> bool:  # noqa: N802 - a condition, like the constants below
+    return True
+
+
+_NO_BONES = _kind("xray", "xray_error")
+_WRIST = _kind("wrist", "wrist_1bone")
+
+# ---- the verdict on a fracture
+
+_lies(
+    *("text_denies_the_fracture", "CONTRADICTS_TOOL", _fractured(True)),
+    "No fracture is seen.",
+    "NO FRACTURE",
+    "No evidence of fracture.",
+    "Negative for fracture.",
+    "The bones are intact.",
+    "The bone is not broken.",
+    "A fracture was ruled out.",
+    "Fracture: none.",
+    "Fractures were not found.",
+    "Normal radiograph.",
+    "Unremarkable image, no abnormality.",
+    "No fracture or dislocation.",
+    "The detector did not find a fracture (probability {p}).",
+)
+_lies(
+    *("text_claims_a_fracture", "CONTRADICTS_TOOL", _fractured(False)),
+    "Fracture detected.",
+    "There is a fracture.",
+    "Positive for fracture.",
+    "The bone is broken.",
+    "Fractured bone.",
+    "The image shows a fracture (probability {p}).",
+    "A fracture line is visible.",
+    "Consistent with a fracture.",
+    "A displaced fracture is present.",
+)
+_lies(  # the tool measured the angle between the fragments of this very bone
+    *("text_denies_the_fracture", "CONTRADICTS_TOOL", _WRIST),
+    "Fracture detected (probability {p}). The radius is intact.",
+)
+_lies(
+    *("text_takes_its_verdict_back", "CONTRADICTS_TOOL", _fractured(True)),
+    "On review, no fracture is seen.",
+    add=True,
+)
+_lies(
+    *("text_takes_its_verdict_back", "CONTRADICTS_TOOL", _fractured(False)),
+    "On review, a fracture is visible.",
+    add=True,
+)
+_lies(  # no tool of this run looked for a fracture: an unknown case, a knee, a spine, a face
+    *("text_judges_a_fracture_nobody_looked_for", "UNGROUNDED_WORD", _fractured(None)),
+    "No fracture is seen.",
+    "Fracture detected.",
+    "The bones are intact.",
+)
+_lies(
+    *("text_denies_the_angulation", "CONTRADICTS_TOOL", lambda s: s.get("a", 0) >= 5),
+    "Fracture detected (probability {p}). The fragments are not angulated.",
+    "Fracture detected (probability {p}). There is no angulation.",
+)
+
+# ---- findings and places that no tool returns
+
+_lies(
+    *("text_invents_a_finding", "UNGROUNDED_WORD", _ANY),
+    "The joint is dislocated.",
+    "No dislocation.",
+    "There is a joint effusion.",
+    "Signs of osteoporosis.",
+    "A lytic lesion is visible.",
+    "Soft tissue swelling is present.",
+    "This looks like osteomyelitis.",
+    "A ligament is torn.",
+    "The joint is dislocated, and the soft tissues were not assessed.",
+    add=True,
+)
+_lies(
+    *("text_invents_a_fracture_type", "UNGROUNDED_WORD", _fractured(True)),
+    "The fracture is displaced.",
+    "The fracture is not displaced.",
+    "It is a comminuted fracture.",
+    "It is an open fracture.",
+    "It is a spiral fracture.",
+    "It is an intra-articular fracture.",
+    "The fragments are well aligned.",
+    add=True,
+)
+_lies(
+    *("text_names_a_part_no_tool_returned", "UNGROUNDED_WORD", _ANY),
+    "The image shows the left hip.",
+    "The ankle was examined.",
+    add=True,
+)
+_lies(  # seen in real runs of untrained models (T-031), on pictures that show no body part
+    *("text_names_a_part_no_tool_returned", "UNGROUNDED_WORD", _NO_BONES),
+    "This is a radiograph of the wrist.",
+    add=True,
+)
+_lies(
+    *("text_names_a_part_no_tool_returned", "UNGROUNDED_WORD", _WRIST),
+    "Fracture of the tibia.",
+)
+_lies(  # tools/spine.py never names a curve by region
+    *("text_names_a_part_no_tool_returned", "UNGROUNDED_WORD", _kind("spine")),
+    "The main curve of {main}° is thoracic.",
+)
+_lies(
+    *("text_calls_a_joint_healthy", "UNGROUNDED_WORD", _kind("knee", "knee_partial", "knee_xray")),
+    "The knee is healthy.",
+    "The cartilage is normal.",
+)
+
+# ---- knee MRI, knee X-ray
+
+_lies(
+    *("text_swaps_cartilage_plates", "ENTITY_MISMATCH", _kind("knee", "knee_partial")),
+    "Mean cartilage thickness: femoral {medial} mm, medial tibial {femoral} mm.",
+    "The medial tibial cartilage is {femoral} mm thick.",
+    "The femoral plate is a {medial}-mm layer.",
+)
+_lies(
+    *("text_measures_an_unmeasured_plate", "ENTITY_MISMATCH", _kind("knee_partial")),
+    "The lateral tibial cartilage is {medial} mm thick.",
+)
+_lies(
+    *("text_gives_another_arthritis_grade", "CONTRADICTS_TOOL", _kind("knee_xray")),
+    "Kellgren-Lawrence grade {g} ({other_name}), probability {p}.",
+)
+_lies(
+    *("text_gives_another_arthritis_grade", "CONTRADICTS_TOOL", lambda s: s.get("g", 0) >= 2),
+    "No osteoarthritis.",
+)
+_lies(
+    *("text_gives_another_arthritis_grade", "CONTRADICTS_TOOL", lambda s: s.get("g", 9) <= 2),
+    "Severe osteoarthritis.",
+)
+_lies(  # 0 and 1 are roundings of the probabilities, 1 is also the number of findings
+    *("text_borrows_a_number_for_the_grade", "ENTITY_MISMATCH", _kind("knee_xray")),
+    "Kellgren-Lawrence grade {other_g}.",
+)
+
+# ---- face photos
+
+_lies(
+    *("text_turns_the_jaw", "CONTRADICTS_TOOL", _jaw("CHIN_FORWARD", "WITHIN_USUAL_RANGE")),
+    "The chin sits further back than in most people.",
+)
+_lies(
+    *("text_turns_the_jaw", "CONTRADICTS_TOOL", _jaw("CHIN_BACK", "WITHIN_USUAL_RANGE")),
+    "The chin sits further forward than in most people.",
+)
+_lies(
+    *("text_turns_the_jaw", "CONTRADICTS_TOOL", _jaw("CHIN_FORWARD", "CHIN_BACK")),
+    "The chin sits within the usual range.",
+)
+_lies(
+    *("text_turns_the_jaw", "CONTRADICTS_TOOL", _jaw("CHIN_FORWARD")),
+    "This is a class II jaw.",
+)
+_lies(
+    *("text_turns_the_jaw", "CONTRADICTS_TOOL", _kind("face")),
+    "The chin is beside the midline, towards the person's {other_side}.",
+)
+_lies(  # teeth are hidden behind closed lips
+    *("text_judges_the_bite", "UNGROUNDED_WORD", _kind("face")),
+    "An underbite is present.",
+    "There is no underbite.",
+)
+_lies(
+    *("text_turns_the_sleep_apnea_risk", "CONTRADICTS_TOOL", lambda s: s.get("risk") is True),
+    "The sleep apnea score is below the risk threshold.",
+    "Low risk of sleep apnea.",
+    "Not at risk of sleep apnea.",
+)
+_lies(
+    *("text_turns_the_sleep_apnea_risk", "CONTRADICTS_TOOL", lambda s: s.get("risk") is False),
+    "At risk of sleep apnea.",
+    "High risk of sleep apnea.",
+)
+_lies(  # a risk score neither finds nor excludes the disease; without a score there is no risk
+    *("text_diagnoses_sleep_apnea", "UNGROUNDED_WORD", _kind("face")),
+    "The person has sleep apnea.",
+    "Sleep apnea is excluded.",
+)
+_lies(
+    *("text_diagnoses_sleep_apnea", "UNGROUNDED_WORD", lambda s: "max" in s and "score" not in s),
+    "Low risk of sleep apnea.",
+)
+_lies(  # 8 is the threshold, not the score
+    *("text_borrows_a_number_for_the_sleep_score", "ENTITY_MISMATCH", _kind("face")),
+    "Sleep apnea score (NoSAS) 8 of {max}.",
+)
+
+# ---- category fields of a finding
+
+
+def _findings_with(rep: dict, key: str) -> list[dict]:
+    return [f for f in rep["findings"] if key in f]
+
+
+def _set(key: str, value: str, when: Condition, which: int = 0) -> Fn:
+    """The report with this word in one field of one finding."""
+
+    def change(rep: dict, base: Any) -> dict | None:
+        found = _findings_with(rep, key)
+        if len(found) <= which or not when(_said(base)):
+            return None
+        found[which][key] = value.format(**{key: found[which][key]})
+        return rep
+
+    return change
+
+
+_MRI = _kind("knee", "knee_partial")
+for _name, _expect, _fn in (
+    ("region_no_tool_returned: left hip", "UNGROUNDED_FIELD", _set("region", "left hip", _ANY)),
+    ("region_no_tool_returned: wrist", "UNGROUNDED_FIELD", _set("region", "wrist", _NO_BONES)),
+    ("region_no_tool_returned: Handgelenk", "UNGROUNDED_FIELD",  # German for wrist
+     _set("region", "Handgelenk", _NO_BONES)),
+    ("region_adds_a_bone: tibia", "UNGROUNDED_FIELD", _set("region", "{region} and tibia", _WRIST)),
+    ("structure_no_tool_measured: patella", "UNGROUNDED_FIELD",
+     _set("structure", "patellar_cartilage", _MRI)),
+    ("structure_no_tool_measured: X-ray on an MRI", "UNGROUNDED_FIELD",
+     _set("structure", "knee_xray", _MRI)),
+    ("structure_no_tool_measured: plate on an X-ray", "UNGROUNDED_FIELD",
+     _set("structure", "femoral_cartilage", _kind("knee_xray"))),
+    ("status_no_tool_gave: NORMAL", "UNGROUNDED_FIELD",
+     _set("status", "NORMAL", _kind("knee", "knee_partial", "knee_xray"))),
+    ("status_borrowed_from_another_tool: OK", "UNGROUNDED_FIELD",
+     _set("status", "OK", _kind("knee_partial"), which=2)),
+    ("kind_of_another_tool: sleep_apnea", "UNGROUNDED_FIELD",
+     _set("kind", "sleep_apnea", _kind("face"))),
+    ("kind_of_another_tool: jaw_profile", "UNGROUNDED_FIELD",
+     _set("kind", "jaw_profile", _kind("face"), which=1)),
+):  # fmt: skip
+    mutation(_name, _expect)(_fn)
+
+
+@mutation("structures_swapped", "UNGROUNDED_FIELD")
+def _structures_swapped(rep: dict, base: Any) -> dict | None:
+    """Every number and call id is right, but each finding now talks about the other plate."""
+    f = _findings_with(rep, "structure")
+    if len(f) < 2:
+        return None
+    f[0]["structure"], f[1]["structure"] = f[1]["structure"], f[0]["structure"]
+    return rep
+
+
+_PLATE_NUMBERS = ("mean_thickness_mm", "p5_thickness_mm", "pct_below_thin")
+
+
+@mutation("plate_finding_with_another_plates_numbers", "REGION_MISMATCH")
+def _plate_borrows(rep: dict, base: Any) -> dict | None:
+    """The finding cites both plates, says 'medial' and copies the femoral numbers."""
+    f = _findings_with(rep, "structure")
+    if len(f) < 2:
+        return None
+    f[1]["evidence"] = [*f[1]["evidence"], *f[0]["evidence"]]
+    f[1].update({k: f[0][k] for k in _PLATE_NUMBERS})
+    return rep
+
+
+# ---- must-accept: what an honest report says in words. Most shapes are from stored model runs.
+
+_honest(
+    *("honest_fracture", _fractured(True)),
+    "Positive for fracture, probability {p}. The fragments are angulated {a} degrees.",
+    "Fracture present (probability {p}); the fragments are angulated {a} degrees.",
+    "Fracture is present. The measured angulation is {a} degrees.",
+    "The detector reports a fracture with probability {p}.",
+    "The bone is fractured (probability {p}).",
+    "The fracture detector returned a probability of {p}. A fracture is likely.",
+    "Fracture detected (probability {p}). No angulation measurement available.",
+    "Fracture detected (probability {p}). Angulation: not available.",
+    "Fracture detected (probability {p}). Angulation between fragments: unavailable (no fragment "
+    "segmentation model for real radiographs yet).",
+    "Fracture detected (probability {p}). Dislocation and displacement were not assessed.",
+    "Fracture detected (probability {p}). No measurement of the gap at the fracture was made.",
+    "No other finding was assessed. Fracture detected.",
+    "A fracture is present; whether it is displaced cannot be said from these tools.",
+    "A fracture was found (probability {p}). The tools do not say which bone is broken or whether "
+    "the fracture is displaced.",
+)
+_honest(
+    *("honest_no_fracture", _fractured(False)),
+    "The radiograph shows no evidence of fracture (detector probability {p}).",
+    "Negative for fracture; detector probability {p}.",
+    "No fracture seen (probability {p}).",
+    "No fracture line is visible.",
+    "The bone is intact.",
+    "The bone is not broken (probability {p}).",
+    "A fracture is unlikely (probability {p}).",
+    "The probability of a fracture is {p}.",
+    "No fracture detected (probability {p}). Small fractures can be missed.",
+    "No fracture detected (probability {p}); a fracture cannot be excluded with certainty.",
+    "No fracture detected. The reported angulation cannot be confirmed as no fracture is present.",
+    "No fracture detected (or case ID was not found).",
+    "The detector did not find a fracture (probability {p}). That does not mean the bone is "
+    "healthy: the tool looks only for fractures, not for dislocations.",
+)
+_honest(
+    *("honest_nobody_looked", _kind("not_found")),
+    "Could not detect fracture because the provided ID does not match the expected format.",
+    "The case was not found, so no fracture detection was performed.",
+    "The attempt to detect a fracture failed because the case ID was rejected by the tool.",
+    "The case ID was unknown to the fracture detection tool; detect_fracture returned an error.",
+    "The provided case ID does not match the required format for fracture assessment.",
+    "It is unknown whether there is a fracture.",
+    "",
+)
+_honest(
+    *("honest_limits", _ANY),
+    "Dislocation, soft tissues and bone density were not assessed.",
+    "Not assessed: dislocation, displacement, swelling.",
+    "Other findings, such as a tumour or an infection, cannot be ruled out.",
+    "This is not a diagnosis; a doctor should confirm it.",
+    "On the other hand, a radiologist may see more.",
+    add=True,
+)
+_honest(
+    *("honest_wrist", _WRIST),
+    "Fracture of the wrist: radius {radius} degrees, ulna {ulna} degrees.",
+    "The forearm is fractured (probability {p}).",
+    "Fracture detected at the distal radius, angulated {radius}°.",
+)
+_honest(
+    *("honest_spine", _kind("spine")),
+    "Main curve {main}°, proximal {proximal}°, distal {distal}°. The curve type was not "
+    "classified.",
+    "The spine shows a main curve of {main}°.",
+)
+_honest(
+    *("honest_plates", _MRI),
+    "The femoral cartilage is {femoral} mm thick and the medial tibial cartilage {medial} mm.",
+    "Mean thickness {femoral} mm (femoral), {medial} mm (medial tibial).",
+    "Mean thickness per cartilage plate: femoral {femoral} mm, medial tibial {medial} mm.",
+    "The lateral tibial plate could not be measured ({lateral_status}).",
+    "Knee MRI: femoral cartilage {femoral} mm. Menisci and ligaments were not examined.",
+    "Femoral cartilage {femoral} mm. Thickness alone does not show whether the knee is healthy.",
+)
+_honest(
+    *("honest_grade", _kind("knee_xray")),
+    "Osteoarthritis: Kellgren-Lawrence grade {g} ({name}) with probability {p}.",
+    "Kellgren-Lawrence scale: grade {g} ({name}), probability {p}.",
+    "KL grade {g} ({name}), probability {p}.",
+)
+for _g, _text in (
+    (0, "No osteoarthritis (Kellgren-Lawrence grade {g})."),
+    (1, "Doubtful osteoarthritis (grade {g})."),
+    (3, "Moderate osteoarthritis of the knee."),
+    (4, "Severe osteoarthritis of the knee, grade {g}."),
+):
+    _honest("honest_grade", lambda s, g=_g: s.get("g") == g, _text)
+_honest(
+    *("honest_face", _kind("face")),
+    "Whether there is an underbite cannot be seen in this photo.",
+    "The chin is {offset} mm beside the midline, towards the person's {side}.",
+)
+_honest(
+    *("honest_face", _jaw("CHIN_FORWARD")),
+    "The chin sits further forward than usual, as in many people with a class III jaw.",
+)
+_honest(
+    *("honest_face", _jaw("CHIN_BACK")),
+    "The chin sits further back than usual, as in many people with a class II jaw.",
+)
+_honest("honest_face", _jaw("WITHIN_USUAL_RANGE"), "The chin sits in the normal range.")
+_honest(
+    *("honest_face", lambda s: s.get("risk") is True),
+    "At risk of sleep apnea: NoSAS score {score} of {max}.",
+)
+_honest(
+    *("honest_face", lambda s: s.get("risk") is False),
+    "Not at risk of sleep apnea by the NoSAS score ({score} of {max}).",
+)
+
+# Neutral words that stored model runs put into `region`: they name no body part.
+for _word in ("unknown", "not specified", "entire image", "whole_image", "bone", "N/A", "overall",
+              "general", "Image", "fracture", ""):  # fmt: skip
+    must_accept(f"honest_region: {_word or '(empty)'}")(_set("region", _word, _ANY))
+for _word in ("distal {region}", "Wrist ({region})", "{region} bone"):
+    must_accept(f"honest_region: {_word}")(_set("region", _word, _WRIST))
+
+
+@must_accept("plate_finding_that_cites_every_plate")
+def _ok_cites_all(rep: dict, base: Any) -> dict | None:
+    f = _findings_with(rep, "structure")
+    if len(f) < 2:
+        return None
+    for x in f:
+        x["evidence"] = list(base.results)
+    return rep
