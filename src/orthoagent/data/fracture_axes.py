@@ -210,18 +210,21 @@ def _pixel_centres(mask: np.ndarray) -> np.ndarray:
 
 def principal_direction(mask: np.ndarray, min_pixels: int = 3) -> np.ndarray | None:
     """Unit direction (x, y) of the first principal axis of a binary mask, or None when the
-    mask has fewer than min_pixels pixels. Same PCA, on pixel centres, as
-    tools.geometry.fit_axis (tested)."""
+    mask has fewer than min_pixels pixels. Same PCA, on pixel centres, and the same sign rule as
+    tools.geometry.fit_axis (tested): it points down the image (right when exactly horizontal),
+    whatever sign the eigen-solver returns (T-068)."""
     pts = _pixel_centres(mask)
     if len(pts) < min_pixels:
         return None
     evals, evecs = np.linalg.eigh(np.cov((pts - pts.mean(axis=0)).T))
-    return evecs[:, int(np.argmax(evals))]
+    v = evecs[:, int(np.argmax(evals))]
+    return -v if v[1] < 0 or (v[1] == 0 and v[0] < 0) else v
 
 
 def mask_axis(mask: np.ndarray, min_pixels: int = 3) -> tuple[np.ndarray, np.ndarray] | None:
     """The segment through the mask's centroid along its principal direction, spanning the
-    mask: (p0, p1) as (x, y) pixels, or None when the mask is too small."""
+    mask: (p0, p1) as (x, y) pixels, p0 the upper end (the left one when exactly horizontal),
+    or None when the mask is too small."""
     d = principal_direction(mask, min_pixels)
     if d is None:
         return None

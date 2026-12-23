@@ -1024,3 +1024,65 @@ point on FracAtlas test, the fold-0 axis model on GRAZ):
 **Revisit if** the browser timings cross D-039's 10 s, a pre-registered dead-band rule is
 adopted, or a model with large MatMul layers (a ViT) is to be served: this code quantises only
 Conv and Gemm weights.
+
+## D-045: T-068 golden fixtures: Python writes the cases and the TypeScript port must match them; five traps pinned, axis endpoint order made canonical
+
+**Context.** The page (T-069/T-070, D-039) re-implements in TypeScript everything after the
+network: the letterbox, the heads, the fracture decision, the axis pipeline and Cobb angles.
+D-039 chose a port plus fixtures over running our Python in the browser. Without fixtures, two
+implementations drift apart without anyone noticing.
+
+**Decision.**
+1. **Python is the truth.** `evals/golden.py` (`orthoagent golden`) writes
+   `tests/golden/<family>.json` from the code. `tests/test_golden.py` fails when the files no
+   longer match. A change that moves a number regenerates them in the same commit, and the TS
+   port follows.
+2. **The fixtures:** seven families, 124 cases, 197 KB:
+   - the families are rounding, letterbox, heads, fracture, axes, geometry and cobb;
+   - each case is one line: name, function, args, expected, tol;
+   - each family's `notes` give its semantics in words.
+3. **The pass rule, `matches`:** the same structure; strings, booleans and null exactly;
+   numbers within the case's absolute `tol`. The tolerances:
+   - 0 for integers, rounded fields and masks;
+   - 1e-12 for float64 arithmetic;
+   - 1e-9 for geometry;
+   - 1e-6 for angles through acos;
+   - 2e-7 for the float32 sigmoid;
+   - 1e-4 px for float32 box arithmetic.
+4. **Inputs:** synthetic, seeded and the same on every platform. No `cos` or `sin` goes into an
+   input, and float32 inputs are exact in float32. The generator reads no file (tested), so no
+   dataset row can enter git (D-023).
+5. **The post-processing became a spec.** It moved out of the predictor classes into pure
+   functions:
+   - `heads.detector_boxes`, `heads.fuse_fracture`, `heads.axis_bones`;
+   - `xray_tools.fracture_output`, `xray_tools.bone_output` (the tool fields, rounded).
+
+   On the two public X-rays, the tool outputs and reports did not change.
+6. **The traps found while writing them**, now pinned by cases:
+   - **Python's `round`** sends exact ties to even: 12.25 → 12.2, and `Letterbox.fit` rounds
+     2.5 to 2. JavaScript's `toFixed` gives 12.3.
+   - **numpy ≥ 2 compares a float32 array with a Python float in float32** (NEP 50). A pixel
+     exactly at float32(rel · peak) counts; a float64 comparison drops it.
+   - **scipy's erosion counts the outside of the image as off,** so the closing strips pixels
+     on the image edge. And the opening runs before the closing: a hole near an edge bites off
+     a corner, where the other order would fill it.
+   - **Ties:** CenterNet peaks and the largest component go to the first in reading order;
+     Cobb angles go to the top-most pair.
+   - **The axis endpoint order came from LAPACK's eigenvector sign,** so it could differ
+     between machines and in a port. Fixed, test first: the direction points down the image
+     (right when exactly horizontal), so p0 is the upper end. Angles never depended on it.
+7. **Every case that pins a trap asserts, in the generator, that it still shows the trap.** So a
+   code change cannot make such a case pointless without failing.
+
+**Not covered yet** (T-069 adds them when it needs them):
+- the rule report's text, the receipts, and the DICOM pixel reader;
+- end-to-end "image file → `analyze` JSON" with the real ONNX files. Those need the models, so
+  they stay local.
+- Pillow's resampler: the `letterbox.apply` cases expect exact uint8. T-069 either ports Pillow's
+  fixed-point resampler or records the difference it accepts in a decision.
+- An axis within about 1e-16 of horizontal can still flip its endpoint order between
+  implementations. The fixtures avoid such axes.
+
+**Revisit if** a tool changes its rounding or statuses (regenerate), a family needs inputs too big
+for git (switch to binary float32 with a hash), or T-069 finds a tolerance too tight in a real
+browser.

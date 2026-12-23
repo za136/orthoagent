@@ -5,6 +5,8 @@ agent is allowed to state. The LLM never computes a number; it calls these (docs
 "Agents propose, tools compute, the grounding gate checks").
 
 Conventions: pixel coordinates (x = column + 0.5, y = row + 0.5). A Segment is (p0, p1).
+A fitted axis starts at its upper end (the left end when exactly horizontal), whatever sign the
+eigen-solver gives its direction (T-068).
 """
 
 from __future__ import annotations
@@ -45,6 +47,8 @@ def fit_axis(mask: np.ndarray) -> Segment:
     mean = pts.mean(axis=0)
     evals, evecs = np.linalg.eigh(np.cov((pts - mean).T))
     v = evecs[:, int(np.argmax(evals))]
+    if v[1] < 0 or (v[1] == 0 and v[0] < 0):  # point down (else right): p0 = the upper end
+        v = -v
     proj = (pts - mean) @ v
     p0, p1 = mean + v * proj.min(), mean + v * proj.max()
     return ((float(p0[0]), float(p0[1])), (float(p1[0]), float(p1[1])))

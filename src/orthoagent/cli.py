@@ -15,6 +15,7 @@ prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the
 prep-grazpedwri  GRAZPEDWRI-DX uint8 cache (+ D-023 fragment axes); writes/uses the split file
 eval-scenarios  T-032 harder agent eval: pass rate per scenario type
 gate-redteam T-077 crafted lies the gate must reject + honest reports it must accept
+golden       T-068 write (or --check) the golden fixtures a TypeScript port must reproduce
 ask          T-046: one agent for X-ray and knee cases (the case id picks the tools)
 regrade      re-score stored eval-scenarios rows (with trajectories) under the current gate
 sft-data     T-033 teacher trajectories (chat + tool calls JSONL) for LLM fine-tuning
@@ -835,6 +836,20 @@ def cmd_ask(args: argparse.Namespace) -> int:
     return 0 if run.grounded else 1
 
 
+def cmd_golden(args: argparse.Namespace) -> int:
+    """T-068: the golden fixtures (tests/golden/): written from the code, or checked."""
+    from orthoagent.evals import golden
+
+    if args.check:
+        problems = golden.check(args.out)
+        for line in problems:
+            print(line, file=sys.stderr)
+        print(json.dumps({"golden": args.out, "current": not problems, "problems": len(problems)}))
+        return 1 if problems else 0
+    print(json.dumps({"golden": args.out, "cases": golden.write(args.out)}))
+    return 0
+
+
 def cmd_gate_redteam(args: argparse.Namespace) -> int:
     """T-077: crafted lies the gate must reject, honest reports it must accept."""
     from orthoagent.evals.gate_redteam import run
@@ -1510,6 +1525,11 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     gr.add_argument("--summary", default=None, help="also write the summary JSON here")
     gr.set_defaults(fn=cmd_gate_redteam)
+
+    go = sub.add_parser("golden", help="T-068 golden fixtures for the TypeScript port")
+    go.add_argument("--out", default="tests/golden", help="the fixture folder")
+    go.add_argument("--check", action="store_true", help="compare, write nothing; 1 = stale")
+    go.set_defaults(fn=cmd_golden)
 
     es = sub.add_parser("eval-scenarios", help="T-032 harder agent eval")
     es.add_argument("--split", default="test")

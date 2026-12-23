@@ -17,6 +17,71 @@
 
 ---
 
+## Session 12, part 3 — 2026-12-17 — Golden fixtures: the rules a browser copy must follow
+
+**TL;DR:** The browser will run a TypeScript copy of our Python maths (T-069). To keep the copy
+honest, Python now writes 124 "input → expected output" cases (T-068), and the copy must match
+every one. Writing them turned up five places where a careful copy would still go wrong.
+One of them was a real gap in our own code: an axis's two ends could swap places from one
+machine to another. That is fixed.
+
+**What we did**
+- `evals/golden.py` + `orthoagent golden [--check]` → `tests/golden/*.json`. Seven families:
+  rounding, letterbox, heads, fracture, axes, geometry, cobb.
+- `tests/test_golden.py`: the files must always match the code.
+- The maths after the network moved out of the model classes into small pure functions:
+  - `heads.detector_boxes`, `heads.fuse_fracture`, `heads.axis_bones`;
+  - `xray_tools.fracture_output`, `xray_tools.bone_output`.
+- Axis ends are canonical: the upper end comes first. The fix was written test first.
+- PR #19, stacked on #18.
+
+**Why**
+- **Two copies of the same maths drift apart unless something checks them** (D-039 chose a
+  copy plus fixtures over running Python in the browser).
+- Python stays the truth. If the Python changes a number, the fixture files must be
+  regenerated in the same commit, and the copy follows (D-045).
+
+**How**
+```
+tools/ + data/ (Python, the truth) ──orthoagent golden──► tests/golden/*.json
+                                                            │  input, expected, tol
+                     TypeScript copy (T-069) ──must match───┘
+```
+- **Analogy:** an answer key. The teacher (Python) writes the questions and the answers; the
+  student (the TypeScript copy) must get every answer right, within a stated tolerance.
+- **The five traps** each have their own cases now:
+  1. **Python rounds exact ties to even:** `round(12.25, 1)` = 12.2. JavaScript says 12.3.
+  2. **numpy 2 compares float32 numbers in float32:** a pixel exactly on the threshold counts in
+     numpy, but not in a copy that compares in float64.
+  3. **scipy treats the outside of the image as empty:** cleaning a mask strips pixels on the
+     image edge.
+  4. **Ties go to the first in reading order** (peaks, blobs) or to the top-most pair (Cobb).
+  5. **An axis's direction had a random sign,** so its two ends could swap between machines.
+     Now it always points down the image.
+- **Safety net:** the generator checks that each trap case still shows its trap. Breaking the
+  code on purpose (4-connectivity instead of 8) made the check name the exact case.
+- Commands: `uv run orthoagent golden` (write) and `uv run orthoagent golden --check` (compare).
+
+**New things** (folders, files, architecture, models, infra)
+- `src/orthoagent/evals/golden.py`; `tests/golden/` (7 JSON files + README); `tests/test_golden.py` (7 tests).
+- New tests in `tests/test_heads.py` (3) and `tests/test_fracture_axes.py` (endpoint order).
+- D-045; IDEAS A-x19; T-068 ✅.
+
+**New words** (also in STUDY_GUIDE.md Part 9): golden fixtures, tolerance, round half to even,
+float32 vs float64, opening / closing, eigenvector sign.
+
+**Next**
+- **You:** review #19 after #18 (same merge order).
+- Track 1: T-069, the `web/` package. It needs TypeScript tooling and a headless browser; this
+  laptop has node and npm.
+
+**🔁 Recall**
+<details><summary>1. Why does Python write the fixtures, and not the TypeScript side?</summary>Python is the trusted code: its numbers were checked on real X-rays. The copy must match it, not the other way round. When the Python changes, the fixtures are regenerated in the same commit.</details>
+<details><summary>2. What is round(12.25, 1) in Python, and why does it matter here?</summary>12.2: an exact tie goes to the even digit. JavaScript's toFixed gives 12.3, so a browser copy would print box corners 0.1 px different from Python's report.</details>
+<details><summary>3. Why did the axis ends sometimes swap places, and how was it fixed?</summary>The direction comes from an eigenvector, and a solver may return it or its opposite. We now always turn it to point down the image, so the first end is always the upper one, on every machine.</details>
+
+---
+
 ## Session 12, part 2 — 2026-12-17 — The models as ONNX files: the same decisions without PyTorch
 
 **TL;DR:** Our three served models now also exist as ONNX files (T-067), the format a web
