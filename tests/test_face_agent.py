@@ -74,6 +74,16 @@ def test_the_gate_catches_a_changed_number_or_word(tmp_path, field, lie, code):
     assert codes == {code}
 
 
+def test_a_word_from_another_field_of_the_same_tool_is_not_a_source(tmp_path):
+    """The tool did say "OK", but as its status, not about the jaw."""
+    run = _run(write_head(tmp_path / "s.npz", **FORWARD))
+    f = run.report.findings[0].model_copy(update={"jaw_pattern": "OK"})
+    lies = check_report(
+        run.report.model_copy(update={"findings": [f]}), run.results, run.report.case_id
+    )
+    assert [v.code for v in lies] == ["UNGROUNDED_FIELD"]
+
+
 def test_a_chin_off_to_one_side_is_put_into_words(tmp_path):
     """Only a front photo shows it. In the made-up table the front view may report it."""
     ref = _reference()
