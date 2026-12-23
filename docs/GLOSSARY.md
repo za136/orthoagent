@@ -36,6 +36,16 @@
 - **Letterbox**: scale an image to fit a model's input without stretching it, centre it, pad the
   rest; the same numbers map points back to the original exactly (`data/letterbox.py`).
 
+- **Class I / II / III**: how the jaw bones sit. II = the lower jaw sits back, III = it sits
+  forward. **ANB** is the angle on a side X-ray (**cephalogram**) that measures it.
+- **Overjet**: how far the upper front teeth stand in front of the lower ones, in mm. Below 0 =
+  **underbite**. Teeth and bones are two findings: many class III patients have a normal bite.
+- **Facial convexity** (we say "chin angle"): the bend nose bridge → base of the nose → chin on the
+  skin. 0° = straight, larger = the chin sits further back.
+- **E-line**: the line from nose tip to chin; the lips are measured against it.
+- **Sleep apnea**: breathing stops during sleep. **AHI** = stops per hour, from a sleep study.
+  **NoSAS** = a published 0-17 point risk score from five answers, at risk from 8.
+
 ## ML
 - **Classification**: one label per image (fracture yes/no). **Detection**: boxes around
   things. **Segmentation**: a label per pixel or voxel. **Landmarks**: specific points.
@@ -55,6 +65,12 @@
 - **DDP (DistributedDataParallel)**: one process per GPU. Each sees different data, and
   gradients are averaged (all-reduce) every step.
 - **Checkpoint**: everything needed to continue training exactly where it stopped.
+- **Share explained** (T-080): how much of the real difference between people a measurement
+  reproduces, each person predicted from the others only. 0% = guessing the average.
+- **Reference group / percentile**: the people a value is compared with, and its place among 100
+  of them. It says "unusual", never "ill".
+- **3D head model (parametric)**: a head described by a few hundred numbers. From a photo it fills
+  in what is hidden with the average face. A **landmark model** marks points on the photo itself.
 - **Preemption**: the cloud stops your session. **SIGTERM** is the polite warning signal.
 - **SFT**: supervised fine-tuning on example conversations. **LoRA / QLoRA**: fine-tune small
   added matrices instead of all weights (QLoRA: the base model is loaded in 4-bit).

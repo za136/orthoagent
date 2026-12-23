@@ -1086,3 +1086,50 @@ implementations drift apart without anyone noticing.
 **Revisit if** a tool changes its rounding or statuses (regenerate), a family needs inputs too big
 for git (switch to binary float32 with a hash), or T-069 finds a tolerance too tight in a real
 browser.
+
+## D-046: T-080 face photos: measure on points marked on the photo, report only what 3D scans confirm, and no diagnosis from a face
+
+**Context.** The owner asked to try two new face models (Google's, and Meta's "Muse") for what a
+jaw surgeon does: underbite, chin and jaw, sleep apnea, looks. D-037 had parked the face. This
+is a test on request, not a change of direction. Results: `docs/experiments/T-080.md`.
+
+**Decision.**
+1. **Google GNM is the face model** (Apache 2.0, runs on the laptop, trained on consented or
+   synthetic data). It lives in `scripts/face/photo_to_head.py` with its own environment. Only a
+   head file (`data/head_file.py`) crosses over, so the package gains no dependency.
+2. **A side photo is measured on the points marked on it, not on the 3D head.** Against 256 scans
+   the marked points explain 75% of the differences in chin angle, the 3D head 58%. The head
+   still gives the scale, the turn and the open-mouth check. Front photos use the head: marked
+   points added nothing there.
+3. **A number is reported only if it explains at least half of the real differences between
+   people** (the bar was set before the last 160 of the 256 people were measured), with its error and
+   percentile from `configs/calibration/face-gnm3-gmr-vitl.json`. Everything else has a status.
+4. **The tool describes, it does not diagnose.** `jaw_pattern` is the outer tenth of the
+   reference group. There is no "class III" verdict, although a score looks possible (estimated
+   AUC 0.93): the only patients we have are on X-rays, and their usual chin angle differs from the
+   volunteers' by 6°. `bite` is always `NOT_VISIBLE`.
+5. **Sleep apnea comes from five answers (NoSAS), never from the face.** No beauty score and no
+   "after surgery" picture.
+6. **The gate learned one word rule:** a text field of a finding that names its source keys must
+   equal the tool's word from that key. Only the face report uses it so far (IDEAS G-18).
+7. **Data stays local.** Photos, scans and per-person numbers live in `data/`. Git gets group
+   statistics only.
+
+**Considered and rejected.**
+- **Muse:** no Muse model outputs a 3D face or skeleton with a real size.
+- **SAM 3D Body (Meta):** gated, and its public code sets jaw and face to zero.
+- **Sapiens2 (Meta):** its licence limits biometric and health use, so it saw synthetic heads only.
+  From the front it flattens the chin like Google's model does.
+- **Averaging the marked points with those of the mirrored photo:** no gain (84.8% both ways).
+- **A second open-mouth check on the marked lips:** it would catch 20 instead of 19 of 24.
+
+**Consequences.**
+- The reference group is 256 volunteers, mostly under 35 and lighter-skinned. Percentiles mean
+  "compared with them". The data is CC BY-NC: a commercial product needs its own group.
+- New commands: `scripts/face/photo_to_head.py`, `orthoagent face`. New tools:
+  `measure_face_profile`, `sleep_apnea_score` (the first of IDEAS M-1).
+- First run downloads 3.5 GB into `~/.cache/gnm`.
+
+**Revisit if** a dataset pairs face photos with jaw X-rays or sleep tests, a clinician asks for one
+of these numbers, or the jaw X-ray module (T-081) starts: it would replace the photo for anything
+that matters.

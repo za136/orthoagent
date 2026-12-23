@@ -7,6 +7,7 @@ synth        write a PNG grid of synthetic X-rays for eyeballing
 tools        print the agent tool schemas (what the LLM sees)
 agent        run the agent on one case and print the report + grounding result
 analyze      T-060: one image file (PNG/JPG/DICOM) -> our models, tools and gate -> JSON
+face         T-080: 3D heads from photos (scripts/face/photo_to_head.py) -> jaw profile -> JSON
 export-onnx  T-067: a trained run -> ONNX files (float32, fp16/int8 weights) + manifest.json
 onnx-check   T-067: the same cases through PyTorch and the ONNX files (D-044 criteria)
 eval-agent   score an agent over N synthetic cases
@@ -475,6 +476,95 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     if case_id is None:
         return 2
     return 0 if out["grounded"] else 1
+
+
+FACE_REFERENCE = "configs/calibration/face-gnm3-gmr-vitl.json"
+FACE_CAUTION = (
+    "Research and education use only, not for diagnosis. The 3D head is a model's guess from a "
+    "photo; docs/experiments/T-080.md says how far off it can be."
+)
+
+
+def _photo_overlay(photo: str, store, case_id: str, rs: list[dict], out: str) -> str | None:
+    """Draw the receipts of the view this photo shows; returns what is wrong, or None."""
+    import hashlib
+
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    from orthoagent.tools.receipts import render_overlay
+
+    raw = Path(photo).read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    geometry = [r for r in rs if r.get("view") and r["photo_sha256"] == sha]
+    if not geometry:
+        known = any(h.photo_sha256 == sha for h in store.get(case_id))
+        return (
+            "the profile was not measured, so there is nothing to draw"
+            if known
+            else f"{photo} is not the photo any of these heads was made from (iPhone photo or "
+            "video: use the PNG that photo_to_head.py saved next to the head)"
+        )
+    with Image.open(photo) as im:  # the same upright photo that photo_to_head.py saw
+        grey = np.asarray(ImageOps.exif_transpose(im).convert("L"), dtype=np.float32) / 255.0
+    Image.fromarray(render_overlay(grey, geometry)).save(out)
+    return None
+
+
+def cmd_face(args: argparse.Namespace) -> int:
+    """T-080: 3D heads of one person -> jaw profile (+ sleep-apnea score) -> gate -> JSON.
+    Exit 0 grounded, 1 not grounded, 2 a file was refused."""
+    from orthoagent.agent.backends import FaceRuleBackend
+    from orthoagent.agent.loop import run_agent
+    from orthoagent.agent.report import FaceReport
+    from orthoagent.tools.clinical import build_clinical_registry
+    from orthoagent.tools.face_tools import FaceCaseStore, build_face_registry, load_reference
+    from orthoagent.tools.receipts import receipts
+    from orthoagent.tools.registry import merge_registries
+
+    if args.overlay and not args.photo:
+        print("face: --overlay draws on a photo; add --photo", file=sys.stderr)
+        return 2
+    store = FaceCaseStore()
+    case_id, problem = store.add(*args.heads)
+    out = {"files": args.heads, "case_id": case_id, "problem": problem, "tool_calls": []}
+    out |= {"final_text": None, "report": None, "grounded": False, "violations": []}
+    out |= {"receipts": [], "overlay": None, "caution": FACE_CAUTION}
+    if case_id is None:
+        print(json.dumps(out, indent=2))
+        return 2
+    registry = merge_registries(
+        build_face_registry(store, load_reference(args.reference)), build_clinical_registry()
+    )
+    answers = {
+        "neck_cm": args.neck_cm,
+        "bmi": args.bmi,
+        "snores": {"yes": True, "no": False}.get(args.snores),
+        "age_years": args.age,
+        "sex": args.sex,
+    }
+    run = run_agent(
+        FaceRuleBackend(answers), registry, f"Assess case {case_id}.", report_model=FaceReport
+    )
+    out["tool_calls"] = [
+        {"call_id": r.call_id, "tool": r.tool, "args": r.args, "output": r.for_llm()}
+        for r in run.results.values()
+    ]
+    out |= {"final_text": run.final_text, "grounded": run.grounded}
+    out["report"] = run.report.model_dump() if run.report is not None else None
+    out["violations"] = [v.model_dump() for v in run.violations]
+    photos = next(iter(run.results.values())).output.get("photos", {})
+    out["receipts"] = [
+        {**r, "photo_sha256": photos[r["view"]]["sha256"]} for r in receipts(out["tool_calls"])
+    ]
+    if args.overlay:
+        wrong = _photo_overlay(args.photo, store, case_id, out["receipts"], args.overlay)
+        if wrong:
+            print(f"face: {wrong}", file=sys.stderr)
+            return 2
+        out["overlay"] = args.overlay
+    print(json.dumps(out, indent=2))
+    return 0 if run.grounded else 1
 
 
 def _knee(args: argparse.Namespace):
@@ -1458,6 +1548,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="T-062: write the receipts (boxes, axes, call ids) drawn on the file to this PNG",
     )  # fmt: skip
     an.set_defaults(fn=cmd_analyze)
+
+    fa = sub.add_parser(
+        "face", help="T-080: jaw profile of 3D heads predicted from photos (+ sleep-apnea score)"
+    )
+    fa.add_argument(
+        "heads", nargs="+",
+        help="head files (.npz) of ONE person from scripts/face/photo_to_head.py: side, front",
+    )  # fmt: skip
+    fa.add_argument("--reference", default=FACE_REFERENCE, help="reference table (T-080)")
+    fa.add_argument("--photo", default=None, help="the photo one of the heads was made from")
+    fa.add_argument("--overlay", default=None, help="write that photo with the lines to this PNG")
+    fa.add_argument("--neck-cm", type=float, default=None, help="neck size, for the sleep score")
+    fa.add_argument("--bmi", type=float, default=None, help="body mass index")
+    fa.add_argument("--age", type=int, default=None, help="age in years")
+    fa.add_argument("--sex", choices=["male", "female"], default=None)
+    fa.add_argument("--snores", choices=["yes", "no"], default=None)
+    fa.set_defaults(fn=cmd_face)
 
     def knee_args(q: argparse.ArgumentParser) -> None:
         q.add_argument("--backend", choices=["rule", "openai"], default="rule")

@@ -1,7 +1,8 @@
 """The agents' output contracts: structured reports whose every number cites a tool call.
 
-FractureReport (Module A, X-ray) and KneeReport (Module B, MRI) share the shape the grounding
-gate relies on: case_id, findings (each with `evidence` = call_ids), impression.
+FractureReport (Module A, X-ray), KneeReport (Module B, MRI) and FaceReport (Module F, photos)
+share the shape the grounding gate relies on: case_id, findings (each with `evidence` =
+call_ids), impression.
 """
 
 from __future__ import annotations
@@ -81,6 +82,48 @@ class KneeReport(BaseModel):
     impression: str = Field(description="One or two plain sentences. Numbers only from tools.")
 
 
+def _copied(tool: str, key: str) -> dict:
+    return {"description": f"Copied from {tool}.", "json_schema_extra": {"from": [key]}}
+
+
+class FaceFinding(BaseModel):
+    """One finding per tool: the jaw profile of a photo, or the sleep-apnea score."""
+
+    kind: str = Field(description="jaw_profile | sleep_apnea")
+    status: str = Field(
+        description="The tool's status: OK, UNSUPPORTED_VIEW, MISSING_INPUT, ...",
+        json_schema_extra={"from": ["status"]},
+    )
+    jaw_pattern: str | None = Field(
+        None,
+        description="CHIN_FORWARD | CHIN_BACK | WITHIN_USUAL_RANGE | UNKNOWN.",
+        json_schema_extra={"from": ["jaw_pattern"]},
+    )
+    convexity_deg: float | None = Field(None, **_copied("measure_face_profile", "convexity_deg"))
+    convexity_percentile: int | None = Field(
+        None, **_copied("measure_face_profile", "convexity_percentile")
+    )
+    upper_lip_to_e_line_mm: float | None = Field(
+        None, **_copied("measure_face_profile", "upper_lip_to_e_line_mm")
+    )
+    lower_lip_to_e_line_mm: float | None = Field(
+        None, **_copied("measure_face_profile", "lower_lip_to_e_line_mm")
+    )
+    nasolabial_deg: float | None = Field(None, **_copied("measure_face_profile", "nasolabial_deg"))
+    neck_deg: float | None = Field(None, **_copied("measure_face_profile", "neck_deg"))
+    chin_offset_mm: float | None = Field(None, **_copied("measure_face_profile", "chin_offset_mm"))
+    nosas_score: int | None = Field(None, **_copied("sleep_apnea_score", "nosas_score"))
+    evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")
+
+    _evidence_list = field_validator("evidence", mode="before")(_one_or_many)
+
+
+class FaceReport(BaseModel):
+    case_id: str
+    findings: list[FaceFinding]
+    impression: str = Field(description="A few plain sentences. Numbers only from tools.")
+
+
 R = TypeVar("R", bound=BaseModel)
 
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
@@ -90,7 +133,7 @@ _THINK = re.compile(r"<(think|thinking|reasoning)>.*?</\1>", re.DOTALL | re.IGNO
 
 # Every report contract. Parsers that accept "any module's report" (MCP check_report, the
 # combined agent) use this tuple, so a new module's report is registered in one place.
-REPORT_MODELS: tuple[type[BaseModel], ...] = (FractureReport, KneeReport)
+REPORT_MODELS: tuple[type[BaseModel], ...] = (FractureReport, KneeReport, FaceReport)
 
 
 def _validate(data: object, models: tuple) -> BaseModel | None:

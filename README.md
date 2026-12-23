@@ -18,14 +18,15 @@ radiograph / MRI ──► our models (detect, segment, landmarks) ──► geo
 | **A** Fracture X-ray | wrist, hand, hip, shoulder, long bones | 2D radiographs | ✅ classifier AUROC ~0.89; fragment angulation beats a published method (3.28° vs 4.10°, T-026) |
 | **B** Knee | femur, tibia, cartilage | 3D knee MRI + knee X-ray | ✅ cartilage Dice 0.86, thickness tool, KL grade QWK 0.81 |
 | **S** Spine | vertebrae | frontal spine X-ray | 🔄 Cobb geometry done; landmark model next |
+| **F** Face (side test) | jaw profile, seen as skin | side / front photo or video | 🧪 Google's GNM + our geometry, tested on 256 people with 3D scans: chin angle off by 1.9° from a side photo; the bite stays invisible (T-080). Not a diagnosis |
 | Agent | all modules | — | ✅ rule agent grounded 1.0 with our models; fine-tuned Gemma 4 E4B served locally via llama.cpp |
-| First user (Phase 5) | any module | your own image file | 🔄 `analyze <file>` (PNG/JPG/DICOM, T-060) with visual receipts (T-062) ONNX files that need no PyTorch (T-067) and golden fixtures for the browser copy (T-068) done; next: the page in your browser (T-069, T-070, D-039), after an input guard (T-061) |
+| First user (Phase 5) | any module | your own image file | 🔄 `analyze <file>` (PNG/JPG/DICOM, T-060) with visual receipts (T-062), ONNX files that need no PyTorch (T-067) and golden fixtures for the browser copy (T-068) done; next: the page in your browser (T-069, T-070, D-039), after an input guard (T-061) |
 
 ## Quickstart (CPU laptop, about 2 minutes)
 
 ```bash
 uv sync --extra torch                       # CPU PyTorch; core deps are light
-scripts/verify.sh                           # lint + format + ~380 tests (incl. 2-rank DDP on CPU) + smoke
+scripts/verify.sh                           # lint + format + ~520 tests (incl. 2-rank DDP on CPU) + smoke
 uv run orthoagent synth --out synth.png     # look at the synthetic X-rays
 uv run orthoagent agent --case synth-test-0002
 uv run orthoagent eval-agent --n 50
@@ -34,6 +35,14 @@ uv run orthoagent analyze wrist.png --checkpoint runs/<classifier> --detector ru
 # the same models as ONNX files (uv sync --extra onnx), checked against PyTorch, then run without it:
 uv run orthoagent export-onnx --run runs/<classifier>   # and the detector
 uv run orthoagent analyze wrist.png --checkpoint runs/<classifier> --detector runs/<detector> --runtime onnx
+```
+
+Your own face, on your own computer (no GPU; the first run downloads 3.5 GB, after that it works
+with the network off). Put the photos into `data/face/`: that folder is never committed.
+
+```bash
+uv run scripts/face/photo_to_head.py data/face/side.jpg data/face/front.jpg   # or a video; side.html = your head in 3D
+uv run orthoagent face data/face/side.npz data/face/front.npz --photo data/face/side.jpg --overlay data/face/lines.png
 ```
 
 Train for real on Kaggle/Colab: `docs/RUNBOOK_CLOUD.md`.

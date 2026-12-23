@@ -21,8 +21,12 @@ import numpy as np
 BOX = (255, 196, 0)  # amber: where the detector puts the fracture
 PROXIMAL = (0, 200, 255)  # cyan: the proximal fragment's axis
 DISTAL = (255, 64, 200)  # magenta: the distal fragment's axis, labelled with the angle
+PROFILE = (0, 200, 255)  # cyan: bridge of the nose - base of the nose - chin (T-080)
+E_LINE = (255, 150, 60)  # orange: nose tip - chin (T-080)
+_COLOR = {"proximal": PROXIMAL, "distal": DISTAL, "profile": PROFILE, "e_line": E_LINE}
 CAUTION = "orthoagent research prototype, not for diagnosis"
 LEGEND = "amber: fracture box | cyan: proximal axis | magenta: distal axis + angle"
+FACE_LEGEND = "cyan: nose bridge - nose base - chin | orange: nose tip - chin"
 
 
 def _pair(points) -> list[list[float]]:
@@ -70,6 +74,23 @@ def receipts(calls: list[dict]) -> list[dict]:
                     if role == "distal":
                         r["value"] = angle
                     out.append(r)
+        elif tool == "measure_face_profile" and o.get("status") == "OK":
+            out += [r for view, g in o["geometry"].items() for r in _face_lines(cid, view, g, o)]
+    return out
+
+
+def _face_lines(cid: str, view: str, g: dict, o: dict) -> list[dict]:
+    """The bend nose bridge - nose base - chin as two lines, and nose tip - chin (T-080). The
+    chin angle is written only on the view it was measured on."""
+    bridge, base, chin = _pair(g["profile_px"])
+    same = {"call_id": cid, "tool": "measure_face_profile", "shape": "line", "view": view}
+    out = [
+        {**same, "role": "profile", "points": [bridge, base], "label": ""},
+        {**same, "role": "profile", "points": [base, chin], "label": ""},
+        {**same, "role": "e_line", "points": _pair(g["e_line_px"]), "label": ""},
+    ]
+    if view == "side" and "convexity_deg" in o:
+        out[1] |= {"label": f"{o['convexity_deg']}° [{cid}]", "value": o["convexity_deg"]}
     return out
 
 
@@ -111,19 +132,20 @@ def render_overlay(image: np.ndarray, rs: list[dict]) -> np.ndarray:
             _, t, _, b = draw.textbbox((0, 0), r["label"], font=font)
             labels.append(((x0, y0 - (b - t) - 6), r["label"], BOX))
         else:
-            color = PROXIMAL if r["role"] == "proximal" else DISTAL
+            color = _COLOR[r["role"]]
             draw.line([(x0, y0), (x1, y1)], fill=color, width=width)
             if r["label"]:
                 labels.append(((x1 + 2 * width, y1), r["label"], color))
     for xy, text, color in labels:
         _label(draw, xy, text, color, font, (w, h))
-    _footer(draw, font, (w, h))
+    face = any(r.get("role") in ("profile", "e_line") for r in rs)
+    _footer(draw, font, (w, h), FACE_LEGEND if face else LEGEND)
     return np.asarray(im)
 
 
-def _footer(draw, font, size: tuple[int, int]) -> None:
+def _footer(draw, font, size: tuple[int, int], legend: str) -> None:
     w, h = size
-    text = f"{CAUTION} | {LEGEND}"
+    text = f"{CAUTION} | {legend}"
     if draw.textlength(text, font=font) > w - 4:
         text = CAUTION
     _, t, _, b = draw.textbbox((0, 0), text, font=font)
