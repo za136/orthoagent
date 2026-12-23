@@ -121,7 +121,7 @@ Module page: docs/modules/F_face_photo.md. It does not change the order of Phase
 
 | ID | Task | Acceptance | Status |
 |---|---|---|---|
-| T-080 | Face photo or video → 3D head → jaw profile with errors, grounded report, lines on the photo; NoSAS sleep-apnea score from answers; tested against real 3D scans and jaw X-rays | a number is reported only if it explains ≥ 50% of the differences between scanned people; refusals for everything a photo cannot show; runs on the laptop | ✅ `scripts/face/`, `orthoagent face`, docs/experiments/T-080.md: side photo chin angle 85% explained, error 1.9° (guessing 4.9°); a front photo only shows a chin off to one side; the bite is never visible |
+| T-080 | Face photo or video → 3D head → jaw profile with errors, grounded report, lines on the photo; NoSAS sleep-apnea score from answers; tested against real 3D scans and jaw X-rays | a number is reported only if it explains ≥ 50% of the differences between scanned people; refusals for everything a photo cannot show; runs on the laptop | ✅ `scripts/face/`, `orthoagent face`, docs/experiments/T-080.md: side photo chin angle 85% explained, error 1.9° (guessing 4.8°); a front photo only shows a chin off to one side; the bite is never visible |
 | T-081 | **Proposed, owner decides:** the jaw on side X-rays (cephalometry): Aariz points (1,000 X-rays, CC BY) → SNA, SNB, ANB, overjet as geometry tools → point-finding model shared with T-052 → `JawReport` | geometry matches the angles worked out from the experts' points; point error and angle error on a held-out split by patient; class II/III and bite against the experts' points | ⬜ after the open PRs are merged and T-052 exists |
 
 ## Phase 3: backlog (see IDEAS.md) 🅿️

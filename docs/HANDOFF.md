@@ -16,7 +16,7 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   without a licence; pictures we never trained on still get confident answers (T-061).
 - **T-080 is done (D-046), a side test the owner asked for:** `scripts/face/photo_to_head.py`
   (Google GNM, own environment) → head file → `orthoagent face` → grounded jaw profile.
-  - Against 3D scans of 256 people: chin angle from a side photo off by 1.9° (guessing: 4.9°).
+  - Against 3D scans of 256 people: chin angle from a side photo off by 1.9° (guessing: 4.8°).
     From a front photo only a chin off to one side is reported.
   - The bite is `NOT_VISIBLE`. No class III verdict, no beauty score, no "after surgery" picture.
     Sleep apnea = NoSAS from five answers, never from the face.
