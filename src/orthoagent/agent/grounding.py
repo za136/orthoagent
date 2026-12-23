@@ -173,8 +173,8 @@ _PLATE_WORDS = {
 }
 _TIBIA = {"tibial", "tibia"}
 _ENTITY_UNIT = {"bone": "_deg", "curve": "_deg", "plate": "_mm"}
-# "1.9 mm against 2.1 mm": the number after such a word belongs to the other one
-_COMPARED = re.compile(r"\b(?:than|against|versus|vs\.?|compared (?:with|to)) $", re.I)
+# "1.9 mm against 2.1 mm": the number after such a word belongs to the other one (_compared_with)
+_COMPARED = re.compile(r"\b(?:against|versus|vs\.?|compared (?:with|to)) $", re.I)
 # G-18: numbers with a name of their own. They must be THAT number, not a rounding of any number
 # in the same output ("grade 0" is also a rounding of the probability 0.02).
 _NAMED_NUMBERS = {
@@ -302,6 +302,16 @@ def _clause_spans(
             ):
                 spans += [(x, y, next(iter(o))) for o, (x, y) in zip(owners, parts, strict=True)]
     return spans
+
+
+def _compared_with(text: str, start: int, ents: Mapping[str, list[float]]) -> set[str]:
+    """ "The ulna is straighter than the radius: 3.1° against 14.2°." The entities of this sentence,
+    when the number at `start` follows a word that compares; otherwise none."""
+    if not _COMPARED.search(text, 0, start):
+        return set()
+    a = max((m.end() for m in _SENTENCE_END.finditer(text, 0, start)), default=0)
+    end = _SENTENCE_END.search(text, start)
+    return _entities_named(text[a : end.start() if end else len(text)], ents)
 
 
 def _unit_suffix(text: str, end: int) -> str | None:
@@ -492,7 +502,8 @@ def check_report(
         owner = next((e for x, y, e in spans if x <= m.start() < y), None)
         if owner is None or any(is_rounding_of(val, s) for s in ents[owner]):
             continue
-        if _COMPARED.search(text, 0, m.start()):
+        compared = _compared_with(text, m.start(), ents)
+        if any(is_rounding_of(val, s) for e in compared for s in ents[e]):
             continue
         others = [s for e, vals in ents.items() if e != owner for s in vals]
         kind, name = owner.split(":", 1)

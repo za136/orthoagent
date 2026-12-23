@@ -88,6 +88,23 @@ def test_entities_apply_only_where_a_tool_measured_them():
     assert _codes(single, "The ulna is angulated 23.5°.") == ["UNGROUNDED_WORD"]
 
 
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        ("Compared with the ulna, the radius is more angulated (14.2° against 3.1°).", []),
+        ("Compared with the radius, the ulna is straighter: 3.1° versus 14.2°.", []),
+        ("The ulna is angulated more than 14.2°.", ["ENTITY_MISMATCH"]),
+        ("Unlike the radius, the ulna is angulated more than 14.2°.", ["ENTITY_MISMATCH"]),
+        ("The radius is fractured. The ulna is worse than 14.2°.", ["ENTITY_MISMATCH"]),
+        ("Compared with the ulna, the radius is worse (3.1° against 14.2°).", ["ENTITY_MISMATCH"]),
+    ],
+)
+def test_a_compared_number_belongs_to_the_other_bone_of_the_sentence(text, codes):
+    """T-083: "against 3.1°" is the value of the bone it is compared with, if the sentence names
+    that bone. Otherwise the number stays with the bone the clause is about."""
+    assert _codes(_wrist(), text) == codes
+
+
 def test_a_unitless_number_that_is_no_entity_value_is_not_attributed():
     assert _codes(_wrist(), "The ulna is fractured with probability 0.93.") == []
 

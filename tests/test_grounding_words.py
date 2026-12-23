@@ -192,6 +192,7 @@ def _says(impression, outputs):
             "Nothing is broken.", "The detector found nothing.", "I cannot see a fracture.",
             "We can exclude a fracture.", "The X-ray looks normal.", "No angulation.",
             "Study is negative.", "Everything looks fine.",  # missed on the held-out sentences
+            "The bone is fine.",
         )),
         *((NO_FRACTURE, t) for t in (
             "Fracture detected.", "The bone is broken.", "A fracture is suspected.",

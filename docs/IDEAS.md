@@ -215,7 +215,8 @@ Add anything you discover while working, with one line on why it matters.
 - **G-16 Numbers the gate still cannot read (RSI session 2, measured 2026-12-17):** numbers as
   words ('angulation thirty-seven degrees') and slash lists ('3.1°/14.2° for the radius/ulna')
   pass the gate when invented or swapped. No stored LLM report uses either form (0 of 2,030),
-  so they are rarer than the hyphen and º holes it-0006 closed. A fix needs a small number-word
+  so they are rarer than the hyphen and º holes it-0006 closed. Roman numerals belong here too:
+  "Kellgren-Lawrence grade II" passes on a grade 3 knee (T-083). A fix needs a small number-word
   parser in degree/mm contexts and a slash-list pairing like 'respectively'.
 - **G-17 Known false rejects, and a way to pin them (RSI session 2):** the gate rejects two
   honest phrasings: 'Radius, ulna: 14.2°, 3.1°.' and 'Radius, 14.2° and ulna, 3.1°.' (the comma
@@ -235,6 +236,10 @@ Add anything you discover while working, with one line on why it matters.
 - **G-20 Two names and two numbers in one clause (found in T-083):** "The radius (3.1°) is less angulated
   than the ulna (14.2°)." passes with the numbers swapped, for cartilage plates too. Rule to try: a number
   in brackets right after a name belongs to that name.
+- **G-22 Compare every new gate with the old one (T-083):** generate sentences from templates (subject,
+  verb, comparison word, number, unit), let both gates read them, and list only "refused before, accepted
+  now". 30,000 sentences take about 15 s. It showed a rule that had become milder by accident, which
+  the red-team and the judge had missed. Make it a guard of the RSI loop.
 - **G-21 The gate reads English only (T-083):** "Keine Fraktur." passes on a fracture. Before a German page
   or a German model: refuse an impression in another language, or add its word lists. Words that no list
   knows pass as well ("gangrene", "rest at home").

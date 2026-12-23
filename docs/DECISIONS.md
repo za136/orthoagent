@@ -1237,6 +1237,11 @@ part that no tool returned ("wrist", "knee"), and the gate had accepted 43 of th
 - One author wrote the sentences and the rule, so the score says little about how others write.
 - The sentence rule changed no verdict in the stored runs. It is not idle: it read a verdict in 14,756 of
   17,348 reports. One had no tool behind it, in a run that was already refused.
+- **One mistake got past the red-team and the judge.** A new exception for comparisons ("1.9 mm against
+  2.1 mm") also excused "the ulna is angulated more than 14.2°", which the old gate refused. Reading the
+  diff found it; it was fixed in a commit after the last round. Then both gates read 30,000 generated
+  sentences: 27 are accepted now that were refused before, and in all 27 the number is the value of the
+  other bone that the sentence names, which is what the exception is for.
 
 **Also fixed, older than this task.** The case id was cut out of the text letter by letter. With the id
 "93", an invented "0.93" became "0." and passed. Now only whole ids are cut out. `analyze` was not

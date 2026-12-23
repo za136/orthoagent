@@ -291,7 +291,8 @@ def _fracture(c: Clause) -> bool | None:
 _ALL_CLEAR = re.compile(
     r"(?<!not )(?<!not a )(?<!grade 0 )\b(?:normal|unremarkable|healthy|clean|all clear)\b"
     r"|\bno (?:\w+ ){0,3}(?:abnormalit|patholog|injur)\w*"
-    r"|\b(?:everything|all) (?:is|looks?|seems?|appears?) (?:fine|ok|okay|good|well|in order)\b"
+    r"|\b(?:is|are|looks?|seems?|appears?) (?:fine|ok|okay|in order)\b"
+    r"|\b(?:everything|all) (?:is|looks?|seems?|appears?) (?:good|well)\b"
 )
 _NOT_ANGULATED = re.compile(
     r"\b(?:no|without) angulation\b(?! (?:measure|value|data|angle|status|result|was|is|could))"

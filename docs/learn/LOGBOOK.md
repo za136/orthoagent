@@ -64,6 +64,10 @@ with your yes: the pull requests are merged, `main` is protected, the code has a
 - **The locked exam.** Before writing the rule I wrote 119 sentences and put them away. Scored once at the
   end: 72 of 74 lies caught, 45 of 45 honest ones accepted. I fixed the two misses, but 72 is the honest
   number: once you have seen the exam, a perfect score proves nothing.
+- **The judge said "keep", and there was still a mistake in it.** A new exception also excused "the ulna is
+  angulated more than 14.2°", which the old gate had refused. I found it by reading my own change once more. Then I
+  let the old and the new gate read 30,000 generated sentences and looked only at the differences. That is
+  a better net than my eyes, so it is now on the idea list (G-22).
 - **An old bug turned up.** The gate removed the case number from the text letter by letter. With case
   "93", an invented "0.93" turned into "0." and passed. Older than today, fixed today.
 
