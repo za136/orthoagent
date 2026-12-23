@@ -245,7 +245,9 @@ def test_the_command_refuses_a_photo_the_head_was_not_made_from(tmp_path, ref_fi
     other = _photo(tmp_path, "other.png", turned=True)
     args = ["face", head, "--reference", ref_file, "--photo", other]
     assert main([*args, "--overlay", str(tmp_path / "o.png")]) == 2
-    assert "not the photo" in capsys.readouterr().err and not (tmp_path / "o.png").exists()
+    err = capsys.readouterr().err
+    assert "not the photo" in err and not (tmp_path / "o.png").exists()
+    assert "PNG" in err  # photo_to_head.py saves one for an iPhone photo and for a video
 
 
 def test_a_refused_photo_still_gives_a_report_but_nothing_to_draw(tmp_path, ref_file, capsys):

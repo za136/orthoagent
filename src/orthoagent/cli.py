@@ -502,7 +502,8 @@ def _photo_overlay(photo: str, store, case_id: str, rs: list[dict], out: str) ->
         return (
             "the profile was not measured, so there is nothing to draw"
             if known
-            else f"{photo} is not the photo any of these heads was made from"
+            else f"{photo} is not the photo any of these heads was made from (iPhone photo or "
+            "video: use the PNG that photo_to_head.py saved next to the head)"
         )
     with Image.open(photo) as im:  # the same upright photo that photo_to_head.py saw
         grey = np.asarray(ImageOps.exif_transpose(im).convert("L"), dtype=np.float32) / 255.0

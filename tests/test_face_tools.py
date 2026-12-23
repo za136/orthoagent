@@ -153,7 +153,7 @@ def test_a_side_view_is_measured_on_the_photo_not_on_the_guessed_head(tmp_path):
 
 
 def test_a_chin_that_runs_into_the_neck_has_no_neck_angle(tmp_path):
-    """6 of the 218 usable side photos: there is no fold to measure, and the rest still counts."""
+    """5 of the 218 usable side photos: there is no fold to measure, and the rest still counts."""
     ref = _reference()
     ref["views"]["side"]["measurements"]["neck_deg"]["explained"] = 0.52
     out = _measure([write_head(tmp_path / "a.npz")], ref)

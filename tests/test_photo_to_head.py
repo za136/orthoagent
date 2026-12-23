@@ -7,6 +7,7 @@ readings of a photo, and that the 3D page is one self-contained file.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -15,6 +16,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from orthoagent.data.head_file import OK, read_head, save_head
 from orthoagent.tools.face import GNM_LANDMARKS
@@ -89,6 +91,47 @@ def test_a_front_photo_never_loads_the_landmark_model(script, tmp_path):
     save_head(tmp_path / "f.npz", pairs=np.array([[0, 1]]), **head, **marks, **meta)
     h = read_head(tmp_path / "f.npz")
     assert h.status == OK and len(h.landmark_ids) == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "used"), [("a.jpg", "a.jpg"), ("a.png", "a.png"), ("a.bmp", "out/a.png")]
+)
+def test_a_photo_only_this_script_can_open_gets_a_png_copy(script, tmp_path, name, used):
+    """`orthoagent face` reads JPG and PNG. An iPhone photo (HEIC) crashed it, so such a photo is
+    saved as an upright PNG and the head belongs to that copy (BMP stands in for HEIC here)."""
+    (tmp_path / "out").mkdir()
+    grey = np.zeros((40, 30, 3), np.uint8)
+    grey[:10] = 200
+    Image.fromarray(grey).save(tmp_path / name, **({"quality": 95} if name == "a.jpg" else {}))
+    path, rgb, sha = script.read_photo(tmp_path / name, tmp_path / "out")
+    assert path == tmp_path / used
+    assert sha == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert np.abs(rgb.astype(int) - np.asarray(Image.open(path).convert("RGB"))).max() == 0
+    assert np.abs(rgb.astype(int) - grey).max() <= 3  # JPG loses a little
+
+
+def test_a_photo_stored_sideways_is_read_upright(script, tmp_path):
+    """Phones store the pixels sideways and add a flag that says how to turn them."""
+    grey = np.zeros((40, 30, 3), np.uint8)
+    grey[:10] = 200  # a bright forehead
+    exif = Image.Exif()
+    exif[0x0112] = 6  # "turn 90 degrees clockwise to see it"
+    sideways = Image.fromarray(grey).transpose(Image.Transpose.ROTATE_90)
+    sideways.save(tmp_path / "phone.png", exif=exif)
+    _, rgb, _ = script.read_photo(tmp_path / "phone.png", tmp_path)
+    assert np.array_equal(rgb, grey)
+
+
+def test_two_photos_with_the_same_name_are_refused(script, tmp_path, monkeypatch, capsys):
+    """Their results would overwrite each other."""
+    photos = [tmp_path / "a" / "side.jpg", tmp_path / "b" / "side.png"]
+    for p in photos:
+        p.parent.mkdir()
+        p.write_bytes(b"x")
+    monkeypatch.setattr("sys.argv", ["photo_to_head.py", *map(str, photos)])
+    with pytest.raises(SystemExit):
+        script.main()
+    assert "side" in capsys.readouterr().err.splitlines()[-1]
 
 
 def test_the_3d_page_is_one_file_with_the_head_inside(script, tmp_path):

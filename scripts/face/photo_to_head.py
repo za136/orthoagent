@@ -33,7 +33,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import io
 import json
 import os
 import sys
@@ -240,16 +239,18 @@ def frames_to_photos(path: Path, model: HeadModel, out: Path, count: int) -> lis
     return photos
 
 
-def read_photo(path: Path) -> tuple[np.ndarray, str]:
-    """The photo as RGB, the right way up, and the hash of its bytes."""
-    import pillow_heif
+def read_photo(path: Path, out: Path) -> tuple[Path, np.ndarray, str]:
+    """The photo as RGB, the right way up, and the hash of its bytes. `orthoagent face` opens only
+    JPG and PNG to draw on, so any other photo (iPhone: HEIC) is replaced by a PNG copy in `out`."""
     from PIL import Image, ImageOps
 
-    pillow_heif.register_heif_opener()  # iPhone photos
-    raw = path.read_bytes()
-    with Image.open(io.BytesIO(raw)) as im:
+    with Image.open(path) as im:
         rgb = np.asarray(ImageOps.exif_transpose(im).convert("RGB"))
-    return rgb, hashlib.sha256(raw).hexdigest()
+        common = im.format in ("JPEG", "PNG")
+    if not common:
+        path = out / f"{path.stem}.png"
+        Image.fromarray(rgb).save(path)
+    return path, rgb, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write_obj(path: Path, v: np.ndarray, triangles: np.ndarray) -> None:
@@ -301,6 +302,13 @@ def main() -> int:
     missing = [str(p) for p in a.photos if not p.is_file()]
     if missing:
         ap.error(f"no such file: {', '.join(missing)}")
+    names = [p.stem for p in a.photos]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        ap.error(f"files with the same name would overwrite each other's results: {twice}")
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()  # iPhone photos
     model = HeadModel(a.threads)
     a.out.mkdir(parents=True, exist_ok=True)
     failed, photos, heads = 0, [], []
@@ -313,8 +321,8 @@ def main() -> int:
             print(f"{path}: NO_VIEW, no front or side view of a face found")
             failed += 1
         photos += kept
-    for path in photos:
-        rgb, sha = read_photo(path)
+    for given in photos:
+        path, rgb, sha = read_photo(given, a.out)
         head = model(rgb)
         if head is None:
             print(f"{path}: NO_FACE, no face found")
