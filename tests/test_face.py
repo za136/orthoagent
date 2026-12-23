@@ -138,6 +138,20 @@ def test_no_fold_between_chin_and_neck_means_no_neck_angle():
     assert m["convexity_deg"] == pytest.approx(_measure(_head())["convexity_deg"])
 
 
+@pytest.mark.parametrize("noise_mm", [-1e-5, 0.0, 1e-5])
+def test_rounding_noise_is_not_a_fold(noise_mm):
+    """T-082: on a straight line from chin to neck the last float digit decided, so GitHub's
+    machine reported a neck angle for a head that has none on the laptop."""
+    line = {"under_chin": (-16, -30), "throat": (-24 + noise_mm, -54), "neck": (-30, -72)}
+    assert _measure(_head(**line))["neck_deg"] is None
+
+
+def test_a_shallow_fold_is_still_measured():
+    """Flatter than the flattest neck of the 256 people (179.3 deg), and still a number."""
+    m = _measure(_head(under_chin=(-16, -30), throat=(-24.05, -54), neck=(-30, -72)))
+    assert 179 < m["neck_deg"] < 180
+
+
 def test_a_chin_off_to_one_side_is_measured_from_the_upper_face():
     """Only the chin moves (5 mm to the person's left). The midplane comes from the upper face,
     so a crooked jaw cannot bend it and hide itself."""

@@ -256,6 +256,7 @@ orthoagent/
 ├── AGENTS.md / CLAUDE.md / GEMINI.md   ← instructions for AI coding agents (CLAUDE/GEMINI just point to AGENTS)
 ├── README.md                           ← front page
 ├── pyproject.toml, uv.lock             ← Python project + exact dependency versions (managed by `uv`)
+├── .github/workflows/verify.yml        ← GitHub runs verify.sh on two clean computers for every pull request (T-082)
 ├── .rsi/                               ← self-improvement records (D-041): project.toml (what "better" means)
 │                                         ledger.jsonl (every round) · lessons.md · state/ (scratch, not in git)
 │
@@ -304,7 +305,7 @@ orthoagent/
 │   ├── face/       ← Google's face model (photo → 3D head) + the two tests behind T-080
 │   └── analysis/   ← one-off number crunching for experiment pages
 │
-├── tests/          ← one file per area; test_architecture.py guards the layers
+├── tests/          ← one file per area; test_architecture.py guards the layers, test_public_repo.py keeps data and tokens out
 ├── docs/           ← all knowledge (see below)
 ├── data/           ← datasets on disk (NOT in git; too big)
 └── runs/           ← trained models + logs (NOT in git; mirrored to Hugging Face Hub)
@@ -502,7 +503,7 @@ flowchart LR
 | Place | What lives/runs there | ⚠️ Trap |
 |---|---|---|
 | Laptop | code, `scripts/verify.sh`, local agent runs | no big GPU; training happens elsewhere |
-| GitHub | code + docs (**public!**) | never commit private data (Lübeck per-image labels) or big files |
+| GitHub | code + docs (**public!**); also runs `verify.sh` on every pull request, on two clean computers (T-082) | never commit private data (Lübeck per-image labels) or big files. Red there but green here = a real bug |
 | Colab | training and LLM evals on GPU, controlled from the laptop by `scripts/colab/*.sh` | a VM nobody talks to is reclaimed in ~20 min; always `ctl.sh stop` idle ones |
 | Kaggle | backup GPU runner | launcher not yet proven live |
 | Laptop, `~/.cache/gnm` | Google's face models (3.5 GB), used by `scripts/face/` | your own photos stay in `data/face/`; never put a face in git |
@@ -517,7 +518,7 @@ flowchart LR
 🧠 Ten rules from `AGENTS.md`, squeezed:
 
 1. **Test first.** New behaviour → failing test → code → green.
-2. **`scripts/verify.sh` green before every commit.** Never weaken a test.
+2. **`scripts/verify.sh` green before every commit.** Never weaken a test. GitHub repeats it on every pull request.
 3. **Respect the layers** (Part 2).
 4. **Numbers only from tools.** New number = new tool + tests + gate coverage.
 5. **Never guess.** Missing info → explicit status, not a fake number.
@@ -561,6 +562,10 @@ into, such as Python rounding 12.25 to 12.2 where JavaScript says 12.3.
 the chin angle within 1.9° (tested on 256 people with 3D scans). A front photo does not, and the
 bite and the bone stay invisible. The **project review** of the same day found the checker's
 biggest gap: it reads numbers, not words (IDEAS G-18). Eight pull requests wait to be merged.
+
+**New 🆕 (session 14):** **a second pair of eyes** (T-082, D-047). GitHub runs all our tests on every
+pull request. The first run found a bug this laptop could not see. And the answer to "do we need a
+harness?": we have three already, so no new one (`docs/reviews/2026-12-23-harness-review.md`).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
@@ -765,6 +770,8 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | False reject | the gate refuses an honest report; as bad as letting a lie through, just in the other direction |
 | Entity attribution | which thing a number belongs to: "ulna 14.2°" claims the ulna has 14.2° (`ENTITY_MISMATCH`, T-074) |
 | Duplicate call | calling the same tool with the same arguments again after it already worked: a wasted turn (T-039) |
+| Harness | everything around the thing that does the work: it calls it, checks it and decides what happens next. We have three: around the LLM (loop + gate), around our tests, around our own changes (`rsi-harness`) |
+| Ceiling (of an improvement) | the most it could ever gain, known before building it: if only 4 of 140 runs fail, no fix can win more than 4 |
 
 ### 🛠️ Engineering & infra
 | Term | Plain meaning |
@@ -773,6 +780,11 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | ruff | code linter + formatter |
 | pytest | test runner |
 | `verify.sh` | the "is everything OK?" script |
+| CI (continuous integration) | a server that runs all tests by itself for every pull request; ours is a GitHub Action |
+| Clean machine | a computer with nothing of ours on it: it shows what the instructions forgot to say |
+| Skipped test | a test that did not run, e.g. because a package is missing; it looks harmless, but it checked nothing |
+| Branch protection | a GitHub switch: nobody can merge into `main` while a check is red |
+| Rounding noise | computers keep about 16 digits (7 in small files), and different processors round the last one differently; a yes/no decision must never hang on it |
 | Smoke test | a tiny end-to-end run to see nothing is on fire |
 | Atomic write | write to a temp file then rename, so a crash never leaves half a file |
 | Config hash / run id | fingerprint of a YAML config → the run's name |

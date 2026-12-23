@@ -13,7 +13,10 @@ dependencies = [
 
 [project.optional-dependencies]
 # Locally resolved to CPU wheels (see [tool.uv.sources]); on Kaggle/Colab the preinstalled CUDA torch satisfies it.
-torch = ["torch>=2.2", "torchvision>=0.17"]
+# scipy: mask cleaning on the Module A model path (data/fracture_axes.py); pillow: the image
+# adapters read files themselves (torchvision brings it anyway). The documented install
+# (`uv sync --extra torch`) must pass verify: tests/test_architecture.py checks it.
+torch = ["torch>=2.2", "torchvision>=0.17", "scipy>=1.15.3", "pillow>=10"]
 hub = ["huggingface_hub>=0.24"]
 data = ["pillow>=10"]  # dataset preprocessing (prep-fracatlas); torchvision also brings it
 knee = [

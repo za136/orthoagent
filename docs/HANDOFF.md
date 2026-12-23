@@ -1,19 +1,64 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-23 (session 13: project review, T-080 face photos)._ Keep this short: current state, next task, what is
-unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
+_Last updated: 2026-12-23 (end of session 14: CI on GitHub, the harness question)._ Keep this short:
+current state, next task, what is unverified. History goes in git, DECISIONS.md and
+docs/learn/LOGBOOK.md.
+
+## Start here (next session)
+1. **Stay on branch `feat/t082-ci`,** the head of the stack: `main` still has an old copy of this page.
+   Check with `git branch --show-current` and `gh pr checks 21`. Both jobs were green on 96d89bc; after it
+   only this page and one entry in IDEAS changed.
+2. **Ask the owner these five questions,** unless their message already answers them. They were first
+   asked on 2026-12-23. Do none of it without a yes.
+
+   | | Question | Advice |
+   |---|---|---|
+   | a | Merge the nine open PRs into `main`? | Yes, before anything else: nothing was merged since 14 December |
+   | b | A private GitHub repo for `~/rsi-harness`? | Yes: it exists only on this laptop, in no backup |
+   | c | Which licence for this public repo? | Apache 2.0 is the usual choice |
+   | d | Turn on branch protection for `main` (both checks required) and secret push protection? | Yes, right after the merge; both are free |
+   | e | May G-18 change the frozen red-team runner? | Yes: without it the lies told in words cannot be added |
+
+3. **If (a) is yes,** run this. It has not been run yet. A rehearsal in a throwaway worktree merged all nine
+   without a conflict, and the result was identical to the head of the stack.
+   ```bash
+   for n in 12 13 15 16 17 18 19 20 21; do
+     gh api -X PATCH repos/za136/orthoagent/pulls/$n -f base=main --jq .base.ref
+     for i in $(seq 10); do [ "$(gh api repos/za136/orthoagent/pulls/$n --jq .mergeable)" = true ] && break; sleep 3; done
+     gh api -X PUT repos/za136/orthoagent/pulls/$n/merge -f merge_method=merge --jq .message || { echo "stopped at #$n"; break; }
+   done
+   ```
+   - If it stops, find out why, then start again at that number.
+   - Afterwards: `git checkout main && git pull`, GitHub green on `main`, and #14 closed by itself.
+   - Do not use `gh pr edit` on this laptop: gh 2.45 fails with "Projects (classic) is being deprecated".
+4. **Then build,** on a new branch:
+   - **G-18** if (e) is yes: an RSI session, see "Next tasks" 1.
+   - **Otherwise T-061, the input guard.** First a failing test in `tests/test_input_guard.py`: two synthetic
+     X-rays glued side by side must come back from `analyze` as `UNSUPPORTED_INPUT`, without a
+     measurement. For the check on real pictures, glue views from `data/grazpedwri-448` (local only). The two
+     web pictures of D-042 are not under `data/` or `runs/` (searched by name).
+5. **The full check in 67 s instead of over 2 min** (same tests; P-17): lint first, then five parts side by
+   side with `OMP_NUM_THREADS=1`: smoke · `test_onnx`, `test_receipts` · `test_training`, `test_classifier`,
+   `test_agent_fracatlas` · `test_dense`, `test_axis_task` · all other tests with `--ignore`.
 
 ## State
-- `main` = PRs #6-#8 (sessions 8-10, the spine start, the P-14 fix), all merged 2026-12-14.
+- `main` = PRs up to #11 (sessions 8-10, the spine start, the product direction), all merged 2026-12-14.
   **Open PRs, a stack; merge in this order, each with a merge commit (the RSI ledger records
   commit SHAs):** #12 `fix/agy-review-cleanup` (T-076, D-040) → #13 `feat/rsi-t074` (T-039
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
   #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
   #18 `feat/t067-onnx` (T-067, D-044) → #19 `feat/t068-golden` (T-068, D-045) →
-  #20 `feat/t080-face-profile` (T-080, D-046). After each merge, retarget the next PR to `main`.
+  #20 `feat/t080-face-profile` (T-080, D-046) → #21 `feat/t082-ci` (T-082, D-047; contains #14).
+  Before each merge, retarget that PR to `main`.
+- **T-082 is done (D-047): GitHub runs all of `scripts/verify.sh` on every pull request,** on two clean
+  machines (documented install on Python 3.10; every extra on 3.12, nothing skipped). #21 is the
+  head of the stack, so its checks cover the whole stack. The first run found a real bug (a neck angle
+  that depended on the CPU), fixed in the same PR.
+- **Do we need a harness?** No new one (`docs/reviews/2026-12-23-harness-review.md`). Worth adding: word
+  checks in the gate (G-18), then one repair turn for the language model (T-075).
 - **Project review, 2026-12-23:** `docs/reviews/2026-12-23-project-review.md`. Main findings: the
-  gate reads numbers, not words (G-18); eight open PRs, no CI, no branch protection; a public repo
-  without a licence; pictures we never trained on still get confident answers (T-061).
+  gate reads numbers, not words (G-18); nothing merged since 14 December, no branch protection (the
+  missing CI is done: T-082); a public repo without a licence; pictures we never trained on still get confident answers (T-061).
 - **T-080 is done (D-046), a side test the owner asked for:** `scripts/face/photo_to_head.py`
   (Google GNM, own environment) → head file → `orthoagent face` → grounded jaw profile.
   - Against 3D scans of 256 people: chin angle from a side photo off by 1.9° (guessing: 4.8°).
@@ -23,12 +68,8 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   - Results: `docs/experiments/T-080.md`. Module page: `docs/modules/F_face_photo.md`.
   - Photos, scans and per-person numbers are only in `data/face/` (not in git, not in the Drive
     mirror).
-- **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
-  scipy, so 11 tests failed on a fresh clone. **Merge it after the stack (#20).** It conflicts with the
-  stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
-  same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
-  Checked 2026-12-17 on #18's head: a fresh `--extra torch` install gives 308 passed, 22 skipped,
-  `verify: OK` (its install test already lists pydicom and onnx/onnxruntime as optional).
+- **#14 `fix/fresh-install-deps`** (the documented install lacked scipy and pillow) is merged into #21,
+  conflicts resolved. It needs no work of its own: once #21 is on `main`, GitHub closes it as merged.
 - **T-060 is done (D-042):** `orthoagent analyze FILE --checkpoint runs/fa-cls-r18-2ce8f816
   --detector runs/fa-det-centernet-r18-b2c1ac65 [--axis-model runs/graz-axis-unet-r18-f0-05842730]`
   takes any PNG/JPG/DICOM (`uv sync --extra dicom`). The file path gives the models the cache
@@ -80,19 +121,17 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 Direction (D-037, `docs/reviews/2026-12-14-product-direction.md`): **two parallel tracks**.
 Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 
-0. **Owner, first:** merge the stack in the order above, then #14. Pick a licence for this public
-   repo. Then a small CI job that runs `scripts/verify.sh` on every PR (review, findings 2 and 5).
+0. **Owner, first:** the five questions under "Start here".
    **Owner decides:** the jaw as a real module? Then on side X-rays (T-081, after T-052), where
    bone and teeth are visible. A face photo cannot get there.
-1. **Owner:** review session 11 (`rsi report`, LOGBOOK), merge the two branches in order, and
-   decide whether `~/rsi-harness` goes to GitHub (it needs a licence first).
-   Session 2 waits for review too (`rsi/session-20261217`, stacked on `feat/rsi-t074`).
+1. **Owner:** review the two RSI sessions (`rsi report`, LOGBOOK); both are in the stack (#13, #15).
    **Next RSI session, after your review:** G-18 first (pin the word lies of the review, then
    close them; the owner must allow a change to the frozen runner), then G-17 (pin the two known
    false rejects, then fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
    `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
-   ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**:
+   ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**. The project review
+   advises T-061 (input guard) and T-064 (± bands) before it, because `analyze` answers today:
    - TypeScript + Vitest + onnxruntime-web, run against `tests/golden/`;
    - it also measures browser timing (moved from T-067);
    - this laptop has node 26 and npm, but no pnpm; a headless Chromium is in
@@ -111,6 +150,10 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 4. T-035 (Q4 vs bf16, an L4 hour) on SFT v2 (the served student); T-048 follow-up (GPU).
 
 ## Unverified / known issues
+- **The repair turn (T-075) has never been tried.** "14 of 50 failures would be enough" is what it would
+  take to match SFT v2, not a result.
+- **GitHub has tested only the head of the stack (#21).** #12 to #20 have no checks of their own, because
+  the workflow file arrives with #21.
 - **The face tool has never seen a phone photo of a real person** (T-080): the 256 test photos are
   studio pictures, and the only video was a synthetic head. Also untested: children, older people,
   darker skin, people with a known jaw problem. IDEAS F-2 is the cheap first check.
@@ -166,3 +209,9 @@ same file is in the lab's repo.
   development; send it when a public release is planned. The axis model stays local until then.
 - **MedGemma 2 weights** (gated, HAI-DEF): now low priority. With reasoning off it is weaker than
   Gemma 4 base (T-031).
+
+## Skills review (session 14)
+- ✅ **Test first:** both new tests were seen red before the fix: the neck fold on the old code, the
+  public-repo test on planted files.
+- ⚠️ **Git:** the stack is nine PRs deep. Merge before starting more branches.
+- ⚠️ **Speed:** `verify.sh` runs in one piece; five parts side by side take about half the time (P-17).
