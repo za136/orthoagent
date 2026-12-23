@@ -46,3 +46,13 @@ def test_no_tracked_file_holds_a_token(tracked):
             text = path.read_bytes().decode(errors="ignore")
             bad += [f"{name}:{text[: m.start()].count(chr(10)) + 1}" for m in TOKEN.finditer(text)]
     assert not bad, f"looks like a token (value not shown): {bad}"
+
+
+def test_files_made_from_other_peoples_data_are_in_notice(tracked):
+    """The Apache licence covers our code (D-048). Numbers and image ids that come from a dataset
+    keep that dataset's terms, so NOTICE must name each of these files."""
+    lines = [ln.split() for ln in (ROOT / "NOTICE").read_text().splitlines()]
+    named = [w[0] for w in lines if w and w[0].startswith("configs/")]
+    data = [f for f in tracked if f.startswith(("configs/calibration/", "configs/splits/"))]
+    assert data and not [f for f in data if not any(fnmatch.fnmatchcase(f, n) for n in named)]
+    assert not [n for n in named if not fnmatch.filter(data, n)], "NOTICE names a missing file"

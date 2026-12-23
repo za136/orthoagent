@@ -57,4 +57,14 @@ Train for real on Kaggle/Colab: `docs/RUNBOOK_CLOUD.md`.
 - **The why:** `docs/VISION.md` · **The how:** `docs/ARCHITECTURE.md` · **The what/when:** `docs/SPEC.md`
 - **Learning path:** `docs/LEARNING.md` · **Terms:** `docs/GLOSSARY.md` · **Ideas:** `docs/IDEAS.md`
 
-Data licences bind us: datasets and labels never enter this repo (see `docs/DECISIONS.md` D-023, D-035).
+## Licence
+
+The code is under the [Apache License 2.0](LICENSE): use it, change it, share it, and keep the notices.
+Two things are not covered by it:
+
+- **Datasets and trained models.** None of them are in this repo (D-023, D-035). Each has its own terms,
+  and some forbid commercial use (D-021).
+- **Nine small files** with numbers or image ids from those datasets. [NOTICE](NOTICE) lists them with
+  their terms.
+
+The project itself is non-commercial research.

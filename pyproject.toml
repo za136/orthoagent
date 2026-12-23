@@ -3,6 +3,8 @@ name = "orthoagent"
 version = "0.1.0"
 description = "Domain-specific AI agents for human bones: own-trained perception models + deterministic geometry tools + a grounded LLM agent."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 # Core deps stay light so tools, agent and tests run without the ML stack.
 dependencies = [

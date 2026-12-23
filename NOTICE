@@ -1,0 +1,18 @@
+orthoagent
+Copyright 2026 the orthoagent authors
+
+The code and the documentation in this repository are licensed under the Apache License,
+Version 2.0 (see LICENSE).
+
+NOT covered by that licence: the files below. They hold numbers or image ids that come from other
+people's datasets, and the terms of those datasets apply to them.
+
+  configs/calibration/face-*.json        Ava-256 (Martinez et al. 2024), CC BY-NC 4.0: no commercial use
+  configs/calibration/knee-seg3d-*.json  OAIZIB-CM (Yao et al. 2024), CC BY-NC 4.0: no commercial use
+  configs/splits/oaizib.json             OAIZIB-CM (Yao et al. 2024), CC BY-NC 4.0: no commercial use
+  configs/calibration/knee-kl-*.json     Knee X-rays with KL grades (Chen 2018), CC BY 4.0
+  configs/calibration/fa-*.json          FracAtlas (Abedeen et al. 2023), CC BY 4.0
+  configs/splits/fracatlas.json          FracAtlas (Abedeen et al. 2023), CC BY 4.0
+  configs/splits/grazpedwri.json         GRAZPEDWRI-DX (Nagy et al. 2022), CC BY 4.0
+
+No dataset and no trained model is part of this repository. Each has its own terms.
