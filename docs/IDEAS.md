@@ -61,6 +61,10 @@ Add anything you discover while working, with one line on why it matters.
   since torch's own threads are enough. A deadlock would hang verify. Use
   `multiprocessing_context="forkserver"` for workers (or 0 workers in tests), and check the
   throughput numbers do not change.
+- **P-17 verify in parts, side by side (session 14, 2026-12-23):** all 533 tests, lint and smoke took
+  67 s in five parts with `OMP_NUM_THREADS=1` (HANDOFF, "Start here", lists them). The same day
+  `verify.sh -q` took 2 min in one piece, without the DDP test. A `--parallel` option would keep the
+  list in one place. GitHub should keep the plain run, so that a result never depends on what ran beside it.
 
 ## Module A extensions
 - **A-x11 Dedupe before any new split (T-036):** FracAtlas has 84 exact-duplicate images (32
