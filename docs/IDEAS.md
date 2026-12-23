@@ -121,6 +121,8 @@ Add anything you discover while working, with one line on why it matters.
   - So T-061 needs these cases in its refusal set: a photo of a film, a close-up crop, and
     several views in one file (count the views, or refuse). Until then the `analyze` output
     carries a caution line.
+  - The T-062 overlay shows the composite failure at a glance: the two axes sit in different
+    views (D-043).
 - **A-x17 File input follow-ups (T-060):**
   - EXIF orientation (the caches ignored it, so the file path does too).
   - Colour and multi-frame DICOM are refused today.

@@ -143,6 +143,11 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
        ▲                                                                                   │
        └───────────────────────── Letterbox.to_original (exact inverse) ◄─────────────────┘
   ```
+- **Visual receipts** (T-062, D-043): `tools/receipts.receipts(tool_calls)` turns tool outputs
+  into plain data: one box or line per measured number, in the file's pixels, labelled with the
+  number and the call id the report cites. `render_overlay` draws them on the image with a
+  caution footer (`analyze --overlay out.png`). The web canvas (T-069) and MedOS (T-071) draw
+  the same list.
 - **Knee tools** (`tools/knee_tools.py`): `KneeCaseStore` (OAIZIB cache) and a `KneeSegmenter`
   (`OracleKneeSegmenter` = manual labels, or `predictors.ModelKneeSegmenter` = our 3D U-Net).
   One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,3 +38,32 @@ def tiny_cfg(**train_overrides):
             "train": train,
         }
     )
+
+
+@pytest.fixture(scope="session")
+def tiny_runs(tmp_path_factory):
+    """A classifier and a detector trained for two steps on a fake 64-px FracAtlas cache
+    (T-060, T-062): real model code, tiny and fast."""
+    pytest.importorskip("torch")
+    from orthoagent.core.config import RunConfig
+    from orthoagent.data.fracatlas import prepare
+    from orthoagent.train.trainer import Trainer
+    from tests.test_fracatlas import make_fake_fracatlas
+
+    tmp = tmp_path_factory.mktemp("t060")
+    prepare(make_fake_fracatlas(tmp), tmp / "cache", size=64)
+
+    def train(task, model):
+        cfg = RunConfig.model_validate(
+            {
+                "name": f"t060-{task}",
+                "task": task,
+                "data": {"name": "fracatlas", "root": str(tmp / "cache"), "image_size": 64},
+                "model": {"name": model},
+                "train": {"max_steps": 2, "batch_size": 4, "eval_every_steps": 2},
+            }
+        )
+        return Trainer(cfg, output_root=tmp / "runs", echo=False).fit().run_dir
+
+    return SimpleNamespace(cls=train("classification", "tiny_cnn"),
+                           det=train("detection", "centernet_resnet18"))  # fmt: skip

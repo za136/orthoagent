@@ -17,13 +17,14 @@
 
 ---
 
-## Session 12 — 2026-12-17 — Your own X-ray file goes in; the referee gets sharper
+## Session 12 — 2026-12-17 — Your own X-ray file goes in, with receipts; the referee gets sharper
 
 **TL;DR:** `orthoagent analyze FILE` now takes any PNG, JPG or DICOM and gives a checked
-report in about 6 seconds on the laptop (T-060). The models see exactly the pixels they were
-trained on. The first public X-rays also showed that a checked answer can still be wrong:
-the input guard (T-061) must come before any public page. RSI session 2 closed eight holes in
-the grounding gate (231/231).
+report in about 6 seconds on the laptop (T-060). With `--overlay` it draws the lines and boxes
+behind every number on your image (T-062). The models see exactly the pixels they were trained
+on. The first public X-rays also showed that a checked answer can still be wrong, and the
+drawing made that obvious: the input guard (T-061) must come before any public page. RSI
+session 2 closed eight holes in the grounding gate (231/231).
 
 **What we did**
 - **Opened the review PRs, a stack:** #12 → #13 → #15 → #16, plus #14 on its own. Nothing is
@@ -48,6 +49,9 @@ the grounding gate (231/231).
   - all 4,024 readable FracAtlas JPEGs and 400 GRAZ PNGs come out bit-identical to the
     training caches;
   - two public Wikimedia X-rays went through end to end.
+- **T-062 visual receipts (#17):** `tools/receipts.py` turns tool outputs into boxes and lines
+  (plain data), and `analyze --overlay out.png` draws them with labels like "radius 6.53° [r2]"
+  and a caution footer.
 
 **Why**
 - **Until today the system only knew dataset ids.** Nobody could bring their own X-ray, so
@@ -87,25 +91,30 @@ the grounding gate (231/231).
     which is meaningless.
   - Both reports passed the gate: every number came from a tool. **Grounded is not correct**
     (D-037). Split into single views, the same file gave sensible boxes and axes.
+  - **The receipt shows it without any JSON:** on the composite, the magenta distal axis sits
+    in the PA view and the cyan proximal axis in the lateral view. Anyone can see that the
+    angle compares two different pictures. That is what "measurements with receipts" means.
 
 **New things** (folders, files, architecture, models, infra)
 - `src/orthoagent/data/letterbox.py` (`Letterbox`) and `src/orthoagent/data/image_file.py`
   (`read_image`, `ImageRead`, the statuses).
 - `FileCaseStore` in `tools/xray_tools.py`; `orthoagent analyze`; `tests/test_analyze.py` (50
   tests).
+- `src/orthoagent/tools/receipts.py` (`receipts`, `render_overlay`); `analyze --overlay`;
+  `tests/test_receipts.py` (10 tests).
 - Contract change: a predictor's boxes and axes are in the case image's pixels (D-042).
 - New optional extra `dicom` (pydicom 3).
-- D-042; IDEAS A-x16 (cases the input guard must refuse), A-x17 (file follow-ups); T-060 ✅,
-  T-079 ✅.
+- D-042, D-043; IDEAS A-x16 (cases the input guard must refuse), A-x17 (file follow-ups);
+  T-060 ✅, T-062 ✅, T-079 ✅.
 
 **New words** (also in STUDY_GUIDE.md Part 9): letterbox, DICOM, photometric interpretation
 (MONOCHROME1/2), window / VOI LUT, transfer syntax, pixel spacing vs imager pixel spacing,
-radiographic magnification, content hash, stacked PRs.
+radiographic magnification, content hash, stacked PRs, receipt (as data).
 
 **Next**
-- **You:** review and merge #12 → #13 → #15 → #16 (each with a merge commit), and #14 any time.
-- Track 1: T-062 overlays. The tools already return geometry in the file's pixels, so drawing
-  it is the next small step.
+- **You:** review and merge #12 → #13 → #15 → #16 → #17 (each with a merge commit), and #14
+  any time.
+- Track 1: T-067, the models as ONNX files with a parity test (a step towards the web page).
 - T-061 input guard, with today's two wrong answers as test cases.
 
 **🔁 Recall**
