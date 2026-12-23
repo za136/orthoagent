@@ -254,3 +254,76 @@ def test_sft_from_runs_mixes_the_samples_into_the_base_data(tmp_path):
     assert sum(e["meta"].get("source") == "rft" for e in split["val"]) == 2
     assert [e["meta"].get("base") for e in split["train"][:30]] != [f"train{i}" for i in range(30)]
     assert "license: cc-by-nc-4.0" in (out / "README.md").read_text()
+
+
+# ------------------------------------------------ T-039 lesson: guard metrics for behaviour drift
+
+
+def _turns_repeating_detect(case_id: str, times: int) -> list[AssistantTurn]:
+    call = [ToolCall(id=f"d{i}", name="detect_fracture", arguments={"case_id": case_id})
+            for i in range(times)]  # fmt: skip
+    final = {"case_id": case_id, "findings": [], "impression": "Not assessed."}
+    return [AssistantTurn(tool_calls=[c]) for c in call] + [
+        AssistantTurn(content=json.dumps(final))
+    ]
+
+
+def test_duplicate_calls_count_repeats_of_a_successful_call():
+    cid = STORE.case_ids("test", 1)[0]
+    run = run_agent(ScriptedBackend(_turns_repeating_detect(cid, 3)), make_reg(), f"Case {cid}")
+    assert run.duplicate_calls == 2
+    flaky = run_agent(ScriptedBackend(_turns_repeating_detect(cid, 2)), FlakyRegistry(make_reg()),
+                      f"Case {cid}")  # fmt: skip
+    assert flaky.duplicate_calls == 0, "a retry after an error is not a duplicate"
+
+
+def _replay_first_call(messages: list[dict]) -> list[dict]:
+    """The first tool call and its result once more, with fresh ids (what rft1 did)."""
+    i = next(k for k, m in enumerate(messages) if m["role"] == "assistant" and m.get("tool_calls"))
+    tcs = [{**tc, "id": tc["id"] + "-again"} for tc in messages[i]["tool_calls"]]
+    again = [{**messages[i], "tool_calls": tcs}, {**messages[i + 1], "tool_call_id": tcs[0]["id"]}]
+    return messages[: i + 2] + again + messages[i + 2 :]
+
+
+def test_scenario_summary_reports_duplicate_calls_and_mean_turns(tmp_path):
+    from orthoagent.evals.scenarios import regrade, summarize_scenarios
+
+    ids = STORE.case_ids("test", 10)
+    out = tmp_path / "rows.jsonl"
+    s = evaluate_scenarios(
+        RuleBackend(),
+        make_reg,
+        STORE,
+        case_ids=ids,
+        scenarios=("standard", "tool_error"),
+        per_scenario=3,
+        out_jsonl=out,
+    )
+    assert s["duplicate_call_rate"] == 0.0 and s["mean_turns"] > 2
+    assert s["scenarios"]["tool_error"]["duplicate_call_rate"] == 0.0
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    rows[0]["messages"] = _replay_first_call(rows[0]["messages"])
+    looped = summarize_scenarios(regrade(rows, STORE), "x")
+    assert looped["scenarios"]["standard"]["duplicate_call_rate"] > 0
+    legacy = summarize_scenarios([{k: v for k, v in r.items() if k != "duplicate_calls"}
+                                  for r in rows], "old")  # fmt: skip
+    assert legacy["duplicate_call_rate"] is None, "old rows without the count are not 0"
+
+
+def test_samples_that_repeat_a_successful_call_are_not_training_data(tmp_path):
+    """T-039: 100 of rft1's 676 kept samples repeated a call, and fine-tuning taught the habit
+    (160/400 eval runs). Rows saved before `duplicate_calls` existed are checked from messages."""
+    from orthoagent.evals.sft import examples_from_runs
+
+    out, ids = tmp_path / "rows.jsonl", STORE.case_ids("train", 4)
+    evaluate_scenarios(
+        RuleBackend(), make_reg, STORE, case_ids=ids, scenarios=("standard",), per_scenario=3,
+        out_jsonl=out, prompts="train", with_tools=True,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 3 and all(r["duplicate_calls"] == 0 for r in rows)
+    flagged = {**rows[0], "duplicate_calls": 1}
+    legacy = {k: v for k, v in rows[1].items() if k != "duplicate_calls"}
+    legacy["messages"] = _replay_first_call(legacy["messages"])
+    ex, stats = examples_from_runs([flagged, legacy, rows[2]])
+    assert len(ex) == 1 and stats["dropped"] == {"repeats": 2}

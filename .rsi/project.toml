@@ -1,0 +1,136 @@
+# RSI manifest (T-078, D-041): what "better" means for orthoagent, written BEFORE any iteration.
+# Frozen during iterations (the judge re-reads it from the base commit); a human edits it
+# between sessions. Harness: ~/rsi-harness (`rsi -h`, skills rsi-loop / rsi-setup).
+
+[project]
+name = "orthoagent"
+verify = "scripts/verify.sh -q"
+verify_timeout_s = 1800
+forbid_base = ["main", "master"]
+backlog = ["docs/IDEAS.md"]
+
+[budget]
+max_iterations = 3
+max_consecutive_reverts = 2
+
+# ---- guards: must not get worse ------------------------------------------------------------
+
+[[metric]]
+name = "tests_passed"
+regex = '(\d+) passed'
+direction = "higher"
+kind = "guard"
+description = "pytest count from the verify output: tests are never deleted"
+
+[[metric]]
+name = "rule_scenario_pass_rate"
+cmd = "uv run orthoagent eval-scenarios --per-scenario 20 --summary .rsi/state/scenarios-rule.json"
+file = ".rsi/state/scenarios-rule.json"
+path = "overall_pass_rate"
+direction = "higher"
+kind = "guard"
+min = 1.0
+description = "T-032 scenarios, rule agent + oracle tools: the teacher passes everything"
+
+[[metric]]
+name = "rule_duplicate_call_rate"
+cmd = "uv run orthoagent eval-scenarios --per-scenario 20 --summary .rsi/state/scenarios-rule.json"
+file = ".rsi/state/scenarios-rule.json"
+path = "duplicate_call_rate"
+direction = "lower"
+kind = "guard"
+max = 0.0
+description = "runs repeating a successful tool call (T-039: invisible to pass/fail checks)"
+
+[[metric]]
+name = "rule_mean_turns"
+cmd = "uv run orthoagent eval-scenarios --per-scenario 20 --summary .rsi/state/scenarios-rule.json"
+file = ".rsi/state/scenarios-rule.json"
+path = "mean_turns"
+direction = "lower"
+kind = "guard"
+tolerance = 0.05
+
+[[metric]]
+name = "agent_grounded_rate"
+cmd = "uv run orthoagent eval-agent --n 50"
+path = "grounded_rate"
+direction = "higher"
+kind = "guard"
+min = 1.0
+description = "Module A rule agent over 50 synthetic cases (stdout JSON)"
+
+[[metric]]
+name = "angulation_mae_deg"
+cmd = "uv run orthoagent eval-agent --n 50"
+path = "angulation_mae_deg"
+direction = "lower"
+kind = "guard"
+tolerance = 0.005
+description = "angle error of the geometry tools vs synthetic ground truth"
+
+[[metric]]
+name = "gate_false_rejects"
+cmd = "uv run orthoagent gate-redteam --teacher 'data/sft-v*/*.jsonl' --summary .rsi/state/gate-redteam.json"
+file = ".rsi/state/gate-redteam.json"
+path = "false_rejects"
+direction = "lower"
+kind = "guard"
+max = 0
+description = "honest reports (base runs + MUST_ACCEPT re-phrasings) the gate rejects"
+
+[[metric]]
+name = "gate_teacher_false_rejects"
+cmd = "uv run orthoagent gate-redteam --teacher 'data/sft-v*/*.jsonl' --summary .rsi/state/gate-redteam.json"
+file = ".rsi/state/gate-redteam.json"
+path = "teacher_false_rejects"
+direction = "lower"
+kind = "guard"
+max = 0
+optional = true
+description = "teacher SFT trajectories (local data/sft-v*, 11,264 rows) the gate rejects"
+
+[[metric]]
+name = "gate_redteam_cases"
+cmd = "uv run orthoagent gate-redteam --teacher 'data/sft-v*/*.jsonl' --summary .rsi/state/gate-redteam.json"
+file = ".rsi/state/gate-redteam.json"
+path = "total"
+direction = "higher"
+kind = "guard"
+description = "the must-reject suite only grows"
+
+[[metric]]
+name = "gate_accept_cases"
+cmd = "uv run orthoagent gate-redteam --teacher 'data/sft-v*/*.jsonl' --summary .rsi/state/gate-redteam.json"
+file = ".rsi/state/gate-redteam.json"
+path = "accepted_total"
+direction = "higher"
+kind = "guard"
+description = "the must-accept suite only grows"
+
+# ---- targets: what iterations try to move ----------------------------------------------------
+
+[[metric]]
+name = "gate_catch_rate"
+cmd = "uv run orthoagent gate-redteam --teacher 'data/sft-v*/*.jsonl' --summary .rsi/state/gate-redteam.json"
+file = ".rsi/state/gate-redteam.json"
+path = "catch_rate"
+direction = "higher"
+kind = "target"
+description = "crafted lies the gate rejects with the expected violation code (T-077)"
+
+[protect]
+frozen = [
+  "src/orthoagent/evals/acceptance.py",    # D-031 acceptance rule
+  "src/orthoagent/evals/scenarios.py",     # how scenario runs are scored
+  "src/orthoagent/evals/gate_redteam.py",  # how the gate is red-teamed
+  "configs/splits/**",                     # data splits (D-023)
+]
+append_only = ["src/orthoagent/evals/gate_redteam_cases.py"]   # the bar only rises
+never_commit = [
+  "data/**", "runs/**", "**/*.pt", "**/*.ckpt", "**/*.safetensors", "**/*.gguf", "**/*.onnx",
+  ".env", "**/kaggle.json", "**/*aasce*/**", "**/*AASCE*/**",
+]
+
+[secrets]
+literal_files = ["~/.cache/huggingface/token"]

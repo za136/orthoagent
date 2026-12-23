@@ -28,8 +28,8 @@ import numpy as np
 
 from orthoagent.agent.backends import RuleBackend
 from orthoagent.agent.loop import run_agent
-from orthoagent.agent.report import parse_report
-from orthoagent.evals.scenarios import prepare, score
+from orthoagent.agent.report import REPORT_MODELS, parse_report
+from orthoagent.evals.scenarios import prepare, run_from_messages, score
 from orthoagent.tools.registry import ToolRegistry
 from orthoagent.tools.xray_tools import CaseStore
 
@@ -712,8 +712,10 @@ def examples_from_runs(
     rows: list[dict], *, max_per_request: int = 2, source: str = "rft"
 ) -> tuple[list[dict], dict]:
     """Rows of `eval-scenarios --with-tools` (a student sampled at temperature > 0) -> SFT
-    examples: passing runs only, re-gated (a parseable, grounded report: stricter than the
-    unknown_case check), distinct trajectories, at most max_per_request per request."""
+    examples: passing runs only, without repeated calls, re-gated (a parseable, grounded
+    report: stricter than the unknown_case check), distinct trajectories, at most
+    max_per_request per request. A run that repeats a successful call still passes the gate,
+    so without the repeat check self-training learns the wasted turns (T-039)."""
     out: list[dict] = []
     dropped: Counter = Counter()
     seen: dict[tuple, set] = {}
@@ -723,6 +725,12 @@ def examples_from_runs(
             continue
         if not r.get("tools"):
             raise ValueError("rows carry no tool schemas: sample with eval-scenarios --with-tools")
+        repeats = r.get("duplicate_calls")
+        if repeats is None:  # rows saved before T-039's metric: count from the messages
+            repeats = run_from_messages(r["messages"], REPORT_MODELS).duplicate_calls
+        if repeats:
+            dropped["repeats"] += 1
+            continue
         msgs = to_training_messages(r["messages"])
         meta = {
             "scenario": r["scenario"],

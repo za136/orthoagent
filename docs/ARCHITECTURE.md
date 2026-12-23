@@ -120,7 +120,9 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   in the cited tool outputs, and every number in the impression text must be a rounding of
   some tool number. `fracture_present` must not contradict the detector. The report must be about the case
   the user asked for (`CASE_MISMATCH`, T-031: no silent "correction" of a misspelt id). Cited calls must exist
-  and must have succeeded. Violation codes are listed in the module docstring.
+  and must have succeeded. Inside the impression, a clause that names one measured bone or
+  curve must state that one's value (`ENTITY_MISMATCH`, T-074). Violation codes are listed
+  in the module docstring.
 - **Swappable components behind tools** (`tools/xray_tools.py`): `CaseStore` (where images
   come from), `FracturePredictor`, `FragmentSegmenter`. Oracles (ground truth) exist so the
   whole agent stack can be built and evaluated before the models exist (D-004).
@@ -145,6 +147,13 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   exists), mean_turns and violation_counts.
 - `evals/scenarios.py` (T-032) stresses the agent: paraphrase, injection, tool_error,
   unknown_case, distractors, unavailable. Rows stream to JSONL with full trajectories.
+  Summaries also report `duplicate_call_rate` and `mean_turns` (T-039: a pass/fail check
+  cannot see wasted calls).
+- `evals/gate_redteam.py` (T-077) tests the gate itself: the mutations in
+  `evals/gate_redteam_cases.py` (append-only) turn correct runs into lies it must reject;
+  honest re-phrasings and teacher rows must pass (`orthoagent gate-redteam`).
+- Self-improvement (D-041): `.rsi/project.toml` names the guards and targets, and which eval
+  files are frozen or append-only for the harness in `~/rsi-harness` (`rsi judge`).
 - `evals/knee_eval.py` (T-045) compares the knee report's thickness with the same tool run on
   the manual labels (`--combined`: all modules' tools on offer, combined prompt).
 - `evals/scenarios.regrade` re-scores stored trajectories under the current gate, so a gate fix

@@ -1,0 +1,29 @@
+{
+  "id": "it-0001",
+  "title": "T-074 red-team: entity attribution in the impression",
+  "slug": "t-074-red-team-entity-attribution-in-the",
+  "kind": "eval",
+  "hypothesis": "The gate checks per-bone angles in findings (REGION_MISMATCH) but not in the impression text, so 'ulna 14.2\u00b0' passes when 14.2\u00b0 is the radius's angle. Six new must-reject cases (swapped bones, ulna given the radius angle, an angle for an unmeasured bone, an and-joined swap, swapped curves, the distal curve given the main angle) are missed today, so gate_catch_rate drops below 1.0 (expected 134/152 = 0.882). Nine honest re-phrasings join the must-accept suite and pass today, so false rejects stay 0.",
+  "targets": [],
+  "raises_bar": [
+    "gate_catch_rate"
+  ],
+  "source": "SPEC T-074 (D-040, agy review 5.2)",
+  "plan": "append cases to evals/gate_redteam_cases.py only; test: the missed set equals an explicit KNOWN_GAPS list (an xfail that must shrink); done-check green; then rsi judge",
+  "base_branch": "feat/rsi-t074",
+  "baseline_sha": "c2e6cfbc4bad96472b0e5aa069fbd3b52009620b",
+  "baseline": {
+    "tests_passed": 252.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 134.0,
+    "gate_accept_cases": 18.0,
+    "gate_catch_rate": 1.0
+  },
+  "proposed": "2026-12-16T20:48:09Z"
+}
