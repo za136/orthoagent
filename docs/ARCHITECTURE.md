@@ -128,6 +128,21 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   whole agent stack can be built and evaluated before the models exist (D-004).
   `tools/predictors.py` replaces the oracles with runs we trained: `ModelFracturePredictor`,
   `DetectorFracturePredictor`, `EnsemblePredictor` (mean probability, D-016).
+- **Any image file** (T-060, D-042): `FileCaseStore` reads a PNG, JPG or DICOM with
+  `data/image_file.read_image` and names the case `file-<sha256[:12]>`, never by its file
+  name. An unreadable or unsupported file gets an explicit status instead of pixels.
+  `orthoagent analyze <file>` runs it through our models, the tools and the gate.
+- **Pixel frames.** A case image is either a dataset cache row (already letterboxed to the
+  model's size; `Case.scale`/`pad_xy` map it to the original) or a file's original pixels
+  (scale 1). Each model letterboxes the case image to its own input size
+  (`data/letterbox.Letterbox`, the caches' recipe, exactly invertible) and maps its boxes and
+  axes back, so a predictor's geometry is always in the case image's pixels.
+
+  ```
+  file pixels ──Letterbox.apply──► model input (S×S, or 1024×512 for a spine) ──model──► box / axes
+       ▲                                                                                   │
+       └───────────────────────── Letterbox.to_original (exact inverse) ◄─────────────────┘
+  ```
 - **Knee tools** (`tools/knee_tools.py`): `KneeCaseStore` (OAIZIB cache) and a `KneeSegmenter`
   (`OracleKneeSegmenter` = manual labels, or `predictors.ModelKneeSegmenter` = our 3D U-Net).
   One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.
@@ -208,8 +223,8 @@ Everything else (trainer, cloud seam, registry, loop, gate, backends) is reused.
 
 - **Grounded is not correct (D-037).** The gate checks that a number came from a tool, not that
   the tool was valid for the image. Until the input guard (T-061) exists, nothing refuses a
-  chest X-ray, and routing uses the case-id prefix. Entry points take dataset case ids only
-  until `analyze <file>` (T-060).
+  chest X-ray, and routing uses the case-id prefix. `analyze <file>` (T-060) takes any file, so
+  this gap is now real: on public files it gave grounded but wrong answers (IDEAS A-x16).
 - Synthetic X-rays are bars on noise. They test plumbing and geometry, not clinical realism.
 - Real-image angulation needs fragment masks or bone-axis landmarks. FracAtlas masks outline
   the fracture, not the fragments (see the module A doc, open problem A-1).

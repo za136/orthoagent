@@ -108,6 +108,26 @@ Add anything you discover while working, with one line on why it matters.
     one.
   - **Idea (1) on fold 0 (2026-12-14):** ulna coverage 5 → 6 of 11, mean error 2.75° → 2.27°
     (T-026.md). Small but in the right direction, so folds 1-4 are next, as a second look.
+- **A-x16 Real files the input guard must refuse (T-060, D-042).** The first files from
+  outside every dataset (public Wikimedia Commons images, used locally) gave grounded but wrong
+  answers:
+  - A close-up photograph of a wrist film came out "no fracture (probability 0.0322)" on a
+    displaced distal radius fracture. The bones fill the frame, so the image is out of
+    distribution.
+  - A two-view composite (PA and lateral in one file): the axis model took the proximal
+    fragment from the lateral view and the distal one from the PA view, giving "radius 6.53°".
+    Split into single views, the same file gave grounded reports with boxes and axes on the
+    right bones.
+  - So T-061 needs these cases in its refusal set: a photo of a film, a close-up crop, and
+    several views in one file (count the views, or refuse). Until then the `analyze` output
+    carries a caution line.
+- **A-x17 File input follow-ups (T-060):**
+  - EXIF orientation (the caches ignored it, so the file path does too).
+  - Colour and multi-frame DICOM are refused today.
+  - The knee KL grader still stretches its input to a square (it was trained that way): letterbox
+    it at its next retrain, before knee X-ray files go through `analyze`.
+  - A VOI LUT whose descriptor says 16 bits but holds 12-bit values (a known vendor quirk)
+    would come out dark: normalise by the LUT's own maximum if a real file shows it.
 - **A-x5 Self-supervised pretraining** on unlabelled X-rays (e.g. masked image modelling) before
   fine-tuning. Teaches pretraining at small scale.
 

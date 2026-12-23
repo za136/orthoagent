@@ -8,8 +8,10 @@
     EnsemblePredictor          mean of classifier probability and detector peak score (D-016),
                                box from the detector when the fused score says "fracture" T-025
 
-Each loads a run directory (or a checkpoint file) produced by the trainer. Boxes come out in
-the model's input pixels (the cache for FracAtlas); the tool maps them to original pixels.
+Each loads a run directory (or a checkpoint file) produced by the trainer. Each model
+letterboxes the case image to its own input size (D-040, T-060: data.letterbox, the caches'
+recipe; a cache case already has that size) and maps its geometry back, so boxes and axes come
+out in the case image's pixels. The tool maps those to original pixels (Case.to_original).
 torch is imported lazily so the agent can run with oracles on a machine without the ML stack.
 Thresholds are operating points chosen on VAL (`orthoagent eval-model` prints the Youden one).
 """
@@ -21,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
+from orthoagent.data.letterbox import Letterbox
 from orthoagent.tools.xray_tools import Case
 
 
@@ -39,10 +42,10 @@ def _load(run_or_ckpt: str | Path, device: str):
     return torch, cfg, state, f"model:{state['run_id']}@step{state['step']}"
 
 
-def _check_size(case: Case, want: int) -> None:
-    h, w = case.image.shape
-    if (h, w) != (want, want):
-        raise ValueError(f"image is {h}x{w}; model trained on {want}x{want}")
+def _model_input(case: Case, size: int) -> tuple[np.ndarray, Letterbox]:
+    """The case image as a size x size training image looked, and the map back to the case."""
+    lb = Letterbox.fit(case.image.shape, (size, size))
+    return lb.apply(case.image), lb
 
 
 class _Calibrated:
@@ -100,10 +103,10 @@ class ModelFracturePredictor(_Calibrated):
         self.calibration = calibration
 
     def _logits(self, case: Case):
-        _check_size(case, self.cfg.data.image_size)
+        image, _ = _model_input(case, self.cfg.data.image_size)
         torch = self._torch
         with torch.no_grad():
-            x = torch.from_numpy(case.image)[None, None].to(self.device)
+            x = torch.from_numpy(image)[None, None].to(self.device)
             return self.model(x)
 
     def probability(self, case: Case) -> float:
@@ -138,15 +141,15 @@ class DetectorFracturePredictor:
         self.run_id = state["run_id"]
 
     def boxes(self, case: Case, k: int = 5) -> list[tuple[list[float], float]]:
-        """Top-k (box_xyxy in model px, score), best first."""
+        """Top-k (box_xyxy in the case image's pixels, score), best first."""
         from orthoagent.models.dense import decode_centernet
 
-        _check_size(case, self.cfg.data.image_size)
+        image, lb = _model_input(case, self.cfg.data.image_size)
         torch = self._torch
         with torch.no_grad():
-            x = torch.from_numpy(case.image)[None, None].to(self.device)
+            x = torch.from_numpy(image)[None, None].to(self.device)
             det = decode_centernet(self.model(x), k=k)[0].cpu().numpy()
-        return [([float(v) for v in d[:4]], float(d[4])) for d in det]
+        return [(lb.box_to_original([float(v) for v in d[:4]]), float(d[4])) for d in det]
 
     def predict(self, case: Case) -> dict:
         box, score = self.boxes(case, k=1)[0]
@@ -353,14 +356,27 @@ class ModelAxisSegmenter:
         self.threshold, self.rel, self.device, self._torch = threshold, rel, device, torch
 
     def probabilities(self, case: Case) -> np.ndarray:
-        """[len(CHANNELS), H, W] sigmoid probabilities in the case image's pixels."""
-        _check_size(case, self.cfg.data.image_size)
+        """[len(CHANNELS), S, S] sigmoid probabilities in the model's input pixels (the case
+        image's own pixels when it is a cache case, already S x S)."""
+        return self._probabilities(case)[0]
+
+    def _probabilities(self, case: Case) -> tuple[np.ndarray, Letterbox]:
+        image, lb = _model_input(case, self.cfg.data.image_size)
         torch = self._torch
         with torch.no_grad():
-            x = torch.from_numpy(case.image)[None, None].to(self.device)
-            return self.model(x).float().sigmoid()[0].cpu().numpy()
+            x = torch.from_numpy(image)[None, None].to(self.device)
+            return self.model(x).float().sigmoid()[0].cpu().numpy(), lb
 
     def bones(self, case: Case) -> dict[str, dict]:
+        """Per bone, axes in the case image's pixels. Post-processing runs at the model's size
+        (its thresholds and line widths were chosen there); a letterbox keeps angles."""
         from orthoagent.data.fracture_axes import predicted_bones
 
-        return predicted_bones(self.probabilities(case), self.threshold, self.rel)
+        prob, lb = self._probabilities(case)
+        out = predicted_bones(prob, self.threshold, self.rel)
+        for d in out.values():
+            for key in ("proximal_axis", "distal_axis"):
+                if d.get(key) is not None and not lb.identity:
+                    p0, p1 = lb.to_original(np.asarray(d[key], np.float64))
+                    d[key] = (tuple(p0), tuple(p1))
+        return out
