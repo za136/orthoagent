@@ -10,7 +10,7 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
   #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
   #18 `feat/t067-onnx` (T-067, D-044) → #19 `feat/t068-golden` (T-068, D-045) →
-  `feat/t080-face-profile` (T-080, D-046). After each merge, retarget the next PR to `main`.
+  #20 `feat/t080-face-profile` (T-080, D-046). After each merge, retarget the next PR to `main`.
 - **Project review, 2026-12-23:** `docs/reviews/2026-12-23-project-review.md`. Main findings: the
   gate reads numbers, not words (G-18); eight open PRs, no CI, no branch protection; a public repo
   without a licence; pictures we never trained on still get confident answers (T-061).
@@ -24,7 +24,7 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   - Photos, scans and per-person numbers are only in `data/face/` (not in git, not in the Drive
     mirror).
 - **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
-  scipy, so 11 tests failed on a fresh clone. **Merge it after the stack (#19).** It conflicts with the
+  scipy, so 11 tests failed on a fresh clone. **Merge it after the stack (#20).** It conflicts with the
   stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
   same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
   Checked 2026-12-17 on #18's head: a fresh `--extra torch` install gives 308 passed, 22 skipped,

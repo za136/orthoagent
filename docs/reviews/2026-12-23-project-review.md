@@ -43,7 +43,8 @@ page: `docs/experiments/T-080.md`._
   This session added one (T-080) because the owner asked for the test. It should be the last.
 
 ## Recommended order
-1. Owner: merge #12 → #13 → #15 → #16 → #17 → #18 → #19, then #14, then the T-080 PR.
+1. Owner: merge #12 → #13 → #15 → #16 → #17 → #18 → #19 → #20 (T-080); each contains the one
+   before it. Then #14: it conflicts in `uv.lock` and `tests/test_architecture.py`, so rebase it first.
 2. CI on GitHub, licence file.
 3. Finding 1: pin the word lies in the red-team, then close them (an RSI session fits).
 4. T-061 input guard, T-064 ± bands. Then T-069, the web page.
