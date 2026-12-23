@@ -1,37 +1,37 @@
 {
-  "label": "it-0008 candidate",
+  "label": "it-0009 candidate",
   "project": "orthoagent",
   "manifest_digest": "6d391887ce41e3e52bba1b936a88eb77f18b9a80a15ddd6fef3cab0cef939811",
-  "time": "2026-12-23T18:58:24Z",
+  "time": "2026-12-23T19:13:27Z",
   "git": {
-    "sha": "17a7adc3fc797727e22f4d422bc76184c47122ce",
-    "tree": "1818f532a5ce5d2818d4ec45ae1801565acf3856",
-    "branch": "rsi/it-0008-gate-a-category-field-names-its-source",
+    "sha": "29282c2a7b5768ae6b03841a5505c35bd4a2d400",
+    "tree": "0dc573903f84de590cb8e83cfdc5d767c2d13af1",
+    "branch": "rsi/it-0009-gate-a-word-in-the-impression-names-its",
     "dirty": false
   },
   "verify": {
     "ok": true,
     "exit": 0,
     "timed_out": false,
-    "seconds": 183.3,
+    "seconds": 111.8,
     "tail": [
-      "........................................................................ [ 88%]",
-      "....................................................................     [100%]",
+      "........................................................................ [ 90%]",
+      "...........................................................              [100%]",
       "=============================== warnings summary ===============================",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
-      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=412415) is multi-threaded, use of fork() may lead to deadlocks in the child.",
+      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=414769) is multi-threaded, use of fork() may lead to deadlocks in the child.",
       "    self.pid = os.fork()",
       "",
       "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
-      "572 passed, 1 deselected, 2 warnings in 154.87s (0:02:34)",
+      "635 passed, 1 deselected, 2 warnings in 95.76s (0:01:35)",
       "SMOKE OK  run=cls-smoke-12785fcc  steps=60  loss 0.701 -> 0.444  {'val_loss': 0.5289737656712532, 'val_acc': 0.734375, 'val_auroc': 0.8999258710155671, 'val_sens_at_spec90': 0.676056338028169}",
       "verify: OK"
     ]
   },
   "metrics": {
     "tests_passed": {
-      "value": 572.0,
+      "value": 635.0,
       "ok": true,
       "kind": "guard"
     },
@@ -81,7 +81,7 @@
       "kind": "guard"
     },
     "gate_catch_rate": {
-      "value": 0.3396,
+      "value": 1.0,
       "ok": true,
       "kind": "target"
     }
