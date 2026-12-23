@@ -11,11 +11,7 @@ from orthoagent.evals import gate_redteam, gate_redteam_cases
 # removed here, so this list can only shrink. An eval round may pin new ones; the improve rounds
 # after it empty them (it-0003's three: it-0004; it-0005's five: it-0006).
 KNOWN_GAPS: set[str] = {
-    # it-0007 (G-18), category fields of a finding
-    *("region_no_tool_returned", "region_adds_a_bone", "structure_no_tool_measured"),
-    *("structures_swapped", "plate_finding_with_another_plates_numbers"),
-    *("status_no_tool_gave", "status_borrowed_from_another_tool", "kind_of_another_tool"),
-    # it-0007 (G-18), sentences of the impression
+    # it-0007 (G-18), sentences of the impression (its 8 field groups: closed by it-0008)
     *("text_denies_the_fracture", "text_claims_a_fracture", "text_takes_its_verdict_back"),
     *("text_judges_a_fracture_nobody_looked_for", "text_denies_the_angulation"),
     *("text_invents_a_finding", "text_invents_a_fracture_type"),
