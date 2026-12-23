@@ -843,6 +843,22 @@ round must be scored by checks that the round cannot change.
   rejects.
 - it-0003 (eval) pinned three holes found by attacking the new rule (T-079).
 
+**Second session (2026-12-17):** three rounds, all KEEP. The owner said "keep going, make your
+best judgement" before reviewing session 1, so session 2 runs on its own branch
+(`rsi/session-20261217`, stacked on `feat/rsi-t074`) and can be reviewed apart.
+- it-0004 (improve) closed T-079: 152/169 → 169/169.
+- it-0005 (eval) pinned five holes found by attacking it-0004. Most are older than T-074:
+  digits glued to a unit by a hyphen ('a 37.9-degree angulation') and '37.9º' (the ordinal
+  sign typed for °) were never scanned, so invented numbers passed the base rule.
+- it-0006 (improve) closed them: 169/231 → 231/231, 0 false rejects on 112 must-accept
+  variants and 11,264 teacher rows.
+- No stored LLM report (0 of 2,030) uses any of these forms, so no recorded LLM result changed.
+- The harness lost lessons recorded after `rsi keep` from its report. Fixed in rsi-harness
+  0.1.2 (branch `fix/report-lists-every-lesson`, local).
+- Still open, measured: numbers as words ('thirty-seven degrees'), slash lists, and two honest
+  phrasings the gate rejects (IDEAS G-16, G-17). The harness cannot pin a known false reject
+  yet (IDEAS G-17).
+
 **Revisit if** a human review rejects something the judge kept. That means a guard is
 missing: add the guard, never override the judge. Revisit also if three rounds per session
 proves too few or too many.

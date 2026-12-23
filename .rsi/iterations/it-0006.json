@@ -1,0 +1,29 @@
+{
+  "id": "it-0006",
+  "title": "Gate sees hyphenated and \u00ba numbers; respectively pairs the list before it",
+  "slug": "gate-sees-hyphenated-and-numbers-respect",
+  "kind": "improve",
+  "hypothesis": "Close it-0005's five pinned holes and raise gate_catch_rate from 169/231 (0.732) to 231/231 while false rejects stay 0 (112 must-accept incl. '0003-left', 'synth-val-0003', 'a 2-finding report'; 11,264 teacher rows). (1) _NUMBER's identifier lookahead -[A-Za-z_] exempts a unit word, so '37.9-degree' and '6.7-mm' are scanned, and _UNIT accepts a hyphen before the unit, so they carry their unit (_deg, _mm); digits glued to any other word stay identifiers. (2) \u00ba (U+00BA) is a degree sign: not a letter to _NUMBER, mapped to _deg by _UNIT. (3) Hyphenated angles then reach ENTITY_MISMATCH unchanged. (4) A 'respectively' sentence first pairs its mentions with the number list that ends at 'respectively' (numbers joined only by units, commas, and/or), then falls back to all its numbers, else stays unjudged; an extra number elsewhere no longer hides a swap.",
+  "targets": [
+    "gate_catch_rate"
+  ],
+  "raises_bar": [],
+  "source": "RSI it-0005 KNOWN_GAPS",
+  "plan": "test first: tests/test_grounding_entities.py and a new test in tests/test_agent.py's identifier style: invented '37.9-degree'/'6.7-mm'/'37.9\u00ba' fail UNGROUNDED_NUMBER, true ones pass, '0003-left'/'4-week'/'T1-L5'/'2-finding' stay unscanned, a range '14.2-15.0 degrees' still checks both ends, the respectively list with an extra number pairs correctly; then the regex and the list parser; KNOWN_GAPS empty. Done when verify is green and gate-redteam shows 231/231 with 0 false rejects incl. teacher rows; re-check stored LLM runs for flips.",
+  "base_branch": "rsi/session-20261217",
+  "baseline_sha": "3c2232264e114db0c2383ec6687b5bffb364e0b2",
+  "baseline": {
+    "tests_passed": 274.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 231.0,
+    "gate_accept_cases": 112.0,
+    "gate_catch_rate": 0.7316
+  },
+  "proposed": "2026-12-17T10:18:18Z"
+}

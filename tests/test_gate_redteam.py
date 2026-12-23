@@ -7,12 +7,9 @@ from orthoagent.cli import main
 from orthoagent.evals import gate_redteam, gate_redteam_cases
 
 # Mutations the gate is KNOWN to miss, each with the task that fixes it. The test demands the
-# exact set: a gap that gets caught must be removed here, so this list can only shrink.
-KNOWN_GAPS = {  # found reviewing it-0002 (RSI it-0003); the fix is the next session's first round
-    "impression_angle_equal_to_finding_count",  # count allowance runs before the unit check
-    "impression_respectively_swap",  # ambiguous lists are skipped, "respectively" is not read
-    "impression_entity_comma_number",  # the clause split cuts "Ulna," from its number
-}
+# exact set: a gap that gets caught must be removed here, so this list can only shrink. An eval
+# round may pin new ones; the improve round after it empties them (it-0003's three: it-0004).
+KNOWN_GAPS: set[str] = set()  # it-0005's five were closed by it-0006
 
 
 def test_every_mutation_applies_and_is_caught_by_its_rule():
