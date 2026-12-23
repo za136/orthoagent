@@ -5,6 +5,7 @@ the impression. The red-team (gate_redteam_cases.py) holds the full list of lies
 state the rules."""
 
 import time
+from typing import get_args
 
 import pytest
 
@@ -149,6 +150,18 @@ def test_a_face_finding_is_about_the_tool_it_cites():
     assert codes(["j"], kind="dental_exam", status="OK") == ["UNGROUNDED_FIELD"]
     # both cited: the score was not computed, so its status is not the profile's "OK"
     assert codes(["j", "s"], kind="sleep_apnea", status="OK") == ["UNGROUNDED_FIELD"]
+
+
+@pytest.mark.parametrize("report", [FractureReport, KneeReport, FaceReport])
+def test_every_text_field_of_a_finding_names_its_source(report):
+    """The next module's report cannot add a word that the gate does not check."""
+    finding = get_args(report.model_fields["findings"].annotation)[0]
+    texts = {n: i for n, i in finding.model_fields.items() if "str" in str(i.annotation)}
+    del texts["evidence"]  # the call ids: checked by NO_EVIDENCE and UNKNOWN_EVIDENCE
+    assert texts, "a finding without text would make this test empty"
+    for name, info in texts.items():
+        declared = {"from", "about", "place"} & set(info.json_schema_extra or {})
+        assert declared, f"{finding.__name__}.{name} does not say where its value comes from"
 
 
 # ---- the impression: verdicts, findings and body parts need a tool that said so

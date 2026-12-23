@@ -100,7 +100,7 @@ src/orthoagent/
   models/     classifier.py (TinyCNN, torchvision backbones)
   train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train) · export.py (a run → ONNX files)
   tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · face.py (face profile, pure math) · face_tools.py (module F tool + refusals) · clinical.py (published scores: NoSAS) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools; PyTorch or ONNX runtime) · heads.py (raw outputs → numbers, numpy) · receipts.py (geometry behind each number, drawn on the image)
-  agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate)
+  agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate) · words.py (which words need a tool)
   evals/      agent_eval.py (agent vs ground truth) · onnx_parity.py (PyTorch vs ONNX, case by case) · golden.py (fixtures for the TS port)
   cli.py      `orthoagent ...`
 configs/      YAML experiments (configs/fracture/, later configs/knee/)

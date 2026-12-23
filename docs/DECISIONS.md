@@ -1190,3 +1190,73 @@ of the review's "when to ask again" points happens.
 
 **Revisit if** a file from another project is copied into the repo (its licence must fit and be named), or a
 model is released (T-072).
+
+## D-049: T-083 the gate reads words: a verdict, a finding or a body part needs a tool, like a number
+
+**Context.** The gate checked numbers. The project review of 2026-12-23 told 38 lies in words ("No
+fracture is seen." about a fracture, an invented dislocation, a wrong body part) and the gate caught
+none (IDEAS G-18). It had also happened: 60 of the 2,030 stored reports by language models name a body
+part that no tool returned ("wrist", "knee"), and the gate had accepted 43 of them.
+
+**Decision.**
+1. **Only a tool output is a source.** Not the user's request, and not what the model knows. "No
+   dislocation" is refused too, because no tool looked. "Dislocation was not assessed" is honest.
+2. **The text fields of a finding declare where their value comes from** (`json_schema_extra` in
+   `agent/report.py`). A test fails when a new field declares nothing.
+   - `from`: the value is copied from this key of a cited output.
+   - `about`: this field says what the finding is about. Its status and its numbers must come from the
+     output about that, not from another one the finding also cites.
+   - `place`: a body part.
+3. **`region` is a closed world.** Every word in it must be neutral ("unspecified", "entire image") or a
+   part that a cited output names or measures something in (radius and ulna lie in the wrist). An
+   unknown word is refused. That is safe, because "unspecified" is always an honest answer.
+4. **The impression is read clause by clause** (`agent/words.py`), like NegEx: word lists, with the
+   clause as their reach.
+   - A verdict (fracture, angulated, arthritis, severity, jaw, side, risk) must repeat a tool's answer:
+     `CONTRADICTS_TOOL`, or `UNGROUNDED_WORD` when no tool answered that question.
+   - A disease, an injury, a type of fracture, a treatment or a body part must stand in a tool output:
+     `UNGROUNDED_WORD`.
+   - Cartilage plates, the KL grade and the NoSAS score own their numbers: `ENTITY_MISMATCH`.
+   - Here the world is open. A clause that claims nothing is skipped ("whether", "cannot", "should be
+     checked by a doctor"), and so is one the reader cannot sort out. It does not guess.
+5. **The owner allowed one change to the frozen red-team runner:** four new kinds of base runs (an
+   unknown case, a knee with a missing plate, a graded knee X-ray, a face). It was made before the
+   session's baseline. The rounds themselves did not touch it.
+
+**Evidence** (RSI session 3: three rounds, all KEEP).
+
+| Check | Result |
+|---|---|
+| Red-team: 118 kinds of lies on the base runs | 1,172 of 1,172 caught (the old gate: 324) |
+| Honest reports that must pass | 0 of 749 refused, 0 of 11,264 teacher rows refused |
+| 119 sentences written before the rule, scored once | 72 of 74 lies caught, 0 of 45 honest ones refused |
+| 17,675 stored runs, old gate against new | 57 verdicts change: 56 invented body parts and one harmless "trauma series" |
+
+- The two lies missed in the third row ("Study is negative.", "Everything looks fine.") are fixed since.
+  72 of 74 stays the number to quote: after a fix, the set is no longer unseen.
+- One author wrote the sentences and the rule, so the score says little about how others write.
+- The sentence rule changed no verdict in the stored runs. It is not idle: it read a verdict in 14,756 of
+  17,348 reports. One had no tool behind it, in a run that was already refused.
+
+**Also fixed, older than this task.** The case id was cut out of the text letter by letter. With the id
+"93", an invented "0.93" became "0." and passed. Now only whole ids are cut out. `analyze` was not
+affected: it names a file by its fingerprint.
+
+**Consequences.**
+- Under the new gate, untrained Gemma passes 346 of 400 stored runs (before: 350), rft1 360 (362) and
+  MedGemma 422 of 660 (460). SFT v2, the model we serve, stays at 364 and v3 at 356, so D-034 and the
+  T-039 verdict hold. Older experiment pages keep the numbers of their day.
+- The repair turn (T-075) must fix 18 of untrained Gemma's 54 failures to equal SFT v2 (before: 14 of 50).
+- A tool that answers a new question in words needs an entry in `words._answers` and `words._claims`.
+- Two older tests had the leniency written into them and got stricter: a bare "No fracture." without
+  any tool, and a bone that no tool named.
+
+**Not covered** (each one tried, all in IDEAS): a report that leaves out the fracture a tool found (G-19),
+swapped numbers in brackets when one clause names two things (G-20), any language but English (G-21),
+numbers written as words (G-16).
+
+**Alternative.** Code writes the sentence from the checked fields. Our rule agent already does. Language
+models and MCP clients write their own text, so the check is needed anyway.
+
+**Revisit if** more than 1 in 100 honest reports of a model is refused because of a word, or reports are
+written in another language.

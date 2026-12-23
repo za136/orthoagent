@@ -282,7 +282,8 @@ orthoagent/
 │   │               face.py (face profile maths) · face_tools.py (what a photo may say, and when to refuse)
 │   │               clinical.py (published scores from answers: NoSAS for sleep apnea)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
-│   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
+│   │               report.py (report shapes) · grounding.py (THE gate) · words.py (which words need a tool)
+│   │               mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
 │                   calibration.py · compare.py (DeLong test) · axis_eval.py · sft.py (training data for the LLM)
 │                   gate_redteam.py + gate_redteam_cases.py (lies the gate must catch, honest text it must pass)
@@ -417,7 +418,17 @@ flowchart LR
 **Gate violation codes** (in `agent/grounding.py`) — the ones worth remembering:
 `UNGROUNDED_NUMBER` (made-up number), `UNIT_MISMATCH` (says "mm" when the tool gave pixels),
 `CONTRADICTS_TOOL` (says "no fracture" when the detector said yes), `CASE_MISMATCH` (wrong patient),
-`REGION_MISMATCH` (gives the radius's angle to the ulna).
+`REGION_MISMATCH` (gives the radius's angle to the ulna), `UNGROUNDED_WORD` (names a disease, a treatment
+or a body part that no tool returned).
+
+**The gate also reads words** (`agent/words.py`, T-083). It cuts the text into clauses and asks of each
+clinical word: *which tool said so?*
+
+| The report says | The tools said | Verdict |
+|---|---|---|
+| "No fracture is seen." | detector: fracture | `CONTRADICTS_TOOL` ❌ |
+| "The left hip is dislocated." | nothing about a hip or a dislocation | `UNGROUNDED_WORD` ❌ |
+| "Dislocation was not assessed." | nothing | ✅ it claims nothing |
 
 **MCP server** (`agent/mcp_server.py`, T-037): the same tools + gate offered over the
 *Model Context Protocol*, so any MCP client (Claude Desktop, Claude Code...) can use them.
@@ -561,11 +572,16 @@ into, such as Python rounding 12.25 to 12.2 where JavaScript says 12.3.
 **New 🆕 (session 13):** **the face** (T-080, D-046), a side test you asked for. A side photo gives
 the chin angle within 1.9° (tested on 256 people with 3D scans). A front photo does not, and the
 bite and the bone stay invisible. The **project review** of the same day found the checker's
-biggest gap: it reads numbers, not words (IDEAS G-18). Eight pull requests wait to be merged.
+biggest gap: it read numbers, not words (closed in session 15).
 
 **New 🆕 (session 14):** **a second pair of eyes** (T-082, D-047). GitHub runs all our tests on every
 pull request. The first run found a bug this laptop could not see. And the answer to "do we need a
 harness?": we have three already, so no new one (`docs/reviews/2026-12-23-harness-review.md`).
+
+**New 🆕 (session 15):** **the checker reads words** (T-083, D-049). "No fracture", "mild arthritis" or "left
+hip" now need a tool that said so, like every number. All 1,172 crafted lies are caught, and no honest report
+is refused. Also: every pull request up to #22 is merged, `main` only takes changes that pass on GitHub, and
+the code is under Apache 2.0 (D-048). Still open: a report that does not *mention* the fracture passes (G-19).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
@@ -768,6 +784,11 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | Negation detection | noticing "no" or "denies" before a symptom, so "denies X" is not read as X (NegEx is the classic method) |
 | Red-team (must-reject / must-accept) | attack your own checker: crafted lies it must reject, and honest texts it must still accept |
 | False reject | the gate refuses an honest report; as bad as letting a lie through, just in the other direction |
+| Clause | a part of a sentence that says one thing; the gate cuts at commas and at words like "and" or "but" and judges each part (`agent/words.py`) |
+| Closed world / open world | closed: only what is on the list is allowed (the `region` field); open: only what is on the list is checked, the rest passes (free sentences) |
+| Held-out set | examples put away before building something and used once at the end; after you have looked, they are practice, no longer an exam |
+| False reassurance | "everything is fine" when it is not: the most dangerous wrong answer for a patient |
+| Omission | a report is not wrong but leaves out something important; the gate cannot see that yet (G-19) |
 | Entity attribution | which thing a number belongs to: "ulna 14.2°" claims the ulna has 14.2° (`ENTITY_MISMATCH`, T-074) |
 | Duplicate call | calling the same tool with the same arguments again after it already worked: a wasted turn (T-039) |
 | Harness | everything around the thing that does the work: it calls it, checks it and decides what happens next. We have three: around the LLM (loop + gate), around our tests, around our own changes (`rsi-harness`) |

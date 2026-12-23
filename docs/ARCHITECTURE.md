@@ -125,9 +125,12 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   some tool number. `fracture_present` must not contradict the detector. The report must be about the case
   the user asked for (`CASE_MISMATCH`, T-031: no silent "correction" of a misspelt id). Cited calls must exist
   and must have succeeded. Inside the impression, a clause that names one measured bone or
-  curve must state that one's value (`ENTITY_MISMATCH`, T-074). A text field that names its source
-  keys must equal the tool's word from that key (T-080; only `FaceFinding` does so far).
-  Violation codes are listed in the module docstring.
+  curve must state that one's value (`ENTITY_MISMATCH`, T-074).
+  Words need a source too (T-083, D-049). Each text field of a finding declares where its value comes from
+  (`json_schema_extra` in `report.py`: `from`, `about` or `place`). `agent/words.py` reads the impression
+  clause by clause: a verdict must repeat a tool's answer, and a disease, an injury, a treatment or a body
+  part must stand in a tool output (`UNGROUNDED_WORD`). Clauses that claim nothing ("not assessed") are
+  skipped. English only. Violation codes are listed in the docstring of `grounding.py`.
 - **Swappable components behind tools** (`tools/xray_tools.py`): `CaseStore` (where images
   come from), `FracturePredictor`, `FragmentSegmenter`. Oracles (ground truth) exist so the
   whole agent stack can be built and evaluated before the models exist (D-004).
@@ -264,6 +267,8 @@ baseline (D-005).
    with rounded numbers, an explicit `status` for every non-OK case.
 3. If the tool emits a new number, add it to the report contract and make sure grounding
    covers it. Add an eval metric for it.
+4. If the tool answers a question in words (a grade, a side, yes/no), teach `agent/words.py` the question
+   (`_claims`) and the answer (`_answers`), with lies in the red-team first.
 
 ### Adding a bone module
 dataset adapter(s) + task(s) + tools + report contract + eval + `docs/modules/<X>.md`.

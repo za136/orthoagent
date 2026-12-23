@@ -224,17 +224,20 @@ Add anything you discover while working, with one line on why it matters.
   but not a false reject: a must-accept case that fails breaks the `gate_false_rejects` guard.
   Add `KNOWN_FALSE_REJECTS` (a set that can only shrink, reported apart from the guard) to
   the red-team and the rsi-harness template, then fix both in an improve round.
-- **G-18 The gate does not read words (project review 2026-12-23):** on correct reports it missed
-  "No fracture is seen." (0 of 12 caught), "displaced fracture" on a healthy case (0 of 3), an
-  invented dislocation (0 of 12), a wrong body region (0 of 12) and a wrong knee status or plate
-  (0 of 4). Changed numbers and flipped yes/no fields are always caught. No stored LLM report has
-  done it (0 of 8,872 contradict their own verdict).
-  - Category fields: name the source key, as `FaceFinding` does since T-080 (`from: [...]`), and
-    the gate compares the word. Next: `region`, `structure`, `status`.
-  - The impression: code writes the sentence with the verdict from the checked field, or the gate
-    checks its polarity.
-  - Pin the lies in the red-team first (an eval round), with a face report as a new base. The
-    runner is frozen, so the owner allows that change.
+- **G-18 The gate does not read words** ✅ done (T-083, D-049). One correction: this entry said that no
+  stored LLM report had done it. That was true only for a sentence against the report's own yes/no. 60 of
+  2,030 reports named a body part that no tool returned, and the old gate accepted 43 of them.
+- **G-19 A report may leave out what the tool found (found in T-083; the most serious open hole):** with a
+  fracture detected, a report without findings that says "The image was assessed." passes, and so does an
+  empty impression. The gate checks what a report says, not what is missing. Rule to try: every
+  `fracture_present: true` of a tool stands in a finding or in the impression, and so does every failed
+  tool call. Check it against the stored runs first: honest short answers must still pass.
+- **G-20 Two names and two numbers in one clause (found in T-083):** "The radius (3.1°) is less angulated
+  than the ulna (14.2°)." passes with the numbers swapped, for cartilage plates too. Rule to try: a number
+  in brackets right after a name belongs to that name.
+- **G-21 The gate reads English only (T-083):** "Keine Fraktur." passes on a fracture. Before a German page
+  or a German model: refuse an impression in another language, or add its word lists. Words that no list
+  knows pass as well ("gangrene", "rest at home").
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
