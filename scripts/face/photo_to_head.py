@@ -11,8 +11,8 @@
 # ///
 """T-080: a photo or video of a face -> a 3D head, with Google's GNM (Apache 2.0), on your laptop.
 
-    uv run scripts/face/photo_to_head.py side.jpg [front.jpg ...] [--out data/face]
-    uv run scripts/face/photo_to_head.py turning.mp4     # turn your head from front to side
+    uv run scripts/face/photo_to_head.py data/face/side.jpg [data/face/front.jpg ...]
+    uv run scripts/face/photo_to_head.py data/face/turning.mp4   # turn your head, front to side
 
 A video gives its best front frame and its best side frame, saved as <name>_front.png and
 <name>_side.png; from there on they are photos. For each photo the output folder gets:

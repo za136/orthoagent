@@ -59,13 +59,16 @@ photo ─► Google: 3D head + marked points ─► our ruler ─► number + er
   patients with a class III jaw.
 - **Where it ran:** the laptop is enough for your own photos (6 s for a front, 20 s for a side
   photo). Two short Colab T4 sessions (22 and 21 minutes) did the bulk runs. Kaggle was not needed.
-- Try it: `uv run scripts/face/photo_to_head.py side.jpg front.jpg`, then `uv run orthoagent face
-  data/face/side.npz data/face/front.npz`.
+- Try it: put `side.jpg` and `front.jpg` into `data/face/`, then
+  `uv run scripts/face/photo_to_head.py data/face/side.jpg data/face/front.jpg` and
+  `uv run orthoagent face data/face/side.npz data/face/front.npz`.
 
 **What went wrong on the way** (worth remembering)
 - A breakage check once "passed" because it pointed at a test file that does not exist. Always
   see the tests green first, then break the code.
 - An iPhone photo (HEIC) crashed our second command. Found by trying one, not by a unit test.
+- Our first instructions put the photo into the project folder. That folder is public on GitHub and
+  mirrored to Drive. Faces belong in `data/face/`, and git now ignores pictures in the top folder.
 - Three sentences in these pages were wrong in the first draft (one Colab session, "about an hour",
   "most of the big errors"). They were written from memory. Checking each number against its source
   found them.

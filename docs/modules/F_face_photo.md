@@ -29,7 +29,8 @@ side / front photo, or a video                                  five answers
 - The first step runs Google's code (GNM, Apache 2.0) in its own environment, so our package
   gets no new heavy dependency. The head file is the only thing that crosses over.
 - Everything after it is ours: numpy, no network, no GPU, under a second.
-- A photo never leaves the computer. After the first run (it downloads the models) the script works
+- A photo never leaves the computer. Keep it in `data/face/`: the rest of the project folder is
+  public on GitHub or mirrored to Drive. After the first run (it downloads the models) the script works
   with the network switched off.
 
 ## What it measures

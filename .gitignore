@@ -15,3 +15,12 @@ scripts/kaggle/build/
 
 # RSI harness scratch: scoreboards, verdicts, open iteration (T-078)
 .rsi/state/
+
+# Personal pictures (faces, X-rays) dropped into the top folder: this repo is public.
+# Put them in data/ instead: never committed, never mirrored.
+/*.[jJ][pP][gG]
+/*.[jJ][pP][eE][gG]
+/*.[pP][nN][gG]
+/*.[hH][eE][iI][cC]
+/*.[mM][pP]4
+/*.[mM][oO][vV]

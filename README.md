@@ -38,11 +38,11 @@ uv run orthoagent analyze wrist.png --checkpoint runs/<classifier> --detector ru
 ```
 
 Your own face, on your own computer (no GPU; the first run downloads 3.5 GB, after that it works
-with the network off):
+with the network off). Put the photos into `data/face/`: that folder is never committed.
 
 ```bash
-uv run scripts/face/photo_to_head.py side.jpg front.jpg      # or a video; opens as a 3D page
-uv run orthoagent face data/face/side.npz data/face/front.npz --photo side.jpg --overlay lines.png
+uv run scripts/face/photo_to_head.py data/face/side.jpg data/face/front.jpg   # or a video; side.html = your head in 3D
+uv run orthoagent face data/face/side.npz data/face/front.npz --photo data/face/side.jpg --overlay data/face/lines.png
 ```
 
 Train for real on Kaggle/Colab: `docs/RUNBOOK_CLOUD.md`.
