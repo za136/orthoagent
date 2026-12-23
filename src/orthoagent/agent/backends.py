@@ -304,6 +304,8 @@ _FACE_REFUSED = {
     "UNSUPPORTED_VIEW": "the photo is neither a front view nor a side view",
     "DUPLICATE_VIEW": "there are two photos of the same view",
     "MOUTH_OPEN": "the mouth is open, which moves the chin",
+    "CHIN_HIDDEN": "a beard or something else hides the chin",
+    "FACE_CUT_OFF": "the photo cuts off part of the profile",
     "UNKNOWN_MODEL": "the head comes from a model without reference values",
     "INVALID_HEAD": "the head cannot be measured",
 }
@@ -323,7 +325,7 @@ class FaceRuleBackend:
     name = "rule-face"
     _COPY = (
         *("jaw_pattern", "convexity_deg", "convexity_percentile", "upper_lip_to_e_line_mm"),
-        *("lower_lip_to_e_line_mm", "chin_offset_mm"),
+        *("lower_lip_to_e_line_mm", "nasolabial_deg", "neck_deg", "chin_offset_mm"),
     )
 
     def __init__(self, answers: dict[str, Any] | None = None) -> None:
@@ -387,6 +389,16 @@ class FaceRuleBackend:
         if lips:  # the sign stays: the gate compares the number as the tool returned it
             words = " and ".join(lips)
             parts.append(f"Against the line from nose tip to chin: {words} (minus = behind it).")
+        for name, words, note in (
+            ("nasolabial", "nose and upper lip", "."),
+            ("neck", "chin and neck", ". It changes when the head is bent."),
+        ):
+            if f"{name}_deg" in o:
+                value, error, rank = (o[f"{name}_{k}"] for k in ("deg", "error_deg", "percentile"))
+                parts.append(
+                    f"Angle between {words} {value} degrees (typical error {error} degrees), "
+                    f"percentile {rank}{note}"
+                )
         return " ".join([*parts, _JAW_LIMIT])
 
     @staticmethod

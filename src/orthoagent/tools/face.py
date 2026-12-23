@@ -1,8 +1,10 @@
 """Pure, deterministic face-profile geometry (module F, T-080). No ML, no I/O.
 
-    3D head (a mesh whose midline vertices are known)
-        ─► midplane, from left/right pairs of the UPPER face only
-        ─► the profile line in that plane, as (forward, up) in mm
+    3D head (a mesh whose midline vertices are known)       points marked on a side photo
+        ─► midplane, from left/right pairs of the               ─► turned upright, scaled to mm
+           UPPER face only                                         by the height of the face
+                      └──────────────┬──────────────────────────────────┘
+        the profile line, as (forward, up) in mm
         ─► the soft-tissue points a surgeon marks on a side view ─► angles and distances
 
 The points, with the rule that finds each one:
@@ -20,8 +22,9 @@ that is turned or tilted gives the same numbers. The midplane ignores the jaw on
 jaw that sits off to one side then shows up in `chin_offset_mm` instead of bending the plane.
 
 Never guess (rule 5): a head that cannot be measured returns INVALID_HEAD and no numbers.
-How far the numbers can be trusted depends on where the head came from. A head predicted from a
-photo is a guess about the parts the photo does not show (docs/experiments/T-080.md).
+How far the numbers can be trusted depends on where the points came from. A head predicted from a
+photo is a guess about the parts the photo does not show; points marked on a side photo follow
+the outline that is really there, and came out far better (docs/experiments/T-080.md).
 """
 
 from __future__ import annotations
@@ -78,6 +81,26 @@ GNM_HEAD = Topology(
     chin=(12262, 12256),
     throat=(12346, 12369),
     neck=12366,
+)
+
+# The midline vertices among the 729 points of Google's landmark model (GLR, same project).
+GNM_LANDMARKS = Topology(
+    name="gnm-landmarks",
+    n_vertices=17821,
+    upper=(
+        *(12330, 12319, 12323, 12315, 12311, 12307, 12296, 12288, 12289, 12303, 12298, 12274),
+        *(12276, 12282),
+    ),
+    lower=(12280, 12270, 12268, 12261, 12258, 12346, 12340, 12341, 12373, 12368),
+    glabella=12330,
+    nasion=12319,
+    nose_tip=12296,
+    nose_base=12298,
+    upper_lip=(12276, 12276),
+    lower_lip=(12280, 12270),
+    chin=(12261, 12258),
+    throat=(12346, 12373),
+    neck=12368,
 )
 
 
@@ -164,6 +187,38 @@ def profile(vertices_mm: np.ndarray, topo: Topology, pairs: np.ndarray) -> dict:
     middle, side, up, forward = axes
     flat = {i: np.array([(v[i] - middle) @ forward, (v[i] - middle) @ up])
             for i in (*topo.upper, *topo.lower)}  # fmt: skip
+    p = _find_points(flat, topo)
+    if p["status"] == "OK":
+        p["chin_offset_mm"] = float((v[p["vertices"]["chin"]] - middle) @ side)
+    return p
+
+
+def photo_profile(ids: np.ndarray, px: np.ndarray, topo: Topology, face_height_mm: float) -> dict:
+    """The profile points marked on a side photo: vertex ids and their (x, y) in pixels.
+
+    The person may look left or right, and the photo may be tilted. A photo has no scale, so the
+    caller says how high the face is (N' to Pog', from the 3D head); angles do not depend on it.
+    Returns what `profile` returns, without chin_offset_mm: a side view does not show it.
+    """
+    at = {int(i): np.asarray(xy, dtype=np.float64) for i, xy in zip(ids, px, strict=True)}
+    missing = [i for i in (*topo.upper, *topo.lower) if i not in at]
+    if missing:
+        return _invalid(f"no point on the photo for vertices {missing}")
+    if not np.isfinite(np.asarray(px)).all():
+        return _invalid("some points on the photo are not finite")
+    n, base, tip = at[topo.nasion], at[topo.nose_base], at[topo.nose_tip]
+    if not (n - base).any():
+        return _invalid("the points on the photo coincide")
+    up = _unit(n - base)
+    forward = np.array([up[1], -up[0]])
+    forward *= np.sign((tip - n) @ forward)
+    flat = {i: np.array([at[i] @ forward, at[i] @ up]) for i in (*topo.upper, *topo.lower)}
+    return _find_points(flat, topo, face_height_mm)
+
+
+def _find_points(flat: dict, topo: Topology, height_mm: float | None = None) -> dict:
+    """The rules of the module docstring, on the outline: vertex id -> (forward, up), in mm, or
+    in any unit if `height_mm` says how high the face is."""
 
     def stretch(chain: tuple[int, ...], first: int, last: int) -> tuple[int, ...]:
         return chain[chain.index(first) : chain.index(last) + 1]
@@ -186,6 +241,9 @@ def profile(vertices_mm: np.ndarray, topo: Topology, pairs: np.ndarray) -> dict:
     upper = max(stretch(topo.upper, *topo.upper_lip), key=past_the_mouth)
     lower = max(stretch(topo.lower, *topo.lower_lip), key=past_the_mouth)
     height = float(np.linalg.norm(n - flat[chin]))
+    if height_mm is not None and height > 0.0:
+        flat = {i: q * (height_mm / height) for i, q in flat.items()}
+        n, height = flat[topo.nasion], height_mm
     if not FACE_HEIGHT_MM[0] <= height <= FACE_HEIGHT_MM[1]:
         return _invalid(f"nose bridge to chin is {height:.3g}; is the head in millimetres?")
     along = _unit(flat[chin] - n)
@@ -206,7 +264,7 @@ def profile(vertices_mm: np.ndarray, topo: Topology, pairs: np.ndarray) -> dict:
         "reason": None,
         "points": points,
         "vertices": ids,
-        "chin_offset_mm": float((v[chin] - middle) @ side),
+        "chin_offset_mm": None,
         "mouth_gap_mm": float(np.linalg.norm(flat[topo.upper[-1]] - flat[topo.lower[0]])),
     }
 

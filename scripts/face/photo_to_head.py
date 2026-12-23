@@ -20,8 +20,9 @@ A video gives its best front frame and its best side frame, saved as <name>_fron
     <name>.html   the head in 3D: open it in a browser and turn it
     <name>.obj    the same head for Blender, MeshLab, ...
 
-Nothing is uploaded: the photo stays on this computer. The first run downloads the model (1.9 GB,
-into ~/.cache/gnm). Needs about 6 GB of free memory and a few seconds per photo, no GPU.
+Nothing is uploaded: the photo stays on this computer. The first run downloads two models (3.5
+GB, into ~/.cache/gnm). No GPU needed; about 6 GB of free memory; on a 2-core laptop 6 seconds
+per front photo and 20 per side photo.
 uv builds the environment from the lines above, so our own dependencies do not change.
 
 Google's model card rules out medical diagnosis and identifying people: this is for research.
@@ -36,7 +37,7 @@ import io
 import json
 import os
 import sys
-import time
+from collections.abc import Callable
 from pathlib import Path
 
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -45,40 +46,60 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import numpy as np
 
 from orthoagent.data.head_file import save_head
-from orthoagent.tools.face import GNM_HEAD, measure_profile, profile, view_yaw
+from orthoagent.tools.face import GNM_HEAD, GNM_LANDMARKS, profile, view_yaw
 
-SOURCE = "google-gnm 3.0.0 gmr vit_large, photo + mirror image"
+SOURCE = "google-gnm 3.0.0: gmr vit_large, photo + mirror image; glr vit_large on side photos"
 HERE = Path(__file__).resolve().parent
 VIDEO = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 VIEWS = {"front": (0.0, 18.0), "side": (90.0, 15.0)}  # (turn of the head, how far off is fine)
 PARTS = {"lips": 1, "scleras": 2, "irises": 3, "pupils": 4}  # tints in viewer.html; 0 = skin
 
 
-class FaceModel:
-    """Google's face finder + photo -> head model + the head itself, loaded once."""
+def _google(threads: int) -> tuple[dict, dict]:
+    """The arguments every GNM model takes, and the two landmark models by size."""
+    from gnm.prediction.models import catalog
+    from gnm.prediction.predictors.backends import tflite
+    from gnm.shape import gnm_numpy
+
+    which = dict(version=gnm_numpy.GNMMajorVersion.V4, variant=gnm_numpy.GNMVariant.HEAD)
+    how = dict(backend_options=tflite.TFLiteOptions(num_threads=threads))
+    return which | how, dict(
+        small=catalog.LandmarkModelPreset.EDGE_XXS, large=catalog.LandmarkModelPreset.VIT_LARGE
+    )
+
+
+def _face_finder(threads: int):
+    from gnm.prediction.predictors import landmarks
+    from gnm.prediction.predictors.detectors import iterative_detector
+
+    args, size = _google(threads)
+    small = landmarks.LandmarkModel.from_remote(**args, preset=size["small"])
+    return iterative_detector.IterativeDetector(model=small)
+
+
+class HeadModel:
+    """Photo -> 3D head: Google's face finder, its regression model (GMR) and the head itself."""
 
     def __init__(self, threads: int = 4) -> None:
         from gnm.prediction.models import catalog
-        from gnm.prediction.predictors import gmr, landmarks
-        from gnm.prediction.predictors.backends import tflite
-        from gnm.prediction.predictors.detectors import iterative_detector
+        from gnm.prediction.predictors import gmr
         from gnm.shape import gnm_numpy
 
-        which = dict(version=gnm_numpy.GNMMajorVersion.V4, variant=gnm_numpy.GNMVariant.HEAD)
-        options = tflite.TFLiteOptions(num_threads=threads)
-        finder = landmarks.LandmarkModel.from_remote(
-            **which, preset=catalog.LandmarkModelPreset.EDGE_XXS, backend_options=options
-        )
-        self.detector = iterative_detector.IterativeDetector(model=finder)
+        args, _ = _google(threads)
+        self.detector = _face_finder(threads)
         self.regressor = gmr.GMRModel.from_remote(
-            **which,
+            **args,
             preset=catalog.GMRModelPreset.VIT_LARGE,
             signature="inference_with_camera_to_image",
-            backend_options=options,
         )
-        self.head = gnm_numpy.GNM.from_remote(**which)
+        self.head = gnm_numpy.GNM.from_remote(version=args["version"], variant=args["variant"])
         self.mirror = np.asarray(self.head.mirror_indices)
         self.pairs = upper_face_pairs(np.asarray(self.head.template_vertex_positions), self.mirror)
+
+    def close(self) -> None:
+        """Give the 5 GB of the regression model back; `head` and `pairs` stay."""
+        self.regressor.backend.close()
+        del self.regressor
 
     def readings(self, rgb: np.ndarray) -> list[dict] | None:
         """RGB uint8 (H, W, 3) -> the head read from the photo and the head read from its mirror
@@ -125,12 +146,49 @@ class FaceModel:
         }
 
 
+class LandmarkMarker:
+    """Photo -> 729 points marked on it: Google's landmark model (GLR), loaded on first use."""
+
+    def __init__(self, threads: int = 4) -> None:
+        self.threads, self.model = threads, None
+
+    def __call__(self, rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Vertex ids, their places in pixels, and how unsure the model is of each, in pixels.
+        The photo must show a face."""
+        if self.model is None:
+            from gnm.prediction.predictors import landmarks
+
+            args, size = _google(self.threads)
+            self.detector = _face_finder(self.threads)
+            self.model = landmarks.LandmarkModel.from_remote(**args, preset=size["large"])
+        roi = self.model.roi_from_box(self.detector.predict_from_image(rgb)[0])
+        p = self.model.predict_from_rois([rgb], [roi], refinement_steps=1)
+        ids = np.asarray(self.model.decoder.metadata.landmark_indices)
+        return ids, p.image_coordinates[0], p.image_sigmas[0].reshape(-1)
+
+
 def average(readings: list[dict]) -> dict:
     turn = sum(np.exp(1j * np.radians(r["yaw_deg"])) for r in readings)
     return {
         "vertices_mm": np.mean([r["vertices_mm"] for r in readings], axis=0),
         "vertices_px": np.mean([r["vertices_px"] for r in readings], axis=0),
         "yaw_deg": float(np.degrees(np.angle(turn))),
+    }
+
+
+def marks_for(rgb: np.ndarray, yaw_deg: float, marker: Callable) -> dict:
+    """The midline points that tools/face.py uses, marked on a side photo. Empty for a front
+    photo: there the 3D head did as well without them (T-080)."""
+    ids, px, sigmas = [], np.zeros((0, 2)), np.zeros(0)
+    if abs(yaw_deg) >= 45.0:
+        ids, px, sigmas = marker(rgb)
+    at = {int(i): k for k, i in enumerate(ids)}
+    keep = [i for i in (*GNM_LANDMARKS.upper, *GNM_LANDMARKS.lower) if i in at]
+    rows = [at[i] for i in keep]
+    return {
+        "landmark_ids": np.array(keep, dtype=int),
+        "landmarks_px": px[rows],
+        "landmark_sigmas_px": sigmas[rows],
     }
 
 
@@ -168,7 +226,7 @@ def read_video(path: Path, count: int) -> list[np.ndarray]:
     return frames
 
 
-def frames_to_photos(path: Path, model: FaceModel, out: Path, count: int) -> list[Path]:
+def frames_to_photos(path: Path, model: HeadModel, out: Path, count: int) -> list[Path]:
     """The best front and side frame of a video, saved as PNG files."""
     from PIL import Image
 
@@ -200,7 +258,7 @@ def write_obj(path: Path, v: np.ndarray, triangles: np.ndarray) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
-def write_viewer(path: Path, model: FaceModel, v: np.ndarray, yaw: float) -> None:
+def write_viewer(path: Path, model: HeadModel, v: np.ndarray, yaw: float) -> None:
     """viewer.html with the head inside: one file, no network."""
     g = model.head
     shown = np.asarray(g.triangles_group("~eye_exteriors"))  # the clear outer eye hides the iris
@@ -243,9 +301,9 @@ def main() -> int:
     missing = [str(p) for p in a.photos if not p.is_file()]
     if missing:
         ap.error(f"no such file: {', '.join(missing)}")
-    model = FaceModel(a.threads)
+    model = HeadModel(a.threads)
     a.out.mkdir(parents=True, exist_ok=True)
-    failed, photos = 0, []
+    failed, photos, heads = 0, [], []
     for path in a.photos:
         if path.suffix.lower() not in VIDEO:
             photos.append(path)
@@ -256,7 +314,6 @@ def main() -> int:
             failed += 1
         photos += kept
     for path in photos:
-        t0 = time.perf_counter()
         rgb, sha = read_photo(path)
         head = model(rgb)
         if head is None:
@@ -264,17 +321,16 @@ def main() -> int:
             failed += 1
             continue
         to = a.out / path.stem
-        meta = dict(source=SOURCE, photo_sha256=sha, photo_wh=rgb.shape[1::-1])
-        save_head(to.with_suffix(".npz"), pairs=model.pairs, **head, **meta)
         write_viewer(to.with_suffix(".html"), model, head["vertices_mm"], head["yaw_deg"])
         write_obj(to.with_suffix(".obj"), head["vertices_mm"], np.asarray(model.head.triangles))
-        p = profile(head["vertices_mm"], GNM_HEAD, model.pairs)
-        bend = measure_profile(p)["convexity_deg"] if p["status"] == "OK" else None
-        print(
-            f"{path}: turned {head['yaw_deg']:.0f} deg from the camera, "
-            f"chin angle {bend if bend is None else round(bend, 1)} deg (raw), "
-            f"{time.perf_counter() - t0:.1f} s -> {to}.npz .html .obj"
-        )
+        heads.append((path, to, rgb, head, dict(photo_sha256=sha, photo_wh=rgb.shape[1::-1])))
+    model.close()  # both big models at once would need 9 GB
+    marker = LandmarkMarker(a.threads)
+    for path, to, rgb, head, photo in heads:
+        marks = marks_for(rgb, head["yaw_deg"], marker)
+        file = to.with_suffix(".npz")
+        save_head(file, pairs=model.pairs, source=SOURCE, **head, **marks, **photo)
+        print(f"{path}: turned {head['yaw_deg']:.0f} deg from the camera -> {file} (.html .obj)")
     return 1 if failed else 0
 
 

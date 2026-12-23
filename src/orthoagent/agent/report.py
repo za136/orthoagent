@@ -109,6 +109,8 @@ class FaceFinding(BaseModel):
     lower_lip_to_e_line_mm: float | None = Field(
         None, **_copied("measure_face_profile", "lower_lip_to_e_line_mm")
     )
+    nasolabial_deg: float | None = Field(None, **_copied("measure_face_profile", "nasolabial_deg"))
+    neck_deg: float | None = Field(None, **_copied("measure_face_profile", "neck_deg"))
     chin_offset_mm: float | None = Field(None, **_copied("measure_face_profile", "chin_offset_mm"))
     nosas_score: int | None = Field(None, **_copied("sleep_apnea_score", "nosas_score"))
     evidence: list[str] = Field(description="call_ids of the tool results this finding uses.")

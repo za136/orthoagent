@@ -4,7 +4,8 @@
                                    or a status that says why not
 
 The heads are the paper head of test_face.py, laid over the vertices of Google's head, so every
-expected number is known by hand. The reference table is made up: percentile p has the chin angle
+expected number is known by hand. The points marked on the photo are the same outline, unless a
+test moves them. The reference table is made up: percentile p has the chin angle
 0.3 p degrees, so 0 to 30, and a lip distance of p mm.
 """
 
@@ -18,7 +19,7 @@ import numpy as np
 import pytest
 
 from orthoagent.data.head_file import save_head
-from orthoagent.tools.face import GNM_HEAD, measure_profile, profile
+from orthoagent.tools.face import GNM_HEAD, GNM_LANDMARKS, measure_profile, profile
 from orthoagent.tools.face_tools import FaceCaseStore, build_face_registry, load_reference
 from tests.test_face import CHAIN
 
@@ -37,49 +38,80 @@ def _reference(**over) -> dict:
     side |= {"neck_deg": m(0.42, 9.7), "chin_offset_mm": m(-0.01, 2.2)}
     front = {"convexity_deg": m(0.29, 5.5, 0.3), "upper_lip_to_e_line_mm": m(0.63, 2.0)}
     views = {
-        "side": {"yaw_deg": [70, 110], "measurements": side},
-        "front": {"yaw_deg": [0, 20], "measurements": front},
+        "side": {"yaw_deg": [70, 110], "read_from": "photo", "measurements": side},
+        "front": {"yaw_deg": [0, 20], "read_from": "head", "measurements": front},
     }
     return {
         "source": SOURCE,
         "min_explained": 0.5,
         "max_mouth_gap_mm": 5.5,
+        "max_chin_sigma_ratio": 0.012,
         "views": views,
         **over,
     }
 
 
+# Which vertices play the paper head's named points (test_face.py CHAIN, same order).
+ON_HEAD = (12337, 12318, 12324, 12296, 12298, 12273, 12276, 12282, 12280, 12271, 12262, 12260)
+ON_HEAD += (12258, 12256, 12340, 12341, 12366)
+ON_PHOTO = (12330, 12319, 12323, 12296, 12298, 12274, 12276, 12282, 12280, 12270, 12268, 12261)
+ON_PHOTO += (12258, 12346, 12340, 12341, 12368)
+
+
+def _outline(topo, played_by, moved: dict) -> dict[int, np.ndarray]:
+    """Vertex id -> (forward, up). Vertices between two named points lie on the line between."""
+    at = np.array(list({**CHAIN, **moved}.values()), float)
+    out = {}
+    for chain, part in ((topo.upper, slice(0, 8)), (topo.lower, slice(8, 17))):
+        xs = [chain.index(i) for i in played_by[part]]
+        f, u = (np.interp(range(len(chain)), xs, at[part, j]) for j in (0, 1))
+        out |= {i: np.array(xy) for i, *xy in zip(chain, f, u, strict=True)}
+    return out
+
+
 def gnm_paper_head(**moved) -> tuple[np.ndarray, np.ndarray]:
-    """(vertices, pairs): the paper head's outline on the midline of Google's head. The vertices
-    between two named points lie on the straight line between them."""
-    at = {k: np.array(xy, float) for k, xy in {**CHAIN, **moved}.items()}
-    t = GNM_HEAD
-    corners = [
-        (t.upper, [(t.glabella, "glabella"), (t.nasion, "nasion"), (12324, "bridge")]),
-        (t.upper, [(t.nose_tip, "nose_tip"), (t.nose_base, "nose_base")]),
-        (t.upper, [(t.upper_lip[0], "above_lip"), (12276, "upper_lip")]),
-        (t.upper, [(t.upper[-1], "upper_inner")]),
-        (t.lower, [(t.lower[0], "lower_inner"), (12271, "lower_lip"), (t.chin[0], "fold")]),
-        (t.lower, [(12260, "chin"), (12258, "chin_low"), (t.chin[1], "menton")]),
-        (t.lower, [(12340, "under_chin"), (12341, "throat"), (t.neck, "neck")]),
-    ]
-    v = np.zeros((t.n_vertices, 3))
-    for chain in (t.upper, t.lower):
-        where = [(chain.index(i), at[n]) for c, named in corners if c is chain for i, n in named]
-        xs = [k for k, _ in where]
-        for j in (0, 1):  # forward -> z, up -> y
-            v[list(chain), 2 - j] = np.interp(range(len(chain)), xs, [xy[j] for _, xy in where])
+    """(vertices, pairs): the paper head's outline on the midline of Google's head."""
+    v = np.zeros((GNM_HEAD.n_vertices, 3))
+    for i, (forward, up) in _outline(GNM_HEAD, ON_HEAD, moved).items():
+        v[i] = [0.0, up, forward]
     pairs = np.array([[0, 1], [2, 3], [4, 5]])
     for k, (left, right) in enumerate(pairs):
         v[left], v[right] = [30 + 5 * k, 70 + 12 * k, -10], [-30 - 5 * k, 70 + 12 * k, -10]
     return v, pairs
 
 
-def write_head(path: Path, yaw: float = 88.0, source: str = SOURCE, **moved) -> Path:
+def write_head(
+    path: Path,
+    yaw: float = 88.0,
+    source: str = SOURCE,
+    marked: dict | None = None,
+    jaw_left_mm: float = 0.0,
+    photo_sha256: str = "cd" * 32,
+    chin_at: tuple[int, int] = (300, 400),
+    chin_sigma_px: float = 1.0,
+    **moved,
+) -> Path:
+    """`moved` changes the person; `marked` only what is marked on the photo (600 x 800)."""
     v, pairs = gnm_paper_head(**moved)
-    px = np.column_stack([300 - 2 * v[:, 2], 400 - 2 * v[:, 1]])  # a side view, 2 px per mm
-    fields = dict(vertices_mm=v, vertices_px=px, pairs=pairs, yaw_deg=yaw, source=source)
-    save_head(path, **fields, photo_sha256="cd" * 32, photo_wh=(600, 800))
+    v[list(GNM_HEAD.lower), 0] += jaw_left_mm
+    marks = _outline(GNM_LANDMARKS, ON_PHOTO, {**moved, **(marked or {})})
+
+    def on_photo(forward_up: np.ndarray) -> np.ndarray:  # a side view, 2 px per mm
+        return chin_at - 2 * forward_up
+
+    save_head(
+        path,
+        vertices_mm=v,
+        vertices_px=on_photo(v[:, [2, 1]]),
+        pairs=pairs,
+        landmark_ids=list(marks),
+        landmarks_px=on_photo(np.array([*marks.values()])),
+        landmark_sigmas_px=[chin_sigma_px if i == ON_PHOTO[11] else 1.0 for i in marks],
+        yaw_deg=yaw,
+        source=source,
+        photo_sha256=photo_sha256,
+        photo_wh=(600, 800),
+    )
     return path
 
 
@@ -107,6 +139,86 @@ def test_a_side_photo_gives_the_chin_angle_with_its_error_and_percentile(tmp_pat
     assert out["convexity_percentile"] == 75  # 22.62 / 0.3 = 75.4
     assert out["upper_lip_to_e_line_mm"] == 0.6 and out["upper_lip_to_e_line_error_mm"] == 1.5
     assert out["jaw_pattern"] == "WITHIN_USUAL_RANGE"
+
+
+def test_a_side_view_is_measured_on_the_photo_not_on_the_guessed_head(tmp_path):
+    """The marked chin sits 10 mm further back than the head's: Sn -> Pog' now leans 20 back in
+    50 down. A front view is still measured on the head: a photo from the front shows no depth."""
+    back = {k: (CHAIN[k][0] - 10, CHAIN[k][1]) for k in CHIN_POINTS}
+    side = _measure([write_head(tmp_path / "s.npz", marked=back)])
+    expected = math.degrees(math.atan(10 / 50) + math.atan(20 / 50))
+    assert side["convexity_deg"] == round(expected, 1) == 33.1
+    front = _measure([write_head(tmp_path / "f.npz", yaw=2.0, marked=back)])
+    assert front["upper_lip_to_e_line_mm"] == 0.6
+
+
+def test_a_chin_that_runs_into_the_neck_has_no_neck_angle(tmp_path):
+    """6 of the 218 usable side photos: there is no fold to measure, and the rest still counts."""
+    ref = _reference()
+    ref["views"]["side"]["measurements"]["neck_deg"]["explained"] = 0.52
+    out = _measure([write_head(tmp_path / "a.npz")], ref)
+    assert out["neck_deg"] == 97.8  # 90 + atan(4/35) + atan(1/44), test_face.py works it out
+    assert out["neck_percentile"] == 98 and out["neck_error_deg"] == 9.7
+    straight = {"under_chin": (-16, -30), "throat": (-24, -54), "neck": (-30, -72)}
+    out = _measure([write_head(tmp_path / "s.npz", **straight)], ref)
+    assert out["status"] == "OK" and out["convexity_deg"] == 22.6
+    assert not [k for k in out if k.startswith("neck")]
+    assert out["not_measured"]["neck_deg"] == "NOT_FOUND"
+
+
+def test_the_millimetres_come_from_the_height_of_the_3d_head(tmp_path):
+    """The same outline on the photo, but the person's face is 120 mm high instead of 100: every
+    distance grows by a fifth (1.2 x 0.632 = 0.76 mm) and no angle changes."""
+    tall = {k: (1.2 * forward, 1.2 * up) for k, (forward, up) in CHAIN.items()}
+    tall["lower_inner"] = tall["upper_inner"]  # keep the mouth closed
+    out = _measure([write_head(tmp_path / "s.npz", marked=CHAIN, **tall)])
+    assert out["upper_lip_to_e_line_mm"] == 0.8 and out["convexity_deg"] == 22.6
+
+
+def test_an_open_mouth_is_read_from_the_3d_head(tmp_path):
+    """Its limit was set on the lip gaps of the 256 heads, not on those of the marked points."""
+    apart = {"lower_inner": (6, 24), "lower_lip": (8, 20)}
+    together = {k: CHAIN[k] for k in apart}
+    assert _measure([write_head(tmp_path / "a.npz", marked=apart)])["status"] == "OK"
+    opened = write_head(tmp_path / "b.npz", marked=together, **apart)
+    assert _measure([opened])["status"] == "MOUTH_OPEN"
+
+
+def test_photo_points_that_are_no_profile_are_refused(tmp_path):
+    flat = {k: (0.0, 0.0) for k in CHAIN}
+    out = _measure([write_head(tmp_path / "s.npz", marked=flat)])
+    assert out["status"] == "INVALID_HEAD" and "convexity_deg" not in out
+
+
+@pytest.mark.parametrize(
+    ("chin_at", "lost"),
+    [
+        ((39, 400), "nose tip"),  # the nose tip is 40 px in front of the chin: column -1
+        ((600, 400), "chin"),  # the last column is 599
+        ((300, 800), "chin"),  # the last row of the photo is 799
+        ((300, 199), "nose bridge"),  # 200 px above the chin
+    ],
+)
+@pytest.mark.parametrize("yaw", [88.0, 3.0])
+def test_a_photo_that_cuts_off_the_profile_is_refused(tmp_path, chin_at, lost, yaw):
+    """The models still guess where the missing part would be. 30 of the 256 test photos were cut
+    off, and there the error doubled (T-080)."""
+    out = _measure([write_head(tmp_path / "s.npz", yaw=yaw, chin_at=chin_at)])
+    assert out["status"] == "FACE_CUT_OFF" and lost in out["reason"]
+    assert "convexity_deg" not in out and out["jaw_pattern"] == "UNKNOWN"
+
+
+def test_a_profile_that_just_fits_into_the_photo_is_measured(tmp_path):
+    assert _measure([write_head(tmp_path / "s.npz", chin_at=(40, 799))])["status"] == "OK"
+
+
+@pytest.mark.parametrize(("sigma", "status"), [(2.3, "OK"), (2.5, "CHIN_HIDDEN")])
+def test_a_chin_the_model_cannot_place_is_refused(tmp_path, sigma, status):
+    """A beard. The limit is 1.2% of the face height, which is 200 px here: 2.4 px."""
+    out = _measure([write_head(tmp_path / "s.npz", chin_sigma_px=sigma)])
+    assert out["status"] == status
+    if status != "OK":
+        assert "beard" in out["reason"] and "convexity_deg" not in out
 
 
 def test_what_the_photo_cannot_show_is_named_not_guessed(tmp_path):
@@ -211,8 +323,12 @@ def test_the_shipped_reference_table_allows_what_the_test_on_256_people_supports
         for view, v in ref["views"].items()
     }
     lips = {"upper_lip_to_e_line_mm", "lower_lip_to_e_line_mm"}
-    assert allowed["side"] == lips | {"convexity_deg", "lip_step_ratio"}
-    assert allowed["front"] == lips | {"chin_offset_mm"}
+    side = {"convexity_deg", "lip_step_ratio", "nasolabial_deg", "neck_deg"}
+    assert allowed == {"side": lips | side, "front": lips | {"chin_offset_mm"}}
+    assert {k: v["read_from"] for k, v in ref["views"].items()} == {
+        "side": "photo",
+        "front": "head",
+    }
     for v in ref["views"].values():
         assert v["yaw_deg"][0] < v["yaw_deg"][1]
         for m in v["measurements"].values():

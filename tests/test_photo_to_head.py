@@ -16,6 +16,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from orthoagent.data.head_file import OK, read_head, save_head
+from orthoagent.tools.face import GNM_LANDMARKS
 from tests.test_face_tools import gnm_paper_head
 
 SCRIPT = Path(__file__).parents[1] / "scripts/face/photo_to_head.py"
@@ -55,6 +57,38 @@ def test_averaging_two_turns_around_the_back_does_not_say_front(script):
     r = {"vertices_mm": np.zeros((1, 3)), "vertices_px": np.zeros((1, 2))}
     m = script.average([{**r, "yaw_deg": 170.0}, {**r, "yaw_deg": -170.0}])
     assert abs(m["yaw_deg"]) == pytest.approx(180.0)
+
+
+def _marker(asked: list):
+    """A landmark model that marks 729 points in no particular order: vertex id = pixel column."""
+    ids = np.random.default_rng(0).permutation(np.arange(12000, 12729))
+
+    def marks(rgb):
+        asked.append(rgb)
+        return ids, np.column_stack([ids, ids * 0.0]), ids / 1000
+
+    return marks
+
+
+@pytest.mark.parametrize("yaw", [88.0, -92.0])
+def test_a_side_photo_keeps_the_midline_points_marked_on_it(script, yaw):
+    marks = script.marks_for(np.zeros((4, 4, 3), np.uint8), yaw, _marker([]))
+    midline = [*GNM_LANDMARKS.upper, *GNM_LANDMARKS.lower]
+    assert list(marks["landmark_ids"]) == midline  # 24 of the 729
+    assert marks["landmarks_px"][:, 0].tolist() == midline
+    assert marks["landmark_sigmas_px"] == pytest.approx(np.array(midline) / 1000)
+
+
+def test_a_front_photo_never_loads_the_landmark_model(script, tmp_path):
+    """Marked points did not improve a front view (T-080), and the model is big and slow."""
+    asked: list = []
+    marks = script.marks_for(np.zeros((4, 4, 3), np.uint8), 4.0, _marker(asked))
+    assert asked == []
+    head = dict(vertices_mm=np.zeros((9, 3)), vertices_px=np.zeros((9, 2)), yaw_deg=4.0)
+    meta = dict(source="m", photo_sha256="ab" * 32, photo_wh=(4, 4))
+    save_head(tmp_path / "f.npz", pairs=np.array([[0, 1]]), **head, **marks, **meta)
+    h = read_head(tmp_path / "f.npz")
+    assert h.status == OK and len(h.landmark_ids) == 0
 
 
 def test_the_3d_page_is_one_file_with_the_head_inside(script, tmp_path):

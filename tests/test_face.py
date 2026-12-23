@@ -20,7 +20,15 @@ import math
 import numpy as np
 import pytest
 
-from orthoagent.tools.face import GNM_HEAD, Topology, measure_profile, profile, view_yaw
+from orthoagent.tools.face import (
+    GNM_HEAD,
+    GNM_LANDMARKS,
+    Topology,
+    measure_profile,
+    photo_profile,
+    profile,
+    view_yaw,
+)
 
 # (forward, up) of the midline, top to bottom
 CHAIN = {
@@ -174,6 +182,71 @@ def test_the_mouth_gap_ignores_a_jaw_that_sits_to_one_side():
     v[list(TOPO.lower), 0] += 6.0
     p = profile(v, TOPO, np.array(PAIRS))
     assert p["mouth_gap_mm"] == pytest.approx(5.0) and p["chin_offset_mm"] == pytest.approx(6.0)
+
+
+def _on_photo(faces: int = 1, roll: float = 0.0, px_per_mm: float = 3.0, **moved):
+    """(vertex ids, pixels): the paper head's outline as marked on a side photo. faces = +1: the
+    person looks to the right edge. roll: the camera or head is tilted. Pixel rows run down."""
+    at = np.array(list({**CHAIN, **moved}.values()), float)
+    c, s = math.cos(math.radians(roll)), math.sin(math.radians(roll))
+    forward, up = at[:, 0] * c - at[:, 1] * s, at[:, 0] * s + at[:, 1] * c
+    return np.arange(17), np.column_stack([400 + faces * px_per_mm * forward, 500 - px_per_mm * up])
+
+
+@pytest.mark.parametrize("faces", [1, -1])
+@pytest.mark.parametrize(("roll", "px_per_mm"), [(0.0, 3.0), (25.0, 0.7), (-40.0, 12.0)])
+def test_points_marked_on_a_side_photo_give_the_same_numbers(faces, roll, px_per_mm):
+    """The same ruler-and-protractor values as above, whichever way the person looks, however the
+    photo is tilted, at any resolution. The 3D head only says how many mm the face is high."""
+    ids, px = _on_photo(faces, roll, px_per_mm)
+    p = photo_profile(ids, px, TOPO, face_height_mm=100.0)
+    assert p["status"] == "OK", p
+    m = measure_profile(p)
+    assert m["convexity_deg"] == pytest.approx(2 * math.degrees(math.atan(10 / 50)))
+    square = math.cos(math.atan(1 / 3))
+    assert m["upper_lip_to_e_line_mm"] == pytest.approx((14 - 40 / 3) * square)
+    assert m["lower_lip_to_e_line_mm"] == pytest.approx((8 - 25 / 3) * square)
+    assert m["nasolabial_deg"] == pytest.approx(45 + math.degrees(math.atan(10 / 4)))
+    neck = 90 + math.degrees(math.atan(4 / 35) + math.atan(1 / 44))
+    assert m["neck_deg"] == pytest.approx(neck)
+    assert m["face_height_mm"] == pytest.approx(100.0)
+    assert p["vertices"]["chin"] == IDS["chin"]
+
+
+def test_the_scale_of_a_photo_comes_from_the_face_height():
+    ids, px = _on_photo()
+    small, large = (measure_profile(photo_profile(ids, px, TOPO, h)) for h in (90.0, 120.0))
+    assert small["convexity_deg"] == pytest.approx(large["convexity_deg"])
+    ratio = large["upper_lip_to_e_line_mm"] / small["upper_lip_to_e_line_mm"]
+    assert ratio == pytest.approx(120 / 90)
+
+
+def test_a_photo_of_one_side_says_nothing_about_left_and_right():
+    ids, px = _on_photo()
+    assert photo_profile(ids, px, TOPO, 100.0)["chin_offset_mm"] is None
+
+
+@pytest.mark.parametrize(
+    ("spoil", "why"),
+    [
+        (lambda ids, px: (ids[:-1], px[:-1]), "point"),  # the neck point is missing
+        (lambda ids, px: (ids, px * np.nan), "finite"),
+        (lambda ids, px: (ids, px * 0 + 5.0), "coincide"),
+    ],
+)
+def test_photo_points_that_are_no_profile_give_no_numbers(spoil, why):
+    p = photo_profile(*spoil(*_on_photo()), TOPO, 100.0)
+    assert p["status"] == "INVALID_HEAD" and why in p["reason"] and p["points"] is None
+
+
+def test_googles_photo_points_lie_on_the_midline_of_its_head():
+    """GNM_LANDMARKS is GNM_HEAD reduced to the points the landmark model marks, in order."""
+    for name in ("upper", "lower"):
+        whole, some = getattr(GNM_HEAD, name), getattr(GNM_LANDMARKS, name)
+        at = [whole.index(i) for i in some]
+        assert at == sorted(at) and len(some) >= 10
+    assert GNM_LANDMARKS.nose_tip == GNM_HEAD.nose_tip
+    assert GNM_LANDMARKS.nose_base == GNM_HEAD.nose_base
 
 
 def test_the_profile_names_the_vertices_it_used():

@@ -1,22 +1,25 @@
 """Module F tools (T-080): what a photo of a face may say about the jaw, and what it may not.
 
     photo ─► scripts/face/photo_to_head.py ─► head file ─► measure_face_profile ─► numbers
-                Google's GNM (a guess)          data/        tools/face.py (geometry)
+                Google's GNM                    data/        tools/face.py (geometry)
 
-A 3D head predicted from a photo has a value for everything, also for what the photo does not
-show. So the model was tested on 256 people whose heads were scanned in 3D (T-080), and the
-reference table (configs/calibration/face-*.json) keeps, per view and measurement:
+    side photo    measured on the points marked on the photo; the 3D head gives the mm
+    front photo   measured on the 3D head: a guess, seen from the front a face has no depth
 
-    explained     the share of the real differences between people that the model reproduces;
+A model has a value for everything, also for what the photo does not show. So it was tested on
+256 people whose heads were scanned in 3D (T-080), and the reference table
+(configs/calibration/face-*.json) keeps, per view and measurement:
+
+    explained     the share of the real differences between people that the photo reproduces;
                   below `min_explained` (half) the number is NOT_RELIABLE_FROM_PHOTO
     error         its mean absolute error against the scan
-    percentiles   the model's own output for those 256 people. The model flattens faces (a side
-                  photo shows 57% of a real difference), so a head is compared with other heads
-                  from the same model, never with a textbook norm
+    percentiles   the same reading of those people's photos. Photos flatten faces (a side photo
+                  shows 82% of a real difference in chin angle), so a photo is compared with
+                  other photos read the same way, never with a textbook norm
 
 `jaw_pattern` is a pattern of the soft-tissue profile, not a diagnosis: CHIN_FORWARD and
 CHIN_BACK are the outer tenths of the reference group. WITHIN_USUAL_RANGE rules nothing out: on
-1,000 orthodontic patients, about 15% of those with a class III jaw would fall in the outer tenth.
+1,000 orthodontic patients, about 1 in 5 of those with a class III jaw would be CHIN_FORWARD.
 Teeth are hidden behind closed lips, so `bite` is always NOT_VISIBLE: an underbite is a finding
 about teeth, and no number here sees them.
 """
@@ -26,16 +29,25 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 from pydantic import BaseModel, Field
 
 from orthoagent.data.head_file import OK, HeadRead, read_head
-from orthoagent.tools.face import GNM_HEAD, measure_profile, profile
+from orthoagent.tools.face import (
+    GNM_HEAD,
+    GNM_LANDMARKS,
+    measure_profile,
+    photo_profile,
+    profile,
+)
 from orthoagent.tools.registry import Tool, ToolRegistry
 
 TAIL_PERCENT = 10  # the outer tenth of the reference group on either side
+_NEEDED = ("nasion", "nose_tip", "nose_base", "upper_lip", "lower_lip", "chin")
+_WORDS = {"nasion": "nose bridge", "nose_tip": "nose tip", "nose_base": "base of the nose"}
 
 
 class FaceCaseStore:
@@ -78,9 +90,40 @@ def _part(name: str, middle: str) -> str:
     return f"{stem}_percentile" if middle == "percentile" else f"{stem}_{middle}_{unit}"
 
 
+@dataclass(frozen=True)
+class Reading:
+    """What one photo says, with the signs that a point was guessed and not seen."""
+
+    profile: dict  # tools/face.py; the other fields are empty unless its status is OK
+    where: dict[int, np.ndarray] = field(default_factory=dict)  # vertex -> its place, in pixels
+    mouth_gap_mm: float = 0.0
+    cut_off: tuple[str, ...] = ()  # measured points that lie outside the photo
+    chin_sigma_ratio: float | None = None  # how unsure the marked chin is, over the face height
+
+
+def read_view(h: HeadRead, read_from: str) -> Reading:
+    """read_from = "head": the profile of the 3D head. "photo": the points marked on the photo,
+    with the 3D head for the scale. scripts/face/eval_ava.py scores exactly this function."""
+    p = profile(h.vertices_mm, GNM_HEAD, h.pairs)
+    if p["status"] != "OK":
+        return Reading(p)
+    gap, where, unsure = p["mouth_gap_mm"], dict(enumerate(h.vertices_px)), None
+    if read_from == "photo":
+        height = measure_profile(p)["face_height_mm"]
+        p = photo_profile(h.landmark_ids, h.landmarks_px, GNM_LANDMARKS, height)
+        if p["status"] != "OK":
+            return Reading(p)
+        ids = h.landmark_ids.tolist()
+        where = dict(zip(ids, h.landmarks_px, strict=True))
+        top, chin = p["vertices"]["nasion"], p["vertices"]["chin"]
+        sigma = h.landmark_sigmas_px[ids.index(chin)]
+        unsure = float(sigma / np.linalg.norm(where[top] - where[chin]))
+    return Reading(p, where, gap, _cut_off(p, where, h.photo_wh), unsure)
+
+
 def face_profile(heads: Sequence[HeadRead], ref: dict) -> dict:
     """The tool's answer for the heads of one person (see the module docstring)."""
-    views: dict[str, tuple[HeadRead, dict, dict]] = {}
+    views: dict[str, tuple[HeadRead, Reading, dict]] = {}
     for h in heads:
         if h.source != ref["source"]:
             return _refuse(
@@ -100,15 +143,17 @@ def face_profile(heads: Sequence[HeadRead], ref: dict) -> dict:
             )
         if view in views:
             return _refuse("DUPLICATE_VIEW", f"two {view} photos; give at most one of each view")
-        p = profile(h.vertices_mm, GNM_HEAD, h.pairs)
-        if p["status"] != "OK":
-            return _refuse(p["status"], p["reason"])
-        gap = p["mouth_gap_mm"]
-        if gap > ref["max_mouth_gap_mm"]:
-            return _refuse(
-                "MOUTH_OPEN", f"the lips are {gap:.0f} mm apart, which moves the chin; close them"
-            )
-        views[view] = (h, p, measure_profile(p))
+        r = read_view(h, ref["views"][view]["read_from"])
+        if r.profile["status"] != "OK":
+            return _refuse(r.profile["status"], r.profile["reason"])
+        if r.mouth_gap_mm > ref["max_mouth_gap_mm"]:
+            gap = f"the lips are {r.mouth_gap_mm:.0f} mm apart"
+            return _refuse("MOUTH_OPEN", f"{gap}, which moves the chin; close them")
+        if r.cut_off:
+            return _refuse("FACE_CUT_OFF", f"the photo cuts off the {', '.join(r.cut_off)}")
+        if r.chin_sigma_ratio is not None and r.chin_sigma_ratio > ref["max_chin_sigma_ratio"]:
+            return _refuse("CHIN_HIDDEN", "the outline of the chin is not visible (a beard?)")
+        views[view] = (h, r, measure_profile(r.profile))
 
     names = sorted({n for v in ref["views"].values() for n in v["measurements"]})
     numbers: dict = {}
@@ -128,6 +173,9 @@ def face_profile(heads: Sequence[HeadRead], ref: dict) -> dict:
             continue
         view = max(have, key=lambda v: good[v]["explained"])
         value, m = views[view][2][name], good[view]
+        if value is None:  # a chin that runs straight into the neck makes no angle with it
+            not_measured[name] = "NOT_FOUND"
+            continue
         ladder = m["percentiles"]
         rank = float(np.interp(value, ladder, np.linspace(0, 100, len(ladder))))
         digits = 3 if name.endswith("_ratio") else 1
@@ -151,18 +199,28 @@ def face_profile(heads: Sequence[HeadRead], ref: dict) -> dict:
         "not_measured": not_measured,
         "photos": {
             view: {"sha256": h.photo_sha256, "size_wh": list(h.photo_wh)}
-            for view, (h, _, _) in sorted(views.items())
+            for view, (h, *_) in sorted(views.items())
         },
-        "geometry": {view: _lines(h, p) for view, (h, p, _) in sorted(views.items())},
+        "geometry": {view: _lines(r) for view, (_, r, _) in sorted(views.items())},
         "source": ref["source"],
     }
 
 
-def _lines(h: HeadRead, p: dict) -> dict:
+def _cut_off(p: dict, where: dict[int, np.ndarray], wh: tuple[int, int]) -> tuple[str, ...]:
+    """The measured points that lie outside the photo: there the models only guess."""
+    out = []
+    for name in _NEEDED:
+        x, y = where[p["vertices"][name]]
+        if not (0 <= x <= wh[0] - 1 and 0 <= y <= wh[1] - 1):
+            out.append(_WORDS.get(name, name.replace("_", " ")))
+    return tuple(out)
+
+
+def _lines(r: Reading) -> dict:
     """The two lines behind the numbers, in the photo's pixels (receipts, T-062)."""
 
     def px(*names: str) -> list[list[float]]:
-        return [[round(float(c), 1) for c in h.vertices_px[p["vertices"][n]]] for n in names]
+        return [[round(float(c), 1) for c in r.where[r.profile["vertices"][n]]] for n in names]
 
     return {
         "profile_px": px("nasion", "nose_base", "chin"),
@@ -180,8 +238,8 @@ def build_face_registry(store: FaceCaseStore, reference: dict) -> ToolRegistry:
         Tool(
             name="measure_face_profile",
             description=(
-                "Measure the soft-tissue profile of a face from a 3D head predicted from photos: "
-                "chin angle, lips against the nose-chin line, each with its error and its "
+                "Measure the soft-tissue profile of a face from photos: chin angle, lips against "
+                "the nose-chin line, the angles at nose and neck, each with its error and its "
                 "percentile in a reference group, and the jaw pattern (CHIN_FORWARD, CHIN_BACK, "
                 "WITHIN_USUAL_RANGE). WITHIN_USUAL_RANGE does not rule out a jaw problem. Teeth "
                 "and bone are not visible. Not a diagnosis."

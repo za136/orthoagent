@@ -14,6 +14,9 @@ def _fields(**over) -> dict:
         "vertices_mm": v,
         "vertices_px": v[:, :2] * 2,
         "pairs": np.array([[0, 1], [2, 3]]),
+        "landmark_ids": np.array([7, 2]),
+        "landmarks_px": np.array([[10.5, 20.0], [30.0, 40.25]]),
+        "landmark_sigmas_px": np.array([1.5, 0.75]),
         "yaw_deg": 88.5,
         "source": "some model 1.0",
         "photo_sha256": "ab" * 32,
@@ -29,6 +32,9 @@ def test_a_head_file_comes_back_as_it_was_written(tmp_path):
     assert np.array_equal(h.vertices_mm, _fields()["vertices_mm"])
     assert np.array_equal(h.vertices_px, _fields()["vertices_px"])
     assert h.pairs.tolist() == [[0, 1], [2, 3]]
+    assert h.landmark_ids.tolist() == [7, 2]
+    assert h.landmarks_px.tolist() == [[10.5, 20.0], [30.0, 40.25]]
+    assert h.landmark_sigmas_px.tolist() == [1.5, 0.75]
     assert (h.yaw_deg, h.source, h.photo_wh) == (88.5, "some model 1.0", (640, 480))
     assert h.photo_sha256 == "ab" * 32
 
@@ -40,6 +46,9 @@ def test_a_head_file_comes_back_as_it_was_written(tmp_path):
         ({"vertices_px": np.zeros((9, 2))}, "vertices_px"),
         ({"pairs": np.array([[0, 10]])}, "pairs"),
         ({"pairs": np.zeros((0, 2), dtype=int)}, "pairs"),
+        ({"landmarks_px": np.zeros((3, 2))}, "landmarks_px"),
+        ({"landmark_sigmas_px": np.zeros(3)}, "landmark_sigmas_px"),
+        ({"landmark_ids": np.array([2, 2])}, "landmark_ids"),  # one vertex, two places
         ({"yaw_deg": float("nan")}, "yaw_deg"),
     ],
 )

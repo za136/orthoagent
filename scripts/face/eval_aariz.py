@@ -108,7 +108,7 @@ def patients(path: Path) -> dict[str, np.ndarray]:
 
 
 def volunteers(path: Path, view: str) -> tuple[np.ndarray, np.ndarray]:
-    """The same six numbers of the 256 volunteers: on the scan, and from the photo."""
+    """The same six numbers of the volunteers with a usable photo: on the scan, on the photo."""
 
     def six(m: dict) -> list[float]:
         h = m["face_height_mm"]
@@ -116,11 +116,12 @@ def volunteers(path: Path, view: str) -> tuple[np.ndarray, np.ndarray]:
         tail = [m["lip_step_ratio"], m["nasolabial_deg"]]
         return [m["convexity_deg"], m["nose_angle_deg"], *lips, *tail]
 
-    rows = [r for r in json.loads(path.read_text()).values() if r[view]["status"] == "OK"]
-    return (
-        np.array([six(r["scan"]) for r in rows]),
-        np.array([six(r[view]["mean"]) for r in rows]),
-    )
+    from eval_ava import usable
+
+    rows = list(json.loads(path.read_text()).values())
+    pairs = [(r["scan"], usable(r, view)) for r in rows]
+    pairs = [(scan, photo) for scan, photo in pairs if photo is not None]
+    return np.array([six(s) for s, _ in pairs]), np.array([six(p) for _, p in pairs])
 
 
 # ── statistics ────────────────────────────────────────────────────────────────────────────

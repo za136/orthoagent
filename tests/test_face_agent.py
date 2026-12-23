@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,14 +18,12 @@ from orthoagent.agent.grounding import check_report
 from orthoagent.agent.loop import run_agent
 from orthoagent.agent.report import FaceReport
 from orthoagent.cli import main
-from orthoagent.data.head_file import read_head, save_head
 from orthoagent.tools.clinical import build_clinical_registry
-from orthoagent.tools.face import GNM_HEAD
 from orthoagent.tools.face_tools import FaceCaseStore, build_face_registry
 from orthoagent.tools.receipts import E_LINE, PROFILE, receipts, render_overlay
 from orthoagent.tools.registry import merge_registries
 from tests.test_face import CHAIN
-from tests.test_face_tools import CHIN_POINTS, _reference, gnm_paper_head, write_head
+from tests.test_face_tools import CHIN_POINTS, _reference, write_head
 
 ANSWERS = dict(neck_cm=43.0, bmi=27.0, snores=True, age_years=60, sex="male")
 FORWARD = {k: (x + 18, y) for k, (x, y) in CHAIN.items() if k in CHIN_POINTS}
@@ -90,13 +89,8 @@ def test_a_chin_off_to_one_side_is_put_into_words(tmp_path):
     ref["views"]["front"]["measurements"]["chin_offset_mm"] = {
         "explained": 0.54, "error": 1.3, "percentiles": [float(v) for v in range(-10, 11)],
     }  # fmt: skip
-    v, pairs = gnm_paper_head()
-    v[list(GNM_HEAD.lower), 0] += 4.0  # the whole lower jaw 4 mm to the person's left
-    px = v[:, :2] * [2, -2] + [300, 400]
-    save_head(tmp_path / "f.npz", vertices_mm=v, vertices_px=px, pairs=pairs, yaw_deg=0.0,
-              source=ref["source"], photo_sha256="ef" * 32, photo_wh=(600, 800))  # fmt: skip
     store = FaceCaseStore()
-    case_id, _ = store.add(tmp_path / "f.npz")
+    case_id, _ = store.add(write_head(tmp_path / "f.npz", yaw=0.0, jaw_left_mm=4.0))
     run = run_agent(FaceRuleBackend(), build_face_registry(store, ref), f"Assess case {case_id}.",
                     report_model=FaceReport)  # fmt: skip
     assert run.grounded, run.violations
@@ -104,8 +98,42 @@ def test_a_chin_off_to_one_side_is_put_into_words(tmp_path):
     assert "4.0 mm beside the midline, towards the person's left" in run.report.impression
 
 
+def test_the_angles_at_the_nose_and_the_neck_are_put_into_words(tmp_path):
+    """The paper head: 45 + atan(10/4) = 113.2 deg and 90 + atan(4/35) + atan(1/44) = 97.8 deg."""
+    ref = _reference()
+    for name, error in (("nasolabial_deg", 5.1), ("neck_deg", 7.8)):
+        ladder = [float(v) for v in range(80, 122, 2)]
+        ref["views"]["side"]["measurements"][name] = {
+            "explained": 0.52, "error": error, "percentiles": ladder,
+        }  # fmt: skip
+    store = FaceCaseStore()
+    case_id, _ = store.add(write_head(tmp_path / "s.npz"))
+    run = run_agent(FaceRuleBackend(), build_face_registry(store, ref), f"Assess case {case_id}.",
+                    report_model=FaceReport)  # fmt: skip
+    assert run.grounded, run.violations
+    f = run.report.findings[0]
+    assert (f.nasolabial_deg, f.neck_deg) == (113.2, 97.8)
+    text = run.report.impression
+    assert "nose and upper lip 113.2 degrees (typical error 5.1 degrees), percentile 83" in text
+    assert "chin and neck 97.8 degrees (typical error 7.8 degrees), percentile 45" in text
+    assert "changes when the head is bent" in text
+
+
+@pytest.mark.parametrize(
+    ("over", "words"),
+    [
+        ({"chin_sigma_px": 5.0}, "a beard or something else hides the chin"),
+        ({"chin_at": (39, 400)}, "the photo cuts off part of the profile"),
+    ],
+)
+def test_the_report_says_in_words_why_a_photo_was_refused(tmp_path, over, words):
+    run = _run(write_head(tmp_path / "s.npz", **over))
+    assert run.grounded, run.violations
+    assert run.report.impression == f"The profile was not measured: {words}."
+
+
 def test_a_usual_chin_is_never_presented_as_an_all_clear(tmp_path):
-    """T-080: on 1,000 patients the outer-tenth rule finds about 15% of the class III jaws."""
+    """T-080: on 1,000 patients the outer-tenth rule finds about 1 in 5 of the class III jaws."""
     run = _run(write_head(tmp_path / "s.npz"))
     assert run.grounded and run.report.findings[0].jaw_pattern == "WITHIN_USUAL_RANGE"
     assert "does not rule out a jaw problem" in run.report.impression
@@ -183,15 +211,8 @@ def _photo(tmp_path, name="side.png", turned=False) -> str:
 
 
 def _head_of(photo: str, path, **over) -> str:
-    from pathlib import Path
-
-    h = read_head(write_head(path, **over))
     sha = hashlib.sha256(Path(photo).read_bytes()).hexdigest()
-    same = dict(vertices_mm=h.vertices_mm, vertices_px=h.vertices_px, pairs=h.pairs)
-    save_head(
-        path, **same, yaw_deg=h.yaw_deg, source=h.source, photo_sha256=sha, photo_wh=(600, 800)
-    )
-    return str(path)
+    return str(write_head(path, photo_sha256=sha, **over))
 
 
 @pytest.fixture
