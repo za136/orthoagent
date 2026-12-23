@@ -20,8 +20,9 @@
 ## Session 15 — 2026-12-23 — The checker learns to read words
 
 **TL;DR:** Until today the gate checked only numbers. A report could say "No fracture is seen" about a
-broken bone and pass. **Now every clinical word needs a tool behind it, like every number.** Also done,
-with your yes: the pull requests are merged, `main` is protected, the code has a licence, the harness has a backup.
+broken bone and pass. **Now a verdict, a disease or a body part needs a tool behind it, like every number**
+(in English, and for the words the gate knows). Also done, with your yes: the pull requests are merged, `main`
+is protected, the code has a licence, the harness has a backup.
 
 **What we did**
 - **Merged the nine open pull requests** (#12 to #21). `main` now accepts a change only when both GitHub
@@ -56,7 +57,7 @@ with your yes: the pull requests are merged, `main` is protected, the code has a
 - **Two different rules, on purpose:**
   - A *field* holds two or three words, so everything not on the list is refused.
   - A *sentence* can say anything, so only words we know are checked, and the rest passes. Otherwise the
-    gate would refuse half of all honest reports.
+    gate would refuse honest reports for every harmless word that is missing on our list.
 
 **What went wrong on the way** (worth remembering)
 - **My own tests were too kind to my own rule.** It caught every lie in the red-team. Then I attacked it

@@ -579,8 +579,8 @@ pull request. The first run found a bug this laptop could not see. And the answe
 harness?": we have three already, so no new one (`docs/reviews/2026-12-23-harness-review.md`).
 
 **New 🆕 (session 15):** **the checker reads words** (T-083, D-049). "No fracture", "mild arthritis" or "left
-hip" now need a tool that said so, like every number. All 1,172 crafted lies are caught, and no honest report
-is refused. Also: every pull request up to #22 is merged, `main` only takes changes that pass on GitHub, and
+hip" now need a tool that said so, like every number. All 1,172 crafted lies are caught, and none of the 749
+honest test reports is refused. Also: every pull request up to #22 is merged, `main` only takes changes that pass on GitHub, and
 the code is under Apache 2.0 (D-048). Still open: a report that does not *mention* the fracture passes (G-19).
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
