@@ -148,6 +148,20 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   number and the call id the report cites. `render_overlay` draws them on the image with a
   caution footer (`analyze --overlay out.png`). The web canvas (T-069) and MedOS (T-071) draw
   the same list.
+- **Two runtimes, one model** (T-067, D-044): the fracture classifier, the detector and the axis
+  model run on PyTorch (`--runtime torch`, the checkpoint) or on ONNX Runtime (`--runtime onnx`,
+  `onnx-fp16w`, `onnx-int8w`: the files `orthoagent export-onnx` writes, no torch needed). The
+  runtime only runs the network; what comes before and after is shared, so the answers agree
+  whenever the raw outputs do:
+  ```
+  case ─► letterbox ─► network ─► raw heads ─► tools/heads.py ─► probability, boxes, axes
+                       PyTorch      heads(case)   softmax · sigmoid · CenterNet peaks
+                       or ONNX                    (the browser port mirrors it, T-068)
+  ```
+  `train/export.py` writes `<run>/onnx/` (float32 + two weight-only variants + `manifest.json`
+  with sha256; a file that does not match is refused). `evals/onnx_parity.py` behind
+  `orthoagent onnx-check` runs real cases through both runtimes and counts flipped decisions,
+  moved numbers and raw-output gaps.
 - **Knee tools** (`tools/knee_tools.py`): `KneeCaseStore` (OAIZIB cache) and a `KneeSegmenter`
   (`OracleKneeSegmenter` = manual labels, or `predictors.ModelKneeSegmenter` = our 3D U-Net).
   One segmentation per case is cached and shared by `segment_knee` and `cartilage_thickness`.

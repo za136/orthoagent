@@ -65,5 +65,32 @@ def tiny_runs(tmp_path_factory):
         )
         return Trainer(cfg, output_root=tmp / "runs", echo=False).fit().run_dir
 
-    return SimpleNamespace(cls=train("classification", "tiny_cnn"),
-                           det=train("detection", "centernet_resnet18"))  # fmt: skip
+    return SimpleNamespace(
+        cls=train("classification", "tiny_cnn"),
+        det=train("detection", "centernet_resnet18"),
+        cls_r18=train("classification", "resnet18"),  # T-067: the served classifier's shape
+        cache=tmp / "cache",
+    )
+
+
+@pytest.fixture(scope="session")
+def tiny_axis_run(tmp_path_factory):
+    """An axis U-Net (T-026) trained for two steps on a fake 64-px GRAZ cache (T-067)."""
+    pytest.importorskip("torch")
+    from orthoagent.core.config import RunConfig
+    from orthoagent.train.trainer import Trainer
+    from tests.test_grazpedwri import fake_axis_cache
+
+    tmp = tmp_path_factory.mktemp("t067-axis")
+    root = fake_axis_cache(tmp)
+    cfg = RunConfig.model_validate(
+        {
+            "name": "t067-axis",
+            "task": "axis",
+            "data": {"name": "grazpedwri", "root": str(root), "image_size": 64, "fold": 1},
+            "model": {"name": "unet_resnet18"},
+            "train": {"max_steps": 2, "batch_size": 4, "eval_every_steps": 2},
+        }
+    )
+    run = Trainer(cfg, output_root=tmp / "runs", echo=False).fit().run_dir
+    return SimpleNamespace(run=run, cache=root, fold=1)

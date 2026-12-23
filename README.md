@@ -19,18 +19,21 @@ radiograph / MRI ──► our models (detect, segment, landmarks) ──► geo
 | **B** Knee | femur, tibia, cartilage | 3D knee MRI + knee X-ray | ✅ cartilage Dice 0.86, thickness tool, KL grade QWK 0.81 |
 | **S** Spine | vertebrae | frontal spine X-ray | 🔄 Cobb geometry done; landmark model next |
 | Agent | all modules | — | ✅ rule agent grounded 1.0 with our models; fine-tuned Gemma 4 E4B served locally via llama.cpp |
-| First user (Phase 5) | any module | your own image file | 🔄 `analyze <file>` (PNG/JPG/DICOM, T-060) with visual receipts (T-062) done; next: an input guard, a local app (D-037) |
+| First user (Phase 5) | any module | your own image file | 🔄 `analyze <file>` (PNG/JPG/DICOM, T-060) with visual receipts (T-062) and ONNX files that need no PyTorch (T-067) done; next: the page in your browser (T-068..T-070, D-039), after an input guard (T-061) |
 
 ## Quickstart (CPU laptop, about 2 minutes)
 
 ```bash
 uv sync --extra torch                       # CPU PyTorch; core deps are light
-scripts/verify.sh                           # lint + format + ~330 tests (incl. 2-rank DDP on CPU) + smoke
+scripts/verify.sh                           # lint + format + ~370 tests (incl. 2-rank DDP on CPU) + smoke
 uv run orthoagent synth --out synth.png     # look at the synthetic X-rays
 uv run orthoagent agent --case synth-test-0002
 uv run orthoagent eval-agent --n 50
 # your own X-ray (PNG/JPG; DICOM with --extra dicom), once you have trained runs:
 uv run orthoagent analyze wrist.png --checkpoint runs/<classifier> --detector runs/<detector> --overlay receipts.png
+# the same models as ONNX files (uv sync --extra onnx), checked against PyTorch, then run without it:
+uv run orthoagent export-onnx --run runs/<classifier>   # and the detector
+uv run orthoagent analyze wrist.png --checkpoint runs/<classifier> --detector runs/<detector> --runtime onnx
 ```
 
 Train for real on Kaggle/Colab: `docs/RUNBOOK_CLOUD.md`.

@@ -7,6 +7,8 @@ synth        write a PNG grid of synthetic X-rays for eyeballing
 tools        print the agent tool schemas (what the LLM sees)
 agent        run the agent on one case and print the report + grounding result
 analyze      T-060: one image file (PNG/JPG/DICOM) -> our models, tools and gate -> JSON
+export-onnx  T-067: a trained run -> ONNX files (float32, fp16/int8 weights) + manifest.json
+onnx-check   T-067: the same cases through PyTorch and the ONNX files (D-044 criteria)
 eval-agent   score an agent over N synthetic cases
 bench        images/s of a config under a grid of precision/workers/layout/compile (T-013)
 prep-fracatlas  decode + letterbox FracAtlas into a uint8 cache; writes/uses the split file
@@ -36,11 +38,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+_RUNTIMES = ("torch", "onnx", "onnx-fp16w", "onnx-int8w")  # = tools.predictors.RUNTIMES (T-067)
 
-def _predictor(args: argparse.Namespace):
-    """(predictor, model configs) built once per process and cached on args."""
-    if getattr(args, "_pred", None) is not None:
-        return args._pred
+
+def _predictor(args: argparse.Namespace, runtime: str | None = None):
+    """(predictor, model configs) built once per process and runtime (T-067), cached on args."""
+    runtime = runtime or getattr(args, "runtime", None) or "torch"
+    cache = vars(args).setdefault("_preds", {})
+    if runtime in cache:
+        return cache[runtime]
     from orthoagent.tools.xray_tools import OracleFracturePredictor
 
     predictor, cfgs = OracleFracturePredictor(), []
@@ -50,7 +56,7 @@ def _predictor(args: argparse.Namespace):
         from orthoagent.tools.predictors import ModelFracturePredictor
 
         classifier = ModelFracturePredictor(
-            args.checkpoint, threshold=0.5 if threshold is None else threshold
+            args.checkpoint, threshold=0.5 if threshold is None else threshold, runtime=runtime
         )
         if not getattr(args, "detector", None):  # in the ensemble its raw score is fused
             classifier.calibration = _model_calibration(args, classifier.run_id)  # T-049
@@ -59,14 +65,16 @@ def _predictor(args: argparse.Namespace):
     if getattr(args, "detector", None):
         from orthoagent.tools.predictors import DetectorFracturePredictor, EnsemblePredictor
 
-        detector = DetectorFracturePredictor(args.detector, threshold=args.det_threshold)
+        detector = DetectorFracturePredictor(
+            args.detector, threshold=args.det_threshold, runtime=runtime
+        )
         predictor = detector
         if classifier:  # D-016, calibrated with its val operating point when a file exists
             predictor = EnsemblePredictor(classifier, detector, threshold=threshold)
             predictor.calibration = _model_calibration(args, predictor.run_id)  # T-049
         cfgs.append(detector.cfg)
-    args._pred = (predictor, cfgs)
-    return args._pred
+    cache[runtime] = (predictor, cfgs)
+    return cache[runtime]
 
 
 _XRAY_DATA = {  # dataset -> (default cache dir, HF cache pulled when the dir is missing)
@@ -114,7 +122,8 @@ def _segmenter(args: argparse.Namespace):
     elif args.dataset == "grazpedwri" and axis:
         from orthoagent.tools.predictors import ModelAxisSegmenter
 
-        seg = ModelAxisSegmenter(axis, rel=args.axis_rel, device=args.device)
+        runtime = getattr(args, "runtime", None) or "torch"
+        seg = ModelAxisSegmenter(axis, rel=args.axis_rel, device=args.device, runtime=runtime)
     else:
         seg = UnavailableFragmentSegmenter()
     args._seg = seg
@@ -436,7 +445,9 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         if args.axis_model:  # the user says it is a wrist: nothing checks it yet (T-061)
             from orthoagent.tools.predictors import ModelAxisSegmenter
 
-            seg = ModelAxisSegmenter(args.axis_model, rel=args.axis_rel, device=args.device)
+            seg = ModelAxisSegmenter(
+                args.axis_model, rel=args.axis_rel, device=args.device, runtime=args.runtime
+            )
         else:
             seg = UnavailableFragmentSegmenter()
         reg = build_xray_registry(store, _predictor(args)[0], seg)
@@ -489,6 +500,70 @@ def _knee(args: argparse.Namespace):
         else OpenAICompatBackend(args.base_url, args.model)
     )
     return store, _with_kl(args, build_knee_registry(store, seg)), backend
+
+
+def cmd_export_onnx(args: argparse.Namespace) -> int:
+    """T-067: a trained run -> ONNX files + manifest.json (D-044); prints the manifest."""
+    from orthoagent.train.export import export_run
+
+    variants = tuple(v.strip() for v in args.variants.split(",") if v.strip())
+    print(json.dumps(export_run(args.run, args.out, variants=variants), indent=2))
+    return 0
+
+
+def cmd_onnx_check(args: argparse.Namespace) -> int:
+    """T-067 (D-044): the same cases through PyTorch and the ONNX files, per variant: flipped
+    decisions or statuses, moved numbers, raw-output gaps. Exit 0 when every variant passes."""
+    from orthoagent.data.fracatlas import ensure_cache
+    from orthoagent.evals.onnx_parity import (
+        MAX_ABS_HEADS,
+        MAX_D_ANGLE_DEG,
+        compare_axes,
+        compare_fracture,
+    )
+    from orthoagent.tools.xray_tools import FracAtlasCaseStore, GrazCaseStore
+
+    fracture = bool(args.checkpoint or args.detector)
+    if fracture == bool(args.axis_model):
+        print("onnx-check: give --checkpoint/--detector or --axis-model", file=sys.stderr)
+        return 2
+    variants = [v.strip() for v in args.variants.split(",") if v.strip()]
+    runtime = {v: "onnx" if v == "fp32" else f"onnx-{v}" for v in variants}
+    dataset = "fracatlas" if fracture else "grazpedwri"
+    root, hub = _XRAY_DATA[dataset]
+    root = str(ensure_cache(args.data_root or root, args.hub_dataset or hub))
+    if fracture:
+        ref = _predictor(args, "torch")[0]
+        others = {v: _predictor(args, r)[0] for v, r in runtime.items()}
+        store = FracAtlasCaseStore(root)
+        ids, tool, cases = store.case_ids(args.split, args.n), "detect_fracture", args.split
+        res = compare_fracture(ref, others, store, ids)
+    else:
+        from orthoagent.tools.predictors import ModelAxisSegmenter
+
+        ref = ModelAxisSegmenter(args.axis_model, rel=args.axis_rel)
+        others = {
+            v: ModelAxisSegmenter(args.axis_model, rel=args.axis_rel, runtime=r)
+            for v, r in runtime.items()
+        }
+        store = GrazCaseStore(root)
+        fold = ref.cfg.data.fold if args.fold is None else args.fold
+        fold = None if fold == "all" else int(fold)  # all: every labelled wrist
+        ids = store.axis_case_ids(fold)[: args.n]
+        tool, cases = "measure_angulation", f"fold {'all' if fold is None else fold}"
+        res = compare_axes(ref, others, store, ids)
+    if args.out:
+        with open(args.out, "w") as f:
+            for v, r in res.items():
+                f.writelines(json.dumps({"variant": v, **row}) + "\n" for row in r["rows"])
+    out = {
+        tool: {v: r["summary"] for v, r in res.items()},
+        "cases": f"{dataset} {cases}",
+        "criteria": {"flips": 0, "max_abs_heads_fp32": MAX_ABS_HEADS,
+                     "max_d_angle_deg": MAX_D_ANGLE_DEG},
+    }  # fmt: skip
+    print(json.dumps(out, indent=2))
+    return 0 if all(r["summary"]["pass"] for r in res.values()) else 1
 
 
 def _model_calibration(args: argparse.Namespace, run_id: str) -> dict | None:
@@ -866,7 +941,7 @@ def cmd_eval_axis(args: argparse.Namespace) -> int:
         else:
             from orthoagent.tools.predictors import ModelAxisSegmenter
 
-            seg = ModelAxisSegmenter(run, device=args.device)
+            seg = ModelAxisSegmenter(run, device=args.device, runtime=args.runtime)
             fold = seg.cfg.data.fold if fold is None else fold
             probs: dict[str, object] = {}
 
@@ -1167,9 +1242,36 @@ def build_parser() -> argparse.ArgumentParser:
     ea.add_argument("--data-root", default="data/grazpedwri-448")
     ea.add_argument("--hub-dataset", default="Zainul123/orthoagent-data/grazpedwri-448")
     ea.add_argument("--device", default="cpu")
+    ea.add_argument("--runtime", choices=_RUNTIMES, default="torch", help="T-067")
     ea.add_argument("--out", default=None, help="per-case rows (JSONL)")
     ea.add_argument("--summary", default=None)
     ea.set_defaults(fn=cmd_eval_axis)
+
+    ex = sub.add_parser("export-onnx", help="T-067: a trained run -> ONNX files + manifest")
+    ex.add_argument("--run", required=True, help="run directory (its latest checkpoint)")
+    ex.add_argument("--out", default=None, help="output directory (default: <run>/onnx)")
+    ex.add_argument(
+        "--variants", default="fp32,fp16w,int8w",
+        help="comma list: fp32, fp16w (float16 weights), int8w (int8 weights)",
+    )  # fmt: skip
+    ex.set_defaults(fn=cmd_export_onnx)
+
+    oc = sub.add_parser("onnx-check", help="T-067: PyTorch vs the ONNX files on real cases")
+    oc.add_argument("--checkpoint", default=None, help="classifier run (+ --detector: D-016)")
+    oc.add_argument("--detector", default=None, help="detector run")
+    oc.add_argument("--threshold", type=float, default=None)
+    oc.add_argument("--det-threshold", type=float, default=0.3)
+    oc.add_argument("--calibration", default=None, help="model calibration JSON or none")
+    oc.add_argument("--axis-model", default=None, help="axis run, scored on its D-023 fold")
+    oc.add_argument("--axis-rel", type=float, default=None)
+    oc.add_argument("--fold", default=None, help="axis fold, or 'all' (default: the run's own)")
+    oc.add_argument("--variants", default="fp32", help="comma list of fp32, fp16w, int8w")
+    oc.add_argument("--split", default="test", help="FracAtlas split for the fracture models")
+    oc.add_argument("--n", type=int, default=None, help="the first N cases only")
+    oc.add_argument("--data-root", default=None)
+    oc.add_argument("--hub-dataset", default=None)
+    oc.add_argument("--out", default=None, help="per-case rows (JSONL)")
+    oc.set_defaults(fn=cmd_onnx_check)
 
     sm = sub.add_parser("sft-mix", help="SFT v2: v1 under the combined prompt + knee examples")
     sm.add_argument("--base", default="data/sft-v1")
@@ -1328,6 +1430,10 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--axis-rel", type=float, default=None, help="axis faint-fragment fallback")
     an.add_argument("--calibration", default=None, help="model calibration JSON or none")
     an.add_argument("--device", default="cpu")
+    an.add_argument(
+        "--runtime", choices=_RUNTIMES, default="torch",
+        help="T-067: torch, or the ONNX files of export-onnx (onnx, onnx-fp16w, onnx-int8w)",
+    )  # fmt: skip
     an.add_argument("--backend", choices=["rule", "openai"], default="rule")
     an.add_argument("--base-url", default="http://localhost:11434/v1")
     an.add_argument("--model", default="medgemma2-e4b")

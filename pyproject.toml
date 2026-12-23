@@ -27,6 +27,16 @@ mcp = [
 ]
 # T-060: DICOM input for `orthoagent analyze` (pixels and spacing only; PNG/JPG need no extra)
 dicom = ["pydicom>=3"]
+# T-067: run our models from their ONNX files without PyTorch (`--runtime onnx`: onnxruntime,
+# plus Pillow and scipy for images and axis masks), and export them (onnx, onnxscript; exporting
+# also needs the torch extra)
+onnx = [
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
+    "onnxscript>=0.2",
+    "pillow>=10",
+    "scipy>=1.15.3",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.6"]

@@ -39,12 +39,14 @@ agent inference.
 |---|---|
 | `uv sync --extra torch` | install (CPU torch locally; Kaggle/Colab use their CUDA torch) |
 | `scripts/verify.sh` | **the done-check**: ruff lint + format check + all tests (incl. 2-rank DDP on CPU) + smoke |
-| `scripts/verify.sh -q` | same without the DDP test (~15 s) |
+| `scripts/verify.sh -q` | same without the DDP test (~1.5 min on a 4-core laptop) |
 | `uv run orthoagent smoke` | train → simulated preemption → resume → loss fell (~20 s CPU) |
 | `uv run orthoagent train --config C.yaml [--stop-after N]` | train; resumes automatically |
 | `uv run orthoagent agent --case synth-test-0002` | run the agent on one case (rule backend, oracle tools) |
 | `uv run orthoagent agent --backend openai --model M --base-url URL` | same with a real LLM (Ollama/llama.cpp) |
-| `uv run orthoagent analyze FILE --checkpoint runs/<cls> --detector runs/<det> [--overlay out.png]` | T-060: any PNG/JPG/DICOM (`--extra dicom`) through our models, the tools and the gate; JSON out; T-062: `--overlay` draws the receipts |
+| `uv run orthoagent analyze FILE --checkpoint runs/<cls> --detector runs/<det> [--overlay out.png]` | T-060: any PNG/JPG/DICOM (`--extra dicom`) through our models, the tools and the gate; JSON out; T-062: `--overlay` draws the receipts; T-067: `--runtime onnx` runs the ONNX files (no torch) |
+| `uv run orthoagent export-onnx --run runs/<id>` | T-067: the run as ONNX files (`--extra onnx`): float32 + weight-only fp16/int8 + `manifest.json`, into `runs/<id>/onnx/` |
+| `uv run orthoagent onnx-check --checkpoint runs/<cls> --detector runs/<det> --variants fp32,fp16w,int8w` | T-067: PyTorch vs the ONNX files on the real test split (`--axis-model runs/<axis>` for the angles); exit 0 = every variant passes D-044 |
 | `uv run orthoagent eval-agent --n 50 [--checkpoint runs/<id>]` | score an agent; `--checkpoint` swaps the oracle for our model |
 | `uv run orthoagent synth --out s.png` | eyeball synthetic X-rays |
 | `uv run orthoagent tools` | print the tool JSON schemas the LLM sees |
@@ -91,10 +93,10 @@ src/orthoagent/
   core/       config (pydantic, hash → run id) · fsutil (atomic writes) · checkpoint · rng · metrics (JSONL) · store (HF Hub mirror)
   data/       synthetic.py (deterministic fracture X-rays + exact ground truth) · datasets.py (torch Datasets, batch contract) · image_file.py (read one PNG/JPG/DICOM, explicit statuses) · letterbox.py (fit into a model's canvas, exact inverse)
   models/     classifier.py (TinyCNN, torchvision backbones)
-  train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train)
-  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools) · receipts.py (geometry behind each number, drawn on the image)
+  train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train) · export.py (a run → ONNX files)
+  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools; PyTorch or ONNX runtime) · heads.py (raw outputs → numbers, numpy) · receipts.py (geometry behind each number, drawn on the image)
   agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate)
-  evals/      agent_eval.py (agent vs ground truth)
+  evals/      agent_eval.py (agent vs ground truth) · onnx_parity.py (PyTorch vs ONNX, case by case)
   cli.py      `orthoagent ...`
 configs/      YAML experiments (configs/fracture/, later configs/knee/)
 scripts/      verify.sh · smoke.sh · kaggle/{push.sh, run.py}
