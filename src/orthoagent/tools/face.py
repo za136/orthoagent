@@ -34,6 +34,9 @@ from dataclasses import dataclass
 import numpy as np
 
 FACE_HEIGHT_MM = (60.0, 160.0)  # N' to Pog'; 256 scanned adults: 78 to 128 mm
+# A throat less far behind the line from chin to neck is rounding, not a fold. Head files keep
+# float32 (noise about 1e-5 mm); the flattest of 2,508 neck angles from 256 people is 179.3 deg.
+MIN_FOLD_MM = 1e-3
 _DRAWN = ("glabella", "nasion", "nose_tip", "nose_base", "upper_lip", "lower_lip", "chin")
 
 
@@ -286,6 +289,7 @@ def measure_profile(p: dict) -> dict[str, float | None]:
     n, tip, base, chin = q["nasion"], q["nose_tip"], q["nose_base"], q["chin"]
     height = float(np.linalg.norm(n - chin))
     step = _in_front(q["lower_lip"], n, base) - _in_front(q["upper_lip"], n, base)
+    fold = -_in_front(q["throat"], q["menton"], q["neck"])
     return {
         "convexity_deg": _bend(n, base, chin),
         "convexity_glabella_deg": _bend(q["glabella"], base, chin),
@@ -293,7 +297,7 @@ def measure_profile(p: dict) -> dict[str, float | None]:
         "lower_lip_to_e_line_mm": _in_front(q["lower_lip"], tip, chin),
         "lip_step_ratio": step / height,
         "nasolabial_deg": _angle(tip, base, q["upper_lip"]),
-        "neck_deg": _angle(q["menton"], q["throat"], q["neck"]),
+        "neck_deg": _angle(q["menton"], q["throat"], q["neck"]) if fold > MIN_FOLD_MM else None,
         "face_height_mm": height,
         "chin_offset_mm": p["chin_offset_mm"],
     }
