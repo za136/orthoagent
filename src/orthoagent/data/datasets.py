@@ -383,7 +383,7 @@ class OAIZIBVolumeDataset(Dataset):
         n = self.rows[i]
         return {
             "image": torch.from_numpy(np.asarray(self.cache.image(n), np.float32) / 255.0)[None],
-            "label": torch.from_numpy(np.asarray(self.cache.label(n))),
+            "label": torch.from_numpy(np.array(self.cache.label(n))),  # copy: memmaps are read-only
             "row": n,
         }
 
