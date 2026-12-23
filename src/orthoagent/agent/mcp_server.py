@@ -27,8 +27,9 @@ CHECK_REPORT = "check_report"
 CHECK_REPORT_DESCRIPTION = (
     "Grounding gate: checks a final report (JSON with case_id, findings[].evidence, impression) "
     "against the results of the tool calls made in this session. Every number must be copied "
-    "from a cited tool result. Returns grounded (bool) and the violations. Call it before "
-    "giving a report to anyone."
+    "from a cited tool result, and every verdict, finding and body part must be one that a tool "
+    "returned (say 'not assessed' for the rest). Returns grounded (bool) and the violations. "
+    "Call it before giving a report to anyone."
 )
 CHECK_REPORT_SCHEMA = {
     "type": "object",

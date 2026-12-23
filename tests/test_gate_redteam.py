@@ -9,18 +9,9 @@ from orthoagent.evals import gate_redteam, gate_redteam_cases
 # Groups of mutations the gate is KNOWN to miss (a group is the part of a name before ":"), each
 # with the task that fixes it. The test demands the exact set: a gap that gets caught must be
 # removed here, so this list can only shrink. An eval round may pin new ones; the improve rounds
-# after it empty them (it-0003's three: it-0004; it-0005's five: it-0006).
-KNOWN_GAPS: set[str] = {
-    # it-0007 (G-18), sentences of the impression (its 8 field groups: closed by it-0008)
-    *("text_denies_the_fracture", "text_claims_a_fracture", "text_takes_its_verdict_back"),
-    *("text_judges_a_fracture_nobody_looked_for", "text_denies_the_angulation"),
-    *("text_invents_a_finding", "text_invents_a_fracture_type"),
-    *("text_names_a_part_no_tool_returned", "text_calls_a_joint_healthy"),
-    *("text_swaps_cartilage_plates", "text_measures_an_unmeasured_plate"),
-    *("text_gives_another_arthritis_grade", "text_borrows_a_number_for_the_grade"),
-    *("text_turns_the_jaw", "text_judges_the_bite", "text_turns_the_sleep_apnea_risk"),
-    *("text_diagnoses_sleep_apnea", "text_borrows_a_number_for_the_sleep_score"),
-}
+# after it empty them (it-0003's three: it-0004; it-0005's five: it-0006; it-0007's 26 groups of
+# lies in words: it-0008 the fields, it-0009 the sentences).
+KNOWN_GAPS: set[str] = set()
 
 
 def _group(name: str) -> str:

@@ -1,7 +1,7 @@
 """Grounding gate: deterministic check that a report states only what tools returned.
 
 This is the anti-hallucination core of every orthoagent agent. The LLM may choose which tools
-to call and how to phrase things; it may not invent a number. Rules:
+to call and how to phrase things; it may not invent a number or a finding. Rules:
 
     NO_EVIDENCE           a finding cites no tool call at all ("no fracture" from nowhere);
                           a report with no findings is allowed (it says it cannot assess)
@@ -16,7 +16,13 @@ to call and how to phrase things; it may not invent a number. Rules:
                           finding is about (structure, kind) needs a cited output about that; and
                           region holds no word but neutral ones ("unspecified") and body parts
                           that a cited output names or measures (words.py)
-    CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
+    CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output, or a
+                          sentence of the impression gives another verdict than the tool that
+                          looked ("no fracture", "mild osteoarthritis", "chin back"; G-18)
+    UNGROUNDED_WORD       a sentence gives a verdict on a question no tool answered, or names a
+                          disease, injury, treatment or body part that no tool output names
+                          (G-18, words.py). Clauses that claim nothing are skipped ("dislocation
+                          was not assessed", "whether it is displaced")
     REGION_MISMATCH       a finding's region names a bone that a cited output measures per bone
                           (`bones`, e.g. radius/ulna on wrists), but its angulation_deg is not
                           THAT bone's angle (A-x14: the ulna cannot borrow the radius's angle).
@@ -29,10 +35,11 @@ to call and how to phrase things; it may not invent a number. Rules:
                           (e.g. a misspelt id silently "corrected" to an existing other study)
     WRONG_CASE            the report is about a different case than any tool looked at
     ENTITY_MISMATCH       an impression clause names ONE measured entity (a bone of a `bones`
-                          output, a Cobb curve under main/proximal/distal_deg) and states a
-                          number that is not that entity's value, yet carries an angle unit or
-                          is another entity's value ("ulna 14.2°" when 14.2° is the radius,
-                          T-074). Clauses end at . ; , and a clause naming several entities is
+                          output, a Cobb curve under main/proximal/distal_deg, a cartilage
+                          plate) and states a number that is not that entity's value, yet
+                          carries its unit or is another entity's value ("ulna 14.2°" when 14.2°
+                          is the radius, T-074); or a KL grade or a NoSAS score is not that
+                          number (G-18). Clauses end at . ; , and a clause naming several is
                           judged only if and/but/while/whereas split it into parts with exactly
                           one entity and a number each; otherwise it is ambiguous and skipped.
                           T-079: a bare label ("Radius," "The main curve,") owns the comma
@@ -53,7 +60,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from orthoagent.agent.words import unknown_places
+from orthoagent.agent.words import check_words, unknown_places
 from orthoagent.tools.registry import ToolResult
 
 # A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
@@ -157,7 +164,23 @@ _RESPECTIVELY = re.compile(r"\brespectively\b", re.I)
 _LIST_SEP = re.compile(rf"\s*(?:°|º|{_UNIT_WORD})?\s*(?:,\s*)?(?:(?:and|or)\s+)?", re.I)
 _LIST_END = re.compile(rf"\s*(?:°|º|{_UNIT_WORD})?\s*,?\s*", re.I)
 # T-079: words a bare entity label may carry besides the entity's own name ("The left radius,").
-_LABEL_WORDS = {"the", "a", "an", "left", "right", "bone", "curve"}
+_LABEL_WORDS = {"the", "a", "an", "left", "right", "bone", "curve", "tibial", "cartilage", "plate"}
+# G-18: cartilage plates own their numbers too. "medial" alone may be a part of the femur.
+_PLATE_WORDS = {
+    "femoral_cartilage": ("femoral", "femur"),
+    "medial_tibial_cartilage": ("medial",),
+    "lateral_tibial_cartilage": ("lateral",),
+}
+_TIBIA = {"tibial", "tibia"}
+_ENTITY_UNIT = {"bone": "_deg", "curve": "_deg", "plate": "_mm"}
+# "1.9 mm against 2.1 mm": the number after such a word belongs to the other one
+_COMPARED = re.compile(r"\b(?:than|against|versus|vs\.?|compared (?:with|to)) $", re.I)
+# G-18: numbers with a name of their own. They must be THAT number, not a rounding of any number
+# in the same output ("grade 0" is also a rounding of the probability 0.02).
+_NAMED_NUMBERS = {
+    "grade": re.compile(r"\b(?:grade|KL|Kellgren[- ]Lawrence)\s*:?\s*(\d+(?:\.\d+)?)", re.I),
+    "nosas_score": re.compile(r"\bNoSAS\b\D{0,12}(\d+(?:\.\d+)?)", re.I),
+}
 
 
 def _entity_values(outputs: list[Mapping]) -> dict[str, list[float]]:
@@ -171,17 +194,26 @@ def _entity_values(outputs: list[Mapping]) -> dict[str, list[float]]:
                 float(o[key]) for o in outputs
                 if isinstance(o.get(key), (int, float)) and not isinstance(o.get(key), bool)
             ]  # fmt: skip
+    for o in outputs:
+        if o.get("structure") in _PLATE_WORDS:
+            own = ents.setdefault(f"plate:{o['structure']}", [])
+            own += _numbers(o) if o.get("status") == "OK" else []
     return ents
 
 
 def _entity_words(entity: str) -> tuple[str, ...]:
     kind, name = entity.split(":", 1)
-    return _BONE_WORDS.get(name, (name.lower(),)) if kind == "bone" else _CURVE_WORDS[name]
+    if kind == "bone":
+        return _BONE_WORDS.get(name, (name.lower(),))
+    return (_CURVE_WORDS if kind == "curve" else _PLATE_WORDS)[name]
 
 
 def _entities_named(text: str, ents: Mapping[str, list[float]]) -> set[str]:
     words = set(re.findall(r"[a-z]+", text.lower()))
-    return {e for e in ents if words & set(_entity_words(e))}
+    return {
+        e for e in ents
+        if words & set(_entity_words(e)) and ("_tibial_" not in e or words & _TIBIA)
+    }  # fmt: skip
 
 
 def _entity_spans(text: str, ents: Mapping[str, list[float]]) -> list[tuple[int, int, str]]:
@@ -280,6 +312,14 @@ def _unit_suffix(text: str, end: int) -> str | None:
     return next(s for k, s in _UNIT_SUFFIX.items() if u.startswith(k))
 
 
+def _without_ids(text: str, ids: Iterable[str]) -> str:
+    """The text without the case ids, whose digits and words are no claims. Whole ids only: the
+    id "93" must not eat the end of "0.93" (T-083)."""
+    for cid in sorted(filter(None, ids), key=len, reverse=True):
+        text = re.sub(rf"(?<![\w.-]){re.escape(cid)}(?![\w-]|\.\d)", " ", text)
+    return text
+
+
 def _declared(finding: BaseModel, field: str) -> dict[str, Any]:
     """What report.py says about the source of a field (json_schema_extra)."""
     extra = type(finding).model_fields[field].json_schema_extra
@@ -345,7 +385,7 @@ def _check_fields(finding: BaseModel, cited: list[dict], case_id: str) -> Iterab
     for field in type(finding).model_fields:
         if _declared(finding, field).get("place"):
             value = getattr(finding, field)
-            unknown = unknown_places(value.replace(case_id, " "), cited)
+            unknown = unknown_places(_without_ids(value, [case_id]), cited)
             if unknown:
                 yield "UNGROUNDED_FIELD", f"{field}={value!r}: no cited output names {unknown}"
 
@@ -422,9 +462,7 @@ def check_report(
 
     all_numbers = list(_numbers(ok_outputs))
     allowed_counts = {float(len(report.findings))}
-    text = report.impression
-    for cid in sorted({report.case_id, *map(str, seen_cases)}, key=len, reverse=True):
-        text = text.replace(cid, " ")
+    text = _without_ids(report.impression, {report.case_id, *map(str, seen_cases)})
     ents = _entity_values(ok_outputs)
     spans = _entity_spans(text, ents) if ents else []
     for m in _NUMBER.finditer(text):
@@ -454,9 +492,11 @@ def check_report(
         owner = next((e for x, y, e in spans if x <= m.start() < y), None)
         if owner is None or any(is_rounding_of(val, s) for s in ents[owner]):
             continue
+        if _COMPARED.search(text, 0, m.start()):
+            continue
         others = [s for e, vals in ents.items() if e != owner for s in vals]
-        if suffix == "_deg" or any(is_rounding_of(val, s) for s in others):
-            name = owner.split(":", 1)[1]
+        kind, name = owner.split(":", 1)
+        if suffix == _ENTITY_UNIT[kind] or any(is_rounding_of(val, s) for s in others):
             v.append(
                 Violation(
                     code="ENTITY_MISMATCH",
@@ -464,4 +504,20 @@ def check_report(
                     f"value is {ents[owner] or 'none'} (T-074)",
                 )
             )
+    for key, named in _NAMED_NUMBERS.items():
+        if any(key in o for o in ok_outputs):
+            true = list(_values_under(ok_outputs, {key}))
+            v += [
+                Violation(
+                    code="ENTITY_MISMATCH",
+                    detail=f"impression states {m.group()!r}, but the tool's {key} is "
+                    f"{true or 'none'} (G-18)",
+                )
+                for m in named.finditer(text)
+                if not any(is_rounding_of(float(m.group(1)), s) for s in true)
+            ]
+    v += [
+        Violation(code=code, detail=f"impression: {detail}")
+        for code, detail in check_words(text, ok_outputs, _bone_angles(ok_outputs))
+    ]
     return v
