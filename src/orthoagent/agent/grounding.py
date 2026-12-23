@@ -11,12 +11,16 @@ to call and how to phrase things; it may not invent a number. Rules:
                           in the cited outputs; a field that declares source keys
                           (json_schema_extra "from", report.py) must match a value under one of
                           THOSE keys (angulation_deg cannot be "grounded" by probability 0.0).
-                          A text field that declares source keys (jaw_pattern, T-080) must equal
-                          the tool's word; text fields without them are not checked (G-18)
+                          The same for words (G-18): a text field with source keys (status,
+                          jaw_pattern) equals the tool's word; the field that says what the
+                          finding is about (structure, kind) needs a cited output about that; and
+                          region holds no word but neutral ones ("unspecified") and body parts
+                          that a cited output names or measures (words.py)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     REGION_MISMATCH       a finding's region names a bone that a cited output measures per bone
                           (`bones`, e.g. radius/ulna on wrists), but its angulation_deg is not
-                          THAT bone's angle (A-x14: the ulna cannot borrow the radius's angle)
+                          THAT bone's angle (A-x14: the ulna cannot borrow the radius's angle).
+                          The same for a cartilage plate and its thickness (G-18)
     UNGROUNDED_NUMBER     a number in the impression text is not a rounding of any tool number
     UNIT_MISMATCH         a number in the text carries a unit (mm, cm, deg/°, px) but no tool
                           returned it under a key with that unit's suffix (_mm, _deg, ...): an
@@ -49,6 +53,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from orthoagent.agent.words import unknown_places
 from orthoagent.tools.registry import ToolResult
 
 # A number not glued to letters/digits; a trailing sentence period is fine ("23.5 degrees.").
@@ -275,9 +280,14 @@ def _unit_suffix(text: str, end: int) -> str | None:
     return next(s for k, s in _UNIT_SUFFIX.items() if u.startswith(k))
 
 
-def _source_keys(finding: BaseModel, field: str) -> set[str] | None:
+def _declared(finding: BaseModel, field: str) -> dict[str, Any]:
+    """What report.py says about the source of a field (json_schema_extra)."""
     extra = type(finding).model_fields[field].json_schema_extra
-    keys = extra.get("from") if isinstance(extra, dict) else None
+    return extra if isinstance(extra, dict) else {}
+
+
+def _source_keys(finding: BaseModel, field: str) -> set[str] | None:
+    keys = _declared(finding, field).get("from")
     return set(keys) if keys else None
 
 
@@ -298,6 +308,46 @@ def _text_sources(finding: BaseModel) -> dict[str, set[str]]:
 def _strings_under(outputs: Iterable[Mapping], keys: set[str]) -> Iterable[str]:
     """The top-level text values of tool outputs under these keys."""
     return (o[k] for o in outputs for k in keys if isinstance(o.get(k), str))
+
+
+def _subject(finding: BaseModel, cited: list[dict]) -> tuple[str | None, list[dict]]:
+    """(the field that says what the finding is about, the cited outputs about that); without
+    such a field every cited output counts (G-18)."""
+    for field in type(finding).model_fields:
+        about = _declared(finding, field).get("about")
+        if about is not None:
+            word, keys = getattr(finding, field), _source_keys(finding, field) or set()
+            if word in about:
+                return field, [o for o in cited if about[word] in o]
+            return field, [o for o in cited if word in _strings_under([o], keys)]
+    return None, cited
+
+
+def _check_fields(finding: BaseModel, cited: list[dict], case_id: str) -> Iterable[tuple[str, str]]:
+    """(code, detail) for every field whose value is not the one of its source."""
+    subject, about = _subject(finding, cited)
+    if subject and not about:
+        yield "UNGROUNDED_FIELD", f"no cited output is about {getattr(finding, subject)!r}"
+        about = cited  # one mistake, one violation
+    pool = list(_numbers(cited))
+    for field, val in _numeric_fields(finding).items():
+        keys = _source_keys(finding, field)
+        src = pool if keys is None else list(_values_under(cited, keys))
+        if not any(is_rounding_of(val, s) for s in src):
+            yield "UNGROUNDED_FIELD", f"{field}={val} not in cited outputs"
+        elif keys and not any(is_rounding_of(val, s) for s in _values_under(about, keys)):
+            word = getattr(finding, subject) if subject else None
+            yield "REGION_MISMATCH", f"{field}={val} is not the value of {word!r}"
+    for field, keys in _text_sources(finding).items():
+        value = getattr(finding, field)
+        if field != subject and value not in list(_strings_under(about, keys)):
+            yield "UNGROUNDED_FIELD", f"{field}={value!r} not in cited outputs"
+    for field in type(finding).model_fields:
+        if _declared(finding, field).get("place"):
+            value = getattr(finding, field)
+            unknown = unknown_places(value.replace(case_id, " "), cited)
+            if unknown:
+                yield "UNGROUNDED_FIELD", f"{field}={value!r}: no cited output names {unknown}"
 
 
 def check_report(
@@ -337,25 +387,10 @@ def check_report(
                 v.append(Violation(code="FAILED_EVIDENCE", detail=f"finding {i}: {cid}"))
             else:
                 cited.append(r.output)
-        pool = list(_numbers(cited))
-        for field, val in _numeric_fields(f).items():
-            keys = _source_keys(f, field)
-            src = pool if keys is None else list(_values_under(cited, keys))
-            if not any(is_rounding_of(val, s) for s in src):
-                v.append(
-                    Violation(
-                        code="UNGROUNDED_FIELD",
-                        detail=f"finding {i}: {field}={val} not in cited outputs",
-                    )
-                )
-        for field, keys in _text_sources(f).items():
-            if getattr(f, field) not in list(_strings_under(cited, keys)):
-                v.append(
-                    Violation(
-                        code="UNGROUNDED_FIELD",
-                        detail=f"finding {i}: {field}={getattr(f, field)!r} not in cited outputs",
-                    )
-                )
+        v += [
+            Violation(code=code, detail=f"finding {i}: {detail}")
+            for code, detail in _check_fields(f, cited, report.case_id)
+        ]
         angle, region = getattr(f, "angulation_deg", None), getattr(f, "region", None)
         if angle is not None and isinstance(region, str):
             per_bone = _bone_angles(cited)

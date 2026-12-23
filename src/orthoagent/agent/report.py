@@ -3,6 +3,14 @@
 FractureReport (Module A, X-ray), KneeReport (Module B, MRI) and FaceReport (Module F, photos)
 share the shape the grounding gate relies on: case_id, findings (each with `evidence` =
 call_ids), impression.
+
+json_schema_extra tells the gate (grounding.py) where a field's value has to come from:
+
+    "from"    the tool output keys it copies
+    "about"   this field says what the finding is about, so the other fields come from the output
+              about that. It maps a word to the key its tool returns ("knee_xray" -> grade); any
+              other word must stand in the output itself, under the "from" keys
+    "place"   free text that names a body part: a cited output must name or measure it too
 """
 
 from __future__ import annotations
@@ -20,9 +28,10 @@ def _one_or_many(v):
 
 
 class Finding(BaseModel):
-    region: str = Field(description="Anatomical region or 'unspecified'.")
+    region: str = Field(
+        description="Anatomical region or 'unspecified'.", json_schema_extra={"place": True}
+    )
     fracture_present: bool
-    # json_schema_extra "from": the tool output keys a field may copy (the gate enforces it)
     probability: float | None = Field(
         None,
         description="Copied from detect_fracture.",
@@ -47,9 +56,13 @@ class FractureReport(BaseModel):
 class KneeFinding(BaseModel):
     structure: str = Field(
         description="femoral_cartilage | medial_tibial_cartilage | lateral_tibial_cartilage | "
-        "knee_xray (for a KL grade)."
+        "knee_xray (for a KL grade).",
+        json_schema_extra={"from": ["structure"], "about": {"knee_xray": "grade"}},
     )
-    status: str = Field(description="The tool's status: OK, NOT_FOUND, NO_BONE, ...")
+    status: str = Field(
+        description="The tool's status: OK, NOT_FOUND, NO_BONE, ...",
+        json_schema_extra={"from": ["status"]},
+    )
     mean_thickness_mm: float | None = Field(
         None,
         description="Copied from cartilage_thickness.",
@@ -89,7 +102,10 @@ def _copied(tool: str, key: str) -> dict:
 class FaceFinding(BaseModel):
     """One finding per tool: the jaw profile of a photo, or the sleep-apnea score."""
 
-    kind: str = Field(description="jaw_profile | sleep_apnea")
+    kind: str = Field(
+        description="jaw_profile | sleep_apnea",
+        json_schema_extra={"about": {"jaw_profile": "jaw_pattern", "sleep_apnea": "nosas_score"}},
+    )
     status: str = Field(
         description="The tool's status: OK, UNSUPPORTED_VIEW, MISSING_INPUT, ...",
         json_schema_extra={"from": ["status"]},
