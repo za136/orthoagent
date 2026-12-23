@@ -108,6 +108,12 @@
 - **Opening / closing** (morphology): an opening (shrink, then grow) removes specks thinner than
   the shape used, and a closing (grow, then shrink) fills small holes. scipy counts the
   outside of the image as empty, so a closing also strips pixels on the image edge.
+- **Harness**: the code around the thing that does the work: it calls it, checks it and decides what
+  happens next. Ours: the agent loop with its gate, the test and eval suites, and `~/rsi-harness`
+  around our own changes (`docs/reviews/2026-12-23-harness-review.md`).
+- **CI (continuous integration)**: a server that runs the done-check for every pull request
+  (`.github/workflows/verify.yml`, T-082). It starts from a clean machine, so it also tests the
+  install instructions.
 - **Eigenvector sign**: a principal direction is only defined up to its sign (v and -v are the
   same line). Which sign a solver returns is arbitrary, so we turn the direction to point down
   the image, and an axis's first endpoint is always its upper end.

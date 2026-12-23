@@ -43,6 +43,10 @@ session dies ──────────────────────�
 laptop: uv run orthoagent eval-agent --checkpoint runs/<run_id>   (after pulling the run)
 ```
 
+**The done-check on a second machine (T-082, D-047).** `.github/workflows/verify.yml` runs all of
+`scripts/verify.sh` on every pull request and on `main`, in two clean environments: the documented
+install (`--extra torch`, Python 3.10) and every extra (Python 3.12), where a skipped test fails.
+
 **Run identity (D-006).** `run_id = <config.name>-<sha256(config minus output paths)[:8]>`.
 The same YAML always maps to the same run on every machine. That is how Kaggle can resume a
 run that Colab started. Code version is not part of the id (a bug fix must be able to resume).

@@ -1,5 +1,7 @@
 # orthoagent
 
+[![verify](https://github.com/za136/orthoagent/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/za136/orthoagent/actions/workflows/verify.yml)
+
 Domain-specific AI agents for human bones that **measure, show their work, and refuse to
 guess**. We train the perception models ourselves on free cloud GPUs. Deterministic geometry
 tools turn model outputs into clinical numbers. An LLM agent calls those tools and writes a
@@ -26,7 +28,7 @@ radiograph / MRI ──► our models (detect, segment, landmarks) ──► geo
 
 ```bash
 uv sync --extra torch                       # CPU PyTorch; core deps are light
-scripts/verify.sh                           # lint + format + ~520 tests (incl. 2-rank DDP on CPU) + smoke
+scripts/verify.sh                           # lint + format + ~530 tests (incl. 2-rank DDP on CPU) + smoke
 uv run orthoagent synth --out synth.png     # look at the synthetic X-rays
 uv run orthoagent agent --case synth-test-0002
 uv run orthoagent eval-agent --n 50

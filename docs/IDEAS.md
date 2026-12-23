@@ -50,8 +50,11 @@ Add anything you discover while working, with one line on why it matters.
   public, and no hook stops a committed HF token or a stray AASCE/Lübeck path. Copy the lab's
   `scripts/check-secrets.sh` and its pre-commit hook, and adapt them. Review §5, task O-1.
   **Half done (2026-12-16, D-041):** `rsi install-git-hook` scans every commit on this laptop
-  (token patterns, the HF token's literal value, never-commit paths). Still open: a committed
-  script plus a CI job, so other machines and pull requests are scanned too.
+  (token patterns, the HF token's literal value, never-commit paths).
+  **Done (2026-12-23, T-082):** `tests/test_public_repo.py` repeats the check wherever verify runs,
+  so on every machine and every pull request. A token found there is already public, though: GitHub's
+  own push protection stops it before the push. It is free for public repos and still switched off
+  (a setting only the owner can change).
 - **P-16 DataLoader workers forked from a threaded process (seen 2026-12-17):**
   `test_bench_reports_throughput_per_variant` makes Python 3.12 warn: "This process is
   multi-threaded, use of fork() may lead to deadlocks in the child". The warning predates T-067,

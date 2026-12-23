@@ -1133,3 +1133,39 @@ is a test on request, not a change of direction. Results: `docs/experiments/T-08
 **Revisit if** a dataset pairs face photos with jaw X-rays or sleep tests, a clinician asks for one
 of these numbers, or the jaw X-ray module (T-081) starts: it would replace the photo for anything
 that matters.
+
+## D-047: T-082 GitHub runs the whole done-check on every pull request, in two clean environments; no new harness is built
+
+**Context.** The project review (2026-12-23) found that only one laptop had ever run the tests. The
+owner then asked whether we need to build a harness and whether it would add value.
+
+**Decision.**
+1. **CI runs `scripts/verify.sh` itself,** not a copy of its steps, so the laptop and GitHub can
+   never check different things (`.github/workflows/verify.yml`; on every pull request, whatever
+   its base branch, and on `main`).
+2. **Two environments, side by side:**
+   - the documented install (`uv sync --locked --extra torch`) on Python 3.10, the oldest we
+     promise: what a stranger gets;
+   - every extra on Python 3.12, where a skipped test fails the job. A missing package must not
+     look like a passed test.
+3. **The actions are pinned to commit SHAs** and the job may only read the repo.
+4. **`tests/test_public_repo.py`** checks that no tracked file is on the never-commit list of
+   `.rsi/project.toml` or holds a token (the open half of P-15).
+5. **No new harness** (recommendation; reasons and numbers in
+   `docs/reviews/2026-12-23-harness-review.md`). The three we have stay. Worth adding: word checks in
+   the gate (G-18) and one repair turn (T-075). Not worth it now: an agent framework, or more
+   features in `rsi-harness` before a second project uses it.
+
+**What the first run found.** With every extra, 528 tests passed and one failed; the same one failed on the
+documented install. For a head without a fold between chin and neck, the last float digit decided between `NOT_FOUND` and a neck angle of
+180°. GitHub's CPU rounded it differently from the laptop's. A fold must now be deeper than 0.001 mm
+(`face.MIN_FOLD_MM`). No measured result changed.
+
+**Consequences.**
+- Red on GitHub and green on the laptop is a real bug, not noise: find the cause.
+- #14 (the install fix) is part of this branch, because a clean machine needs it.
+- To make green a condition for merging, the owner turns on branch protection for `main` with both
+  checks required.
+
+**Revisit if** the run gets slower than about ten minutes, a test needs a GPU or licensed data, or one
+of the review's "when to ask again" points happens.

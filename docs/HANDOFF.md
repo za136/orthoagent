@@ -1,19 +1,26 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-23 (session 13: project review, T-080 face photos)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-23 (session 14: CI on GitHub, the harness question)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
-- `main` = PRs #6-#8 (sessions 8-10, the spine start, the P-14 fix), all merged 2026-12-14.
+- `main` = PRs up to #11 (sessions 8-10, the spine start, the product direction), all merged 2026-12-14.
   **Open PRs, a stack; merge in this order, each with a merge commit (the RSI ledger records
   commit SHAs):** #12 `fix/agy-review-cleanup` (T-076, D-040) → #13 `feat/rsi-t074` (T-039
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
   #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
   #18 `feat/t067-onnx` (T-067, D-044) → #19 `feat/t068-golden` (T-068, D-045) →
-  #20 `feat/t080-face-profile` (T-080, D-046). After each merge, retarget the next PR to `main`.
+  #20 `feat/t080-face-profile` (T-080, D-046) → #21 `feat/t082-ci` (T-082, D-047; contains #14).
+  Before each merge, retarget that PR to `main`.
+- **T-082 is done (D-047): GitHub runs all of `scripts/verify.sh` on every pull request,** on two clean
+  machines (documented install on Python 3.10; every extra on 3.12, nothing skipped). #21 is the
+  head of the stack, so its checks cover the whole stack. The first run found a real bug (a neck angle
+  that depended on the CPU), fixed in the same PR.
+- **Do we need a harness?** No new one (`docs/reviews/2026-12-23-harness-review.md`). Worth adding: word
+  checks in the gate (G-18), then one repair turn for the language model (T-075).
 - **Project review, 2026-12-23:** `docs/reviews/2026-12-23-project-review.md`. Main findings: the
-  gate reads numbers, not words (G-18); eight open PRs, no CI, no branch protection; a public repo
-  without a licence; pictures we never trained on still get confident answers (T-061).
+  gate reads numbers, not words (G-18); nothing merged since 14 December, no branch protection (the
+  missing CI is done: T-082); a public repo without a licence; pictures we never trained on still get confident answers (T-061).
 - **T-080 is done (D-046), a side test the owner asked for:** `scripts/face/photo_to_head.py`
   (Google GNM, own environment) → head file → `orthoagent face` → grounded jaw profile.
   - Against 3D scans of 256 people: chin angle from a side photo off by 1.9° (guessing: 4.8°).
@@ -23,12 +30,8 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   - Results: `docs/experiments/T-080.md`. Module page: `docs/modules/F_face_photo.md`.
   - Photos, scans and per-person numbers are only in `data/face/` (not in git, not in the Drive
     mirror).
-- **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
-  scipy, so 11 tests failed on a fresh clone. **Merge it after the stack (#20).** It conflicts with the
-  stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
-  same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
-  Checked 2026-12-17 on #18's head: a fresh `--extra torch` install gives 308 passed, 22 skipped,
-  `verify: OK` (its install test already lists pydicom and onnx/onnxruntime as optional).
+- **#14 `fix/fresh-install-deps`** (the documented install lacked scipy and pillow) is merged into #21,
+  conflicts resolved. It needs no work of its own: once #21 is on `main`, GitHub closes it as merged.
 - **T-060 is done (D-042):** `orthoagent analyze FILE --checkpoint runs/fa-cls-r18-2ce8f816
   --detector runs/fa-det-centernet-r18-b2c1ac65 [--axis-model runs/graz-axis-unet-r18-f0-05842730]`
   takes any PNG/JPG/DICOM (`uv sync --extra dicom`). The file path gives the models the cache
@@ -80,19 +83,22 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 Direction (D-037, `docs/reviews/2026-12-14-product-direction.md`): **two parallel tracks**.
 Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 
-0. **Owner, first:** merge the stack in the order above, then #14. Pick a licence for this public
-   repo. Then a small CI job that runs `scripts/verify.sh` on every PR (review, findings 2 and 5).
+0. **Owner, first:** merge the stack in the order above. Pick a licence for this public repo (Apache
+   2.0 is the usual choice). Then two free switches in the GitHub settings: branch protection for
+   `main` with both checks required, and secret push protection.
    **Owner decides:** the jaw as a real module? Then on side X-rays (T-081, after T-052), where
    bone and teeth are visible. A face photo cannot get there.
 1. **Owner:** review session 11 (`rsi report`, LOGBOOK), merge the two branches in order, and
-   decide whether `~/rsi-harness` goes to GitHub (it needs a licence first).
+   decide whether `~/rsi-harness` goes to GitHub. It exists only on this laptop. A private repo needs no
+   licence; a public one does.
    Session 2 waits for review too (`rsi/session-20261217`, stacked on `feat/rsi-t074`).
    **Next RSI session, after your review:** G-18 first (pin the word lies of the review, then
    close them; the owner must allow a change to the frozen runner), then G-17 (pin the two known
    false rejects, then fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
    `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
-   ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**:
+   ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**. The project review
+   advises T-061 (input guard) and T-064 (± bands) before it, because `analyze` answers today:
    - TypeScript + Vitest + onnxruntime-web, run against `tests/golden/`;
    - it also measures browser timing (moved from T-067);
    - this laptop has node 26 and npm, but no pnpm; a headless Chromium is in

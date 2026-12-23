@@ -17,6 +17,76 @@
 
 ---
 
+## Session 14 — 2026-12-23 — A second pair of eyes, and "do we need a harness?"
+
+**TL;DR:** You asked whether we should build a harness. **No: we already have three, and they work.**
+What was missing was a second computer to run them on. Now GitHub runs every test on every pull
+request, and its very first run found a bug that this laptop could not see.
+
+**What we did**
+- **Answered the harness question with numbers** (`docs/reviews/2026-12-23-harness-review.md`).
+- **GitHub now checks every pull request** (T-082), on two clean computers at the same time.
+- **Fixed the bug it found:** the neck angle of the face tool.
+- **Took the install fix (#14) along** and solved its conflicts, so there is one job less for you.
+- **A new test guards the public repo:** no datasets, no model files, no passwords in git.
+
+**Why**
+- The project review said it: only one laptop had ever run our tests.
+- "Works on my computer" proves little. A stranger starts with an empty one.
+
+**How**
+```
+laptop: verify.sh ─► git push ─► GitHub ─┬─ computer 1: the README install, oldest Python   "does it work for a stranger?"
+                                         └─ computer 2: every extra package                 "is really nothing skipped?"
+                                                     └─► green tick or red cross on the pull request
+```
+- **Analogy:** a recipe that has only ever been cooked in your own kitchen. A guest cook in an empty
+  kitchen finds out what you forgot to write down.
+- **The bug, step by step:**
+  1. The tool asks: is there a fold between chin and neck? No fold, no angle.
+  2. One test head has a perfectly straight line there.
+  3. Computers round the last digit. The laptop got "exactly straight", GitHub's processor got "a hair
+     bent", and so it reported a neck angle of 180°.
+  4. Now a fold must be at least a thousandth of a millimetre deep. That is far more than rounding,
+     and far less than any fold we measured on real people.
+- **The three harnesses** (a harness = everything around the worker that calls it and checks it):
+
+  | Around | What it is | Verdict |
+  |---|---|---|
+  | the language model | our loop + the gate | keep; give the model **one second try** with the gate's red marks (T-075) |
+  | our tests | verify, red-team, golden fixtures | done today: also on GitHub |
+  | our own changes | `~/rsi-harness` | keep using, do not extend |
+
+- **Why the second try is interesting:** we have 368 failed X-ray runs on file, and in every one the gate
+  had already seen the mistake. Today it throws the exam away; a good teacher hands it back with red marks. If
+  that saves 14 of 50 failures, an untrained model is as good as the one we trained ourselves.
+
+**What went wrong on the way** (worth remembering)
+- My first idea for the limit was a millionth of a millimetre. Too small: our head files keep only 7
+  digits, so the noise alone is bigger. Measure the noise first, then set the limit.
+- **A perfect score can hide a hole.** The red-team says 231 of 231 lies caught. It has no lies told in
+  words, and of those the gate catches 0 of 38. A harness only checks what somebody put into it.
+
+**New things** (folders, files, architecture, models, infra)
+- `.github/workflows/verify.yml` (the GitHub job), `tests/test_public_repo.py`.
+- `MIN_FOLD_MM` in `tools/face.py`, with its own tests.
+- D-047, T-082 ✅, the harness review. PR #21, on top of the stack; it contains #14.
+
+**New words** (also in STUDY_GUIDE.md Part 9): harness, ceiling, CI, clean machine, skipped test, branch
+protection, rounding noise.
+
+**Next**
+- **You:** merge the stack (HANDOFF has the order), pick a licence, and say yes or no to a private
+  GitHub repo for `~/rsi-harness`: today it exists only on this laptop.
+- **Then:** the gate learns to read words (G-18), and the tool learns to refuse wrong images (T-061).
+
+**🔁 Recall**
+<details><summary>1. All tests were green on the laptop. How could GitHub still find a bug?</summary>One decision hung on the last rounded digit, and GitHub's processor rounds it differently. The same code gave two answers.</details>
+<details><summary>2. Why does the second computer fail when a test is skipped?</summary>A skipped test checked nothing but still looks green. With every package installed there is no excuse for skipping.</details>
+<details><summary>3. The red-team score is 100%. Why is the gate still not safe?</summary>The score only covers lies somebody wrote into the red-team, and all of those are about numbers. "No fracture is seen" is a lie in words, and the gate does not read words yet (G-18).</details>
+
+---
+
 ## Session 13 — 2026-12-23 — A photo of a face: what it says about the jaw, and what it hides
 
 **TL;DR:** You asked whether new face models can help a jaw surgeon. We built it and tested it on

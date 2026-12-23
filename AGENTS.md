@@ -64,6 +64,7 @@ agent inference.
 
 1. **Test first for behaviour.** New behaviour → failing test → code → green. Bug → regression test first.
 2. **`scripts/verify.sh` green before every commit.** Never weaken a test to make it pass; fix the code or raise the test.
+   GitHub repeats it on two clean machines for every pull request (T-082). Red there and green here is a real bug: find the cause.
 3. **Respect the import layers** (ARCHITECTURE.md; enforced by `tests/test_architecture.py`).
    `tools/`, `agent/`, `evals/` must import without torch at module level.
 4. **Numbers come from tools.** Agents/LLMs never compute or estimate measurements. A new
@@ -104,6 +105,7 @@ src/orthoagent/
   cli.py      `orthoagent ...`
 configs/      YAML experiments (configs/fracture/, later configs/knee/)
 scripts/      verify.sh · smoke.sh · kaggle/{push.sh, run.py} · face/ (Google's face model + the T-080 evaluation)
+.github/      workflows/verify.yml: GitHub runs verify.sh on every pull request (T-082)
 tests/        one file per area; test_architecture.py enforces layers; golden/ = the T-068 fixtures
 docs/         see "Start every session" above
 ```
