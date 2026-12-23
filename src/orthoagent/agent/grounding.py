@@ -10,7 +10,9 @@ to call and how to phrase things; it may not invent a number. Rules:
     UNGROUNDED_FIELD      a numeric finding field (any of them) is not a rounding of a number
                           in the cited outputs; a field that declares source keys
                           (json_schema_extra "from", report.py) must match a value under one of
-                          THOSE keys (angulation_deg cannot be "grounded" by probability 0.0)
+                          THOSE keys (angulation_deg cannot be "grounded" by probability 0.0).
+                          A text field that declares source keys (jaw_pattern, T-080) must equal
+                          the tool's word; text fields without them are not checked (G-18)
     CONTRADICTS_TOOL      fracture_present disagrees with a cited detect_fracture output
     REGION_MISMATCH       a finding's region names a bone that a cited output measures per bone
                           (`bones`, e.g. radius/ulna on wrists), but its angulation_deg is not
@@ -287,6 +289,17 @@ def _numeric_fields(finding: BaseModel) -> dict[str, float]:
     }
 
 
+def _text_sources(finding: BaseModel) -> dict[str, set[str]]:
+    """Text fields that are filled in and say which tool output keys they copy."""
+    fields = {k: _source_keys(finding, k) for k, v in finding if isinstance(v, str)}
+    return {k: keys for k, keys in fields.items() if keys}
+
+
+def _strings_under(outputs: Iterable[Mapping], keys: set[str]) -> Iterable[str]:
+    """The top-level text values of tool outputs under these keys."""
+    return (o[k] for o in outputs for k in keys if isinstance(o.get(k), str))
+
+
 def check_report(
     report: BaseModel, results: Mapping[str, ToolResult], requested_case: str | None = None
 ) -> list[Violation]:
@@ -333,6 +346,14 @@ def check_report(
                     Violation(
                         code="UNGROUNDED_FIELD",
                         detail=f"finding {i}: {field}={val} not in cited outputs",
+                    )
+                )
+        for field, keys in _text_sources(f).items():
+            if getattr(f, field) not in list(_strings_under(cited, keys)):
+                v.append(
+                    Violation(
+                        code="UNGROUNDED_FIELD",
+                        detail=f"finding {i}: {field}={getattr(f, field)!r} not in cited outputs",
                     )
                 )
         angle, region = getattr(f, "angulation_deg", None), getattr(f, "region", None)

@@ -55,7 +55,7 @@ _CASE = re.compile(r"\bcase\s+([A-Za-z0-9_.\-]+)", re.IGNORECASE)
 _KNOWN_ID = re.compile(
     r"\b(synth-(?:train|val|test)-\d+|fracatlas-IMG\d+|oaizib_\d+"
     r"|kneexr-(?:train|val|test|auto_test)-\d+(?:[LR]|_\d)"
-    r"|graz-\d{4}_\d+_\d{2}_WRI-[LR]\d_[A-Z]\d{3}|file-[0-9a-f]{12})\b"
+    r"|graz-\d{4}_\d+_\d{2}_WRI-[LR]\d_[A-Z]\d{3}|(?:file|face)-[0-9a-f]{12})\b"
 )
 MAX_RETRIES = 2  # transient tool errors are retried this many times
 
@@ -285,6 +285,125 @@ class KneeRuleBackend:
             f"probability {out['probability']}."
         )
         return RuleBackend._final(case_id, [finding], text)
+
+
+_JAW_WORDS = {
+    "CHIN_FORWARD": "The chin sits further forward than in most people, as it often does when the "
+    "lower jaw is ahead of the upper (class III).",
+    "CHIN_BACK": "The chin sits further back than in most people, as it often does when the lower "
+    "jaw is behind the upper (class II).",
+    "WITHIN_USUAL_RANGE": "The chin sits within the usual range. That does not rule out a jaw "
+    "problem: most patients with a class III jaw are in that range too.",
+    "UNKNOWN": "The chin angle needs a side photo.",
+}
+_JAW_LIMIT = (
+    "This describes the skin, not the bone or the teeth: a photo with closed lips can neither show "
+    "nor rule out an underbite."
+)
+_FACE_REFUSED = {
+    "UNSUPPORTED_VIEW": "the photo is neither a front view nor a side view",
+    "DUPLICATE_VIEW": "there are two photos of the same view",
+    "MOUTH_OPEN": "the mouth is open, which moves the chin",
+    "UNKNOWN_MODEL": "the head comes from a model without reference values",
+    "INVALID_HEAD": "the head cannot be measured",
+}
+_NOSAS_WORDS = {
+    "neck_cm": "neck size",
+    "bmi": "body mass index",
+    "snores": "snoring",
+    "age_years": "age",
+    "sex": "sex",
+}
+
+
+class FaceRuleBackend:
+    """Module F policy: measure_face_profile -> sleep_apnea_score (only when the user gave
+    answers for it: a face says nothing about sleep apnea here) -> FaceReport. No LLM."""
+
+    name = "rule-face"
+    _COPY = (
+        *("jaw_pattern", "convexity_deg", "convexity_percentile", "upper_lip_to_e_line_mm"),
+        *("lower_lip_to_e_line_mm", "chin_offset_mm"),
+    )
+
+    def __init__(self, answers: dict[str, Any] | None = None) -> None:
+        given = {k: v for k, v in (answers or {}).items() if v is not None}
+        self.answers = given or None
+
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
+        user = next(m["content"] for m in messages if m["role"] == "user")
+        case_id = find_case_id(user)
+        if not case_id:
+            return AssistantTurn(content="No case id found in the request.")
+        done = {name: (cid, out) for cid, (name, out) in _tool_outputs(messages).items()}
+        if "measure_face_profile" not in done:
+            return RuleBackend._call("f1", "measure_face_profile", case_id)
+        if self.answers and "sleep_apnea_score" not in done:
+            call = ToolCall(id="f2", name="sleep_apnea_score", arguments=self.answers)
+            return AssistantTurn(tool_calls=[call])
+        cid, face = done["measure_face_profile"]
+        if "error" in face:
+            unknown = "unknown case" in str(face["error"])
+            text = "was not found; no assessment." if unknown else "could not be measured."
+            return RuleBackend._final(case_id, [], f"Case {case_id} {text}")
+        finding = {k: face[k] for k in self._COPY if k in face}
+        findings = [{"kind": "jaw_profile", "status": face["status"], **finding, "evidence": [cid]}]
+        text = [self._profile_words(face)]
+        if self.answers:
+            cid, sleep = done["sleep_apnea_score"]
+            if "error" not in sleep:
+                copied = {k: sleep[k] for k in ("status", "nosas_score")}
+                findings.append({"kind": "sleep_apnea", **copied, "evidence": [cid]})
+            text.append(self._sleep_words(sleep))
+        return RuleBackend._final(case_id, findings, " ".join(text))
+
+    @staticmethod
+    def _profile_words(o: dict) -> str:
+        if o["status"] != "OK":
+            why = _FACE_REFUSED.get(o["status"], "the photo was refused")
+            return f"The profile was not measured: {why}."
+        parts = []
+        if "convexity_deg" in o:
+            parts.append(
+                f"Chin angle {o['convexity_deg']} degrees (typical error "
+                f"{o['convexity_error_deg']} degrees), percentile {o['convexity_percentile']} of "
+                "the reference group."
+            )
+        parts.append(_JAW_WORDS[o["jaw_pattern"]])
+        if "chin_offset_mm" in o:
+            side = "left" if o["chin_offset_mm"] >= 0 else "right"
+            parts.append(
+                f"The chin is {o['chin_offset_mm']} mm beside the midline, towards the person's "
+                f"{side} (typical error {o['chin_offset_error_mm']} mm; minus = right)."
+            )
+        lips = [
+            f"{name} lip {o[key]} mm"
+            for name, key in (
+                ("upper", "upper_lip_to_e_line_mm"),
+                ("lower", "lower_lip_to_e_line_mm"),
+            )
+            if key in o
+        ]
+        if lips:  # the sign stays: the gate compares the number as the tool returned it
+            words = " and ".join(lips)
+            parts.append(f"Against the line from nose tip to chin: {words} (minus = behind it).")
+        return " ".join([*parts, _JAW_LIMIT])
+
+    @staticmethod
+    def _sleep_words(o: dict) -> str:
+        if "error" in o:
+            return "No sleep apnea score: the tool refused the answers."
+        if o["status"] == "MISSING_INPUT":
+            names = ", ".join(_NOSAS_WORDS[k] for k in o["missing"])
+            return f"No sleep apnea score: {names} not given."
+        if o["status"] != "OK":
+            return f"No sleep apnea score ({o['status']})."
+        verdict = (
+            "which is at risk: a sleep study can confirm or exclude sleep apnea."
+            if o["at_risk"]
+            else "which is below the risk threshold; it does not exclude sleep apnea."
+        )
+        return f"Sleep apnea score (NoSAS) {o['nosas_score']} of {o['max_score']}, {verdict}"
 
 
 class RouterRuleBackend:

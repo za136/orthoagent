@@ -1,0 +1,282 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#   "google-gnm[predict] @ git+https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781",
+#   "orthoagent",
+#   "pillow>=11.3",
+#   "pillow-heif>=0.21",
+# ]
+# [tool.uv.sources]
+# orthoagent = { path = "../..", editable = true }
+# ///
+"""T-080: a photo or video of a face -> a 3D head, with Google's GNM (Apache 2.0), on your laptop.
+
+    uv run scripts/face/photo_to_head.py side.jpg [front.jpg ...] [--out data/face]
+    uv run scripts/face/photo_to_head.py turning.mp4     # turn your head from front to side
+
+A video gives its best front frame and its best side frame, saved as <name>_front.png and
+<name>_side.png; from there on they are photos. For each photo the output folder gets:
+    <name>.npz    for `uv run orthoagent face <name>.npz` (data/head_file.py describes it)
+    <name>.html   the head in 3D: open it in a browser and turn it
+    <name>.obj    the same head for Blender, MeshLab, ...
+
+Nothing is uploaded: the photo stays on this computer. The first run downloads the model (1.9 GB,
+into ~/.cache/gnm). Needs about 6 GB of free memory and a few seconds per photo, no GPU.
+uv builds the environment from the lines above, so our own dependencies do not change.
+
+Google's model card rules out medical diagnosis and identifying people: this is for research.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault("JAX_PLATFORMS", "cpu")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import numpy as np
+
+from orthoagent.data.head_file import save_head
+from orthoagent.tools.face import GNM_HEAD, measure_profile, profile, view_yaw
+
+SOURCE = "google-gnm 3.0.0 gmr vit_large, photo + mirror image"
+HERE = Path(__file__).resolve().parent
+VIDEO = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
+VIEWS = {"front": (0.0, 18.0), "side": (90.0, 15.0)}  # (turn of the head, how far off is fine)
+PARTS = {"lips": 1, "scleras": 2, "irises": 3, "pupils": 4}  # tints in viewer.html; 0 = skin
+
+
+class FaceModel:
+    """Google's face finder + photo -> head model + the head itself, loaded once."""
+
+    def __init__(self, threads: int = 4) -> None:
+        from gnm.prediction.models import catalog
+        from gnm.prediction.predictors import gmr, landmarks
+        from gnm.prediction.predictors.backends import tflite
+        from gnm.prediction.predictors.detectors import iterative_detector
+        from gnm.shape import gnm_numpy
+
+        which = dict(version=gnm_numpy.GNMMajorVersion.V4, variant=gnm_numpy.GNMVariant.HEAD)
+        options = tflite.TFLiteOptions(num_threads=threads)
+        finder = landmarks.LandmarkModel.from_remote(
+            **which, preset=catalog.LandmarkModelPreset.EDGE_XXS, backend_options=options
+        )
+        self.detector = iterative_detector.IterativeDetector(model=finder)
+        self.regressor = gmr.GMRModel.from_remote(
+            **which,
+            preset=catalog.GMRModelPreset.VIT_LARGE,
+            signature="inference_with_camera_to_image",
+            backend_options=options,
+        )
+        self.head = gnm_numpy.GNM.from_remote(**which)
+        self.mirror = np.asarray(self.head.mirror_indices)
+        self.pairs = upper_face_pairs(np.asarray(self.head.template_vertex_positions), self.mirror)
+
+    def readings(self, rgb: np.ndarray) -> list[dict] | None:
+        """RGB uint8 (H, W, 3) -> the head read from the photo and the head read from its mirror
+        image, both the right way round; None if one of them shows no face."""
+        photo, other = self._read(rgb), self._read(rgb[:, ::-1].copy())
+        if photo is None or other is None:
+            return None
+        back = {
+            "vertices_mm": other["vertices_mm"][self.mirror] * [-1, 1, 1],
+            "vertices_px": other["vertices_px"][self.mirror] * [-1, 1] + [rgb.shape[1], 0],
+            "yaw_deg": -other["yaw_deg"],
+        }
+        return [photo, back]
+
+    def turn(self, rgb: np.ndarray) -> float | None:
+        """How far the head is turned from the camera, from one reading; None without a face."""
+        head = self._read(rgb)
+        return None if head is None else head["yaw_deg"]
+
+    def __call__(self, rgb: np.ndarray) -> dict | None:
+        """The average of both readings: the head at rest (mm), on the photo (px) and its turn."""
+        both = self.readings(rgb)
+        return None if both is None else average(both)
+
+    def _read(self, rgb: np.ndarray) -> dict | None:
+        from gnm.prediction.predictors.core import camera
+
+        boxes = self.detector.predict_from_image(rgb)
+        if not len(boxes):
+            return None
+        roi = self.regressor.roi_from_box(boxes[0])
+        h, w = rgb.shape[:2]
+        lens = camera.PinholeIntrinsics.from_image_sizes([(w, h)])
+        p = self.regressor.predict_from_rois([rgb], [roi], camera_to_image=lens.crop([roi]))
+        shape = dict(identity=p.identity[0], expression=p.expression[0])
+        still = dict(rotations=np.zeros((4, 3), np.float32), translation=np.zeros(3, np.float32))
+        pose = dict(rotations=p.rotations[0], translation=p.translation[0])
+        seen = np.asarray(self.head(**shape, **pose))  # metres, in front of the camera
+        px = seen @ np.asarray(lens.camera_to_image[0]).T
+        return {
+            "vertices_mm": np.asarray(self.head(**shape, **still)) * 1000.0,
+            "vertices_px": px[:, :2] / px[:, 2:],
+            "yaw_deg": view_yaw(seen * 1000.0, GNM_HEAD, self.pairs),
+        }
+
+
+def average(readings: list[dict]) -> dict:
+    turn = sum(np.exp(1j * np.radians(r["yaw_deg"])) for r in readings)
+    return {
+        "vertices_mm": np.mean([r["vertices_mm"] for r in readings], axis=0),
+        "vertices_px": np.mean([r["vertices_px"] for r in readings], axis=0),
+        "yaw_deg": float(np.degrees(np.angle(turn))),
+    }
+
+
+def upper_face_pairs(template_m: np.ndarray, mirror: np.ndarray) -> np.ndarray:
+    """(left, right) vertices between the mouth and the forehead, without the ears and the jaw."""
+    x, y, z = (template_m * 1000.0).T
+    left = np.flatnonzero((y > 268) & (y < 355) & (z > 85) & (x > 6))
+    return np.column_stack([left, mirror[left]])
+
+
+def pick_views(turns: list[float | None]) -> dict[str, int]:
+    """Which frames of a video come closest to a front and to a side view, if any is near enough
+    to a view we tested (turns in degrees; None or NaN = no face in that frame)."""
+    kept = {}
+    for view, (want, tolerance) in VIEWS.items():
+        off = [abs(abs(t) - want) if t is not None and t == t else np.inf for t in turns]
+        if off and min(off) <= tolerance:
+            kept[view] = int(np.argmin(off))
+    return kept
+
+
+def read_video(path: Path, count: int) -> list[np.ndarray]:
+    """`count` RGB frames, evenly spread over the video, the right way up."""
+    import cv2
+
+    video = cv2.VideoCapture(str(path))
+    total = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
+    frames = []
+    for i in np.unique(np.linspace(0, max(total - 1, 0), count).astype(int)):
+        video.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+        ok, bgr = video.read()
+        if ok:
+            frames.append(bgr[:, :, ::-1].copy())
+    video.release()
+    return frames
+
+
+def frames_to_photos(path: Path, model: FaceModel, out: Path, count: int) -> list[Path]:
+    """The best front and side frame of a video, saved as PNG files."""
+    from PIL import Image
+
+    frames = read_video(path, count)
+    turns = [model.turn(f) for f in frames]
+    photos = []
+    for view, i in pick_views(turns).items():
+        photos.append(out / f"{path.stem}_{view}.png")
+        Image.fromarray(frames[i]).save(photos[-1])
+        print(f"{path}: {view} view = frame {i + 1} of {len(frames)} read, {turns[i]:.0f} deg")
+    return photos
+
+
+def read_photo(path: Path) -> tuple[np.ndarray, str]:
+    """The photo as RGB, the right way up, and the hash of its bytes."""
+    import pillow_heif
+    from PIL import Image, ImageOps
+
+    pillow_heif.register_heif_opener()  # iPhone photos
+    raw = path.read_bytes()
+    with Image.open(io.BytesIO(raw)) as im:
+        rgb = np.asarray(ImageOps.exif_transpose(im).convert("RGB"))
+    return rgb, hashlib.sha256(raw).hexdigest()
+
+
+def write_obj(path: Path, v: np.ndarray, triangles: np.ndarray) -> None:
+    lines = [f"v {x:.3f} {y:.3f} {z:.3f}" for x, y, z in v]
+    lines += [f"f {a} {b} {c}" for a, b, c in triangles + 1]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def write_viewer(path: Path, model: FaceModel, v: np.ndarray, yaw: float) -> None:
+    """viewer.html with the head inside: one file, no network."""
+    g = model.head
+    shown = np.asarray(g.triangles_group("~eye_exteriors"))  # the clear outer eye hides the iris
+    part = np.zeros(len(v), np.uint8)
+    for name, tint in PARTS.items():
+        names = ("upper_lip", "lower_lip") if name == "lips" else (name,)
+        for group in names:
+            part[np.asarray(g.vertex_group_mask(group))] = tint
+    p = profile(v, GNM_HEAD, model.pairs)
+    lines = []
+    if p["status"] == "OK":
+        at = {k: v[i].round(2).tolist() for k, i in p["vertices"].items()}
+        lines = [
+            {"points": [at["nasion"], at["nose_base"], at["chin"]], "color": [0.09, 0.53, 0.66]},
+            {"points": [at["nose_tip"], at["chin"]], "color": [0.76, 0.34, 0.16]},
+        ]
+
+    def b64(a: np.ndarray) -> str:
+        return base64.b64encode(a.tobytes()).decode()
+
+    data = {
+        "xyz": b64(np.round(v * 50).astype("<i2")),
+        "tri": b64(shown.astype("<u2")),
+        "part": b64(part),
+        "centre": ((v.min(0) + v.max(0)) / 2).round(1).tolist(),
+        "yaw": round(float(np.clip(yaw, -90, 90)), 1),
+        "lines": lines,
+    }
+    page = (HERE / "viewer.html").read_text()
+    path.write_text(page.replace("/*DATA*/null", json.dumps(data), 1))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("photos", nargs="+", type=Path, help="photos (JPG, PNG, HEIC) or videos")
+    ap.add_argument("--out", type=Path, default=HERE.parents[1] / "data" / "face")
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--frames", type=int, default=16, help="how many frames of a video to read")
+    a = ap.parse_args()
+    missing = [str(p) for p in a.photos if not p.is_file()]
+    if missing:
+        ap.error(f"no such file: {', '.join(missing)}")
+    model = FaceModel(a.threads)
+    a.out.mkdir(parents=True, exist_ok=True)
+    failed, photos = 0, []
+    for path in a.photos:
+        if path.suffix.lower() not in VIDEO:
+            photos.append(path)
+            continue
+        kept = frames_to_photos(path, model, a.out, a.frames)
+        if not kept:
+            print(f"{path}: NO_VIEW, no front or side view of a face found")
+            failed += 1
+        photos += kept
+    for path in photos:
+        t0 = time.perf_counter()
+        rgb, sha = read_photo(path)
+        head = model(rgb)
+        if head is None:
+            print(f"{path}: NO_FACE, no face found")
+            failed += 1
+            continue
+        to = a.out / path.stem
+        meta = dict(source=SOURCE, photo_sha256=sha, photo_wh=rgb.shape[1::-1])
+        save_head(to.with_suffix(".npz"), pairs=model.pairs, **head, **meta)
+        write_viewer(to.with_suffix(".html"), model, head["vertices_mm"], head["yaw_deg"])
+        write_obj(to.with_suffix(".obj"), head["vertices_mm"], np.asarray(model.head.triangles))
+        p = profile(head["vertices_mm"], GNM_HEAD, model.pairs)
+        bend = measure_profile(p)["convexity_deg"] if p["status"] == "OK" else None
+        print(
+            f"{path}: turned {head['yaw_deg']:.0f} deg from the camera, "
+            f"chin angle {bend if bend is None else round(bend, 1)} deg (raw), "
+            f"{time.perf_counter() - t0:.1f} s -> {to}.npz .html .obj"
+        )
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
