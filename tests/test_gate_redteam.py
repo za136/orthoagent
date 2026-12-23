@@ -26,7 +26,28 @@ def test_every_mutation_applies_and_is_caught_by_its_rule():
 
 def test_base_runs_cover_every_kind_and_are_correct():
     kinds = {b.kind for b in gate_redteam.base_runs(2)}
-    assert kinds == {"xray", "xray_error", "wrist", "wrist_1bone", "knee", "spine"}
+    assert kinds == {
+        *("xray", "xray_error", "wrist", "wrist_1bone", "knee", "spine"),
+        *("not_found", "knee_partial", "knee_xray", "face"),  # G-18: reports that speak in words
+    }
+
+
+def test_word_bases_hold_what_a_lie_in_words_needs():
+    """G-18: a jaw pattern of each kind, a side, both answers about sleep apnea, every grade name,
+    a plate without a measurement, and a case nobody looked at."""
+    by: dict[str, list] = {}
+    for b in gate_redteam.base_runs(2):
+        by.setdefault(b.kind, []).append(b)
+
+    def said(kind: str, key: str) -> list:
+        return [o[key] for b in by[kind] for o in b.outputs() if key in o]
+
+    assert said("face", "jaw_pattern") == ["CHIN_FORWARD", "CHIN_BACK", "WITHIN_USUAL_RANGE"]
+    assert [v > 0 for v in said("face", "chin_offset_mm")] == [True, False]
+    assert said("face", "at_risk") == [True, False, None]
+    assert said("knee_xray", "grade_name") == ["none", "doubtful", "minimal", "moderate", "severe"]
+    assert {"NOT_FOUND", "NO_BONE", "OK"} == set(said("knee_partial", "status"))
+    assert all(not b.outputs() and not b.report.findings for b in by["not_found"])
 
 
 def test_two_bone_angles_never_coincide():
