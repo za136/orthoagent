@@ -1164,8 +1164,29 @@ documented install. For a head without a fold between chin and neck, the last fl
 **Consequences.**
 - Red on GitHub and green on the laptop is a real bug, not noise: find the cause.
 - #14 (the install fix) is part of this branch, because a clean machine needs it.
-- To make green a condition for merging, the owner turns on branch protection for `main` with both
-  checks required.
+- Green is a condition for merging since 2026-12-23: `main` requires both checks, for the owner's account
+  too, and GitHub refuses a push that contains a token (secret push protection). Both by the owner's yes.
 
 **Revisit if** the run gets slower than about ten minutes, a test needs a GPU or licensed data, or one
 of the review's "when to ask again" points happens.
+
+## D-048: the code is under the Apache License 2.0; files made from other people's data keep their own terms
+
+**Context.** The repo is public, but it had no licence, so legally nobody could reuse the code
+(project review, 2026-12-23). The owner chose Apache 2.0 on 2026-12-23.
+
+**Decision.**
+1. **Code and documentation: Apache 2.0** (`LICENSE`, the unchanged official text; also in
+   `pyproject.toml`).
+2. **Not covered:** nine small files in `configs/calibration/` and `configs/splits/` with numbers or
+   image ids from other people's datasets. `NOTICE` lists each with its source and terms. Three of
+   them come from non-commercial data: the face reference, the knee thickness correction and the knee split.
+3. **Datasets and trained models are not in the repo.** Their boundary stays D-021.
+
+**Consequences.**
+- Anyone may use the code commercially. Whoever does needs their own data for the three files above.
+- `tests/test_public_repo.py` fails when a new file in those two folders is missing from `NOTICE`.
+- A licence can be changed for later versions, but not taken back for the versions already published.
+
+**Revisit if** a file from another project is copied into the repo (its licence must fit and be named), or a
+model is released (T-072).
