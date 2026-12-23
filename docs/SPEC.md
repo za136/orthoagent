@@ -114,6 +114,16 @@ Research prototype, local-first: images never leave the laptop.
 | T-078 | RSI harness on orthoagent (D-041): `.rsi/project.toml` (guards, targets, frozen and append-only evals), pre-registered iterations judged by `rsi judge`, hash-chained ledger | `rsi doctor` OK; baseline committed; every iteration in `.rsi/ledger.jsonl` | ✅ branch `feat/rsi-t074`: session 1 = 3 iterations, all KEEP; `rsi ledger verify` OK |
 | T-079 | Close the three gate holes pinned by RSI it-0003 (`KNOWN_GAPS` in tests/test_gate_redteam.py): an angle equal to the finding count (the count allowance must not cover a number with a unit), a swap inside a "respectively" list (pair by position), an entity cut from its number by a comma | `KNOWN_GAPS` empty; gate_catch_rate 1.0; false rejects 0 on must-accept and teacher rows | ✅ RSI session 2 (2026-12-17, branch `rsi/session-20261217`): it-0004 closed the three (169/169); attacking it found five older holes (a hyphenated '37.9-degree' or '6.7-mm' number and '37.9º' were never scanned; a 'respectively' swap hid behind an extra number), pinned by it-0005 and closed by it-0006: red-team 231/231, 0 false rejects on 112 honest variants and 11,264 teacher rows, 0 of 2,260 stored LLM verdicts changed |
 
+## Side test: the face (session 13, D-046)
+
+Asked for by the owner: Google's and Meta's new face models, tried on what jaw surgeons look at.
+Module page: docs/modules/F_face_photo.md. It does not change the order of Phases 4 and 5.
+
+| ID | Task | Acceptance | Status |
+|---|---|---|---|
+| T-080 | Face photo or video → 3D head → jaw profile with errors, grounded report, lines on the photo; NoSAS sleep-apnea score from answers; tested against real 3D scans and jaw X-rays | a number is reported only if it explains ≥ 50% of the differences between scanned people; refusals for everything a photo cannot show; runs on the laptop | ✅ `scripts/face/`, `orthoagent face`, docs/experiments/T-080.md: side photo chin angle 85% explained, error 1.9° (guessing 4.9°); a front photo only shows a chin off to one side; the bite is never visible |
+| T-081 | **Proposed, owner decides:** the jaw on side X-rays (cephalometry): Aariz points (1,000 X-rays, CC BY) → SNA, SNB, ANB, overjet as geometry tools → point-finding model shared with T-052 → `JawReport` | geometry matches the angles worked out from the experts' points; point error and angle error on a held-out split by patient; class II/III and bite against the experts' points | ⬜ after the open PRs are merged and T-052 exists |
+
 ## Phase 3: backlog (see IDEAS.md) 🅿️
 
 The spine (S-1) moved up into Phase 4 (direction review 2026-12-14, docs/reviews/).

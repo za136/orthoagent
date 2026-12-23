@@ -121,8 +121,9 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   some tool number. `fracture_present` must not contradict the detector. The report must be about the case
   the user asked for (`CASE_MISMATCH`, T-031: no silent "correction" of a misspelt id). Cited calls must exist
   and must have succeeded. Inside the impression, a clause that names one measured bone or
-  curve must state that one's value (`ENTITY_MISMATCH`, T-074). Violation codes are listed
-  in the module docstring.
+  curve must state that one's value (`ENTITY_MISMATCH`, T-074). A text field that names its source
+  keys must equal the tool's word from that key (T-080; only `FaceFinding` does so far).
+  Violation codes are listed in the module docstring.
 - **Swappable components behind tools** (`tools/xray_tools.py`): `CaseStore` (where images
   come from), `FracturePredictor`, `FragmentSegmenter`. Oracles (ground truth) exist so the
   whole agent stack can be built and evaluated before the models exist (D-004).
@@ -179,6 +180,22 @@ final text ──► parse_report(text, ReportModel) ──► check_report (gro
   `predictors.ModelKLGrader`) behind `kl_grade` (`build_kl_registry`).
 - **Spine geometry** (`tools/spine.py`, Phase 4): `cobb_angles(landmarks)`, Cobb angles from
   4 corners per vertebra, pure numpy; its agent tools come with T-054 (docs/modules/S_spine_xray.md).
+- **Face photos** (T-080, D-046; docs/modules/F_face_photo.md). Google's model needs its own
+  libraries, so it stays outside the package. A file is the border:
+  ```
+  photo / video ─► scripts/face/photo_to_head.py ─► head file (.npz) ─► tools/face_tools.py ─► FaceReport
+                   Google GNM, own environment        data/head_file.py   tools/face.py (geometry)
+                                                                          + configs/calibration/face-*.json
+  ```
+  - The head file holds the 3D head (mm, and its place on the photo), the turn, 24 points marked
+    on a side photo with how unsure the model is of each, the model's name and the photo's hash.
+  - `face_tools.read_view` turns one head file into a profile. The evaluation
+    (`scripts/face/eval_ava.py`) scores this same function.
+  - The reference table decides what is reported: a measurement that explained less than half of
+    the real differences between 256 scanned people gets a status instead of a number.
+  - `tools/clinical.py` holds the published scores (NoSAS). Input: answers. No image involved.
+  - `orthoagent face` wires it: `FaceRuleBackend` → tools → `FaceReport` → gate → lines drawn on
+    the photo (`tools/receipts.py`).
 - **One agent for all modules** (T-046): `registry.merge_registries(...)` joins the X-ray and
   knee registries (a duplicate tool name raises), `COMBINED_SYSTEM_PROMPT` routes by case-id
   prefix, `parse_report(text, (FractureReport, KneeReport))` accepts either contract, and the
@@ -254,6 +271,11 @@ Everything else (trainer, cloud seam, registry, loop, gate, backends) is reused.
   the tool was valid for the image. Until the input guard (T-061) exists, nothing refuses a
   chest X-ray, and routing uses the case-id prefix. `analyze <file>` (T-060) takes any file, so
   this gap is now real: on public files it gave grounded but wrong answers (IDEAS A-x16).
+- **The gate reads numbers, not words** (measured 2026-12-23, IDEAS G-18). "No fracture is seen"
+  passes on a case where the tool found one. No stored LLM report has done this (0 of 8,872),
+  but nothing would stop it.
+- A face photo shows skin. Module F reports profile numbers with their error, never a jaw
+  diagnosis, and its reference group is 256 mostly young, lighter-skinned volunteers (D-046).
 - Synthetic X-rays are bars on noise. They test plumbing and geometry, not clinical realism.
 - Real-image angulation needs fragment masks or bone-axis landmarks. FracAtlas masks outline
   the fracture, not the fragments (see the module A doc, open problem A-1).

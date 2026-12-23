@@ -10,7 +10,7 @@
 > **Companion:** `docs/learn/LOGBOOK.md` is the diary of every work session (what we did, and why).
 > This guide is the *map*. The logbook is the *diary*.
 
-_Last updated: 2026-12-11 (session 9)._
+_Last updated: 2026-12-23 (session 13)._
 
 ---
 
@@ -108,8 +108,10 @@ So this project is half product, half school. That's why we write so many docs.
 |---|---|---|---|
 | **A** | Fractures (wrist, hand, leg, hip, shoulder) | 2D X-ray | Working on real data ✅ |
 | **B** | Knee bone + cartilage | 3D MRI (+ knee X-ray) | Working on real data ✅ |
+| **S** | Spine (how crooked is the curve) | 2D X-ray | Started: the angle maths is done |
+| **F** | Face (how far the chin sits forward or back) | photo or video | Side test, done ✅ (T-080). Skin, not bone |
 | C | Physics of the knee/femur (stress) | meshes from B | idea |
-| later | ribs, jaw, spine | CT | idea |
+| later | ribs, jaw bones | CT, side X-ray | idea |
 
 🧠 **The platform idea:** each new body part re-uses the *same* trainer, agent loop, gate and
 evals. A new module = new data adapter + new model task + new tools + new report shape. Nothing else.
@@ -263,6 +265,7 @@ orthoagent/
 │   │               rng.py (randomness) · metrics.py (JSONL logs) · store.py (Hugging Face Hub sync)
 │   ├── data/       synthetic.py (fake X-rays with perfect answers) · fracatlas.py · grazpedwri.py
 │   │               image_file.py (read YOUR file: PNG/JPG/DICOM, or say why not) · letterbox.py (fit, map back)
+│   │               head_file.py (a 3D head from a face photo, module F)
 │   │               fracture_axes.py (Lübeck angle labels) · oaizib.py (knee MRI) · kneekl.py (knee X-ray)
 │   │               datasets.py (the "batch contract": what every sample looks like) · augment.py
 │   ├── models/     classifier.py (ResNet/ConvNeXt) · dense.py (U-Net, CenterNet) · unet3d.py (3D knee)
@@ -275,6 +278,8 @@ orthoagent/
 │   │               predictors.py (our trained models dressed up as tools; each letterboxes for itself)
 │   │               receipts.py (the lines/boxes behind each number, drawn on your image)
 │   │               heads.py (raw network outputs → probabilities, boxes, axes; shared by both runtimes)
+│   │               face.py (face profile maths) · face_tools.py (what a photo may say, and when to refuse)
+│   │               clinical.py (published scores from answers: NoSAS for sleep apnea)
 │   ├── agent/      loop.py (the conversation loop) · backends.py (rule / scripted / real LLM)
 │   │               report.py (report shapes) · grounding.py (THE gate) · mcp_server.py (tools over MCP)
 │   └── evals/      agent_eval.py · scenarios.py (hard tests: injection, errors...) · knee_eval.py
@@ -296,6 +301,7 @@ orthoagent/
 │   ├── kaggle/     ← same for Kaggle
 │   ├── sft/        ← fine-tune the LLM (QLoRA) and export to GGUF
 │   ├── baselines/  ← off-the-shelf comparisons (YOLO, SKELEX)
+│   ├── face/       ← Google's face model (photo → 3D head) + the two tests behind T-080
 │   └── analysis/   ← one-off number crunching for experiment pages
 │
 ├── tests/          ← one file per area; test_architecture.py guards the layers
@@ -323,7 +329,7 @@ orthoagent/
 | "Which way next, and why?" | `docs/reviews/` (dated direction reviews with the reasoning) |
 | "How do people and agents use it?" | `docs/DEPLOYMENT.md` (website in-browser, local MCP, MedOS contracts) |
 | "Why does the project exist?" | `docs/VISION.md` |
-| "Module details?" | `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md` |
+| "Module details?" | `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md`, `docs/modules/F_face_photo.md` |
 
 🧠 **Three kinds of IDs** you'll see everywhere:
 - **T-0xx** = a *task* (SPEC.md). Example: T-026 = "measure real fracture angles".
@@ -499,6 +505,7 @@ flowchart LR
 | GitHub | code + docs (**public!**) | never commit private data (Lübeck per-image labels) or big files |
 | Colab | training and LLM evals on GPU, controlled from the laptop by `scripts/colab/*.sh` | a VM nobody talks to is reclaimed in ~20 min; always `ctl.sh stop` idle ones |
 | Kaggle | backup GPU runner | launcher not yet proven live |
+| Laptop, `~/.cache/gnm` | Google's face models (3.5 GB), used by `scripts/face/` | your own photos stay in `data/face/`; never put a face in git |
 | HF Hub | `Zainul123/orthoagent-runs` (checkpoints), datasets, SFT data, GGUF models | private repos; `core/store.py` syncs |
 
 **GPU types in one line each:** T4 = old/cheap, use fp16 · L4 = newer, use bf16 · A100 = big & fast.
@@ -524,7 +531,7 @@ flowchart LR
 
 ## Part 8 — Where we are now
 
-_(Snapshot 2026-12-17. The live version is always `docs/HANDOFF.md`.)_
+_(Snapshot 2026-12-23. The live version is always `docs/HANDOFF.md`.)_
 
 **Done ✅:** Phase 0 skeleton · real fracture classifier, detector, segmenter · real angle
 measurement that beats the published paper · knee 3D segmentation, thickness tool, KL grader ·
@@ -549,6 +556,11 @@ PyTorch, with the same decisions on 359 + 167 real cases. That is the step towar
 page. **Golden fixtures** (T-068): 124 "input → expected output" cases, written by the Python
 code, that the browser's TypeScript copy must reproduce. They pin five traps a copy would fall
 into, such as Python rounding 12.25 to 12.2 where JavaScript says 12.3.
+
+**New 🆕 (session 13):** **the face** (T-080, D-046), a side test you asked for. A side photo gives
+the chin angle within 1.9° (tested on 256 people with 3D scans). A front photo does not, and the
+bite and the bone stay invisible. The **project review** of the same day found the checker's
+biggest gap: it reads numbers, not words (IDEAS G-18). Eight pull requests wait to be merged.
 
 **Started 🆕:** the **spine** module (Phase 4): the Cobb-angle math tool is done and tested
 (T-050). The AASCE data is cleared for non-commercial research use (D-038), so T-051 is next.
@@ -610,6 +622,16 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | Landmark / keypoint | one exact point on an image (e.g. a vertebra corner) that a model learns to find | S-1 plan |
 | Endplate | the flat top or bottom surface of a vertebra; Cobb angles are measured between endplates | `tools/spine.py` |
 | End vertebrae | the two most tilted vertebrae at the ends of a curve | `measure_cobb` |
+| Class I / II / III (jaw) | how the jaw bones sit: I = they fit, II = the lower jaw sits back, III = the lower jaw sits forward | T-080 |
+| Overjet / underbite | how far the upper front teeth stand in front of the lower ones / the lower ones are in front. Teeth, not bone | T-080; never visible on a face photo |
+| ANB | the angle on a side X-ray that says class I, II or III (upper jaw – nose bridge – lower jaw) | T-080, T-081 |
+| Cephalogram | the standard side X-ray of the head that jaw surgeons and orthodontists measure on | T-081 |
+| Soft-tissue profile | the outline of the skin from the side. It follows the bone, but not exactly | `tools/face.py` |
+| Chin angle (facial convexity) | the bend nose bridge → base of the nose → chin; 0° = straight, larger = the chin sits further back | `convexity_deg` |
+| E-line | the line from nose tip to chin; surgeons look at how far the lips are from it | `measure_face_profile` |
+| Genioplasty / BSSO / Le Fort I | operations: move the chin bone / the lower jaw / the upper jaw | module F page |
+| Sleep apnea / AHI | breathing stops during sleep / how many stops per hour. Only a sleep study can tell | `sleep_apnea_score` |
+| NoSAS | a published risk score for sleep apnea: neck size, weight for height, snoring, age, sex; 8 points or more = at risk | `tools/clinical.py` |
 
 ### 📦 Datasets
 | Name | What |
@@ -620,6 +642,8 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | Lübeck fragment axes | expert-drawn fragment axes on 231 GRAZ images (from the Keuth et al. 2026 paper) |
 | OAI-ZIB / OAIZIB-CM | 507 knee MRIs with manual bone/cartilage outlines |
 | Chen 2018 KL | 8,260 knee X-ray crops with arthritis grades |
+| Ava-256 | 256 volunteers with photos and 3D scans of the same moment (Meta); our truth for the face test |
+| Aariz | 1,000 side X-rays of jaws with 29 expert points each (open licence, CC BY) |
 | Split | fixed lists of which images are train / val / test; kept in `configs/splits/` |
 | Train / val / test | learn on train, tune on val, report final numbers on test (touched once) |
 
@@ -663,6 +687,11 @@ next:    your file ─► input guard ─► tools ─► report + overlay, in y
 | Dice | overlap of predicted vs true outline, 0–1 |
 | Kappa (QWK) | agreement for ordered grades; big mistakes cost more |
 | MAE | mean absolute error, e.g. average degrees off |
+| Share explained (leave-one-out) | how much of the real difference between people a measurement reproduces: 0% = no better than guessing the average, 100% = perfect. Each person is predicted from the others only | T-080 |
+| Slope (flattening) | a slope of 0.8 means: if two chins really differ by 10°, the photos show 8° | T-080 |
+| Reference group / percentile | the people you are compared with / your place among 100 of them. A percentile says "unusual", never "ill" | T-080 |
+| Sigma (of a point) | how unsure a model is of where a point lies, in pixels; a beard makes the chin's sigma large | T-080 |
+| Prevalence | how common something is. The rarer it is, the more alarms are false: a test that is right 9 times out of 10 still gives mostly false alarms for something only 1 in 100 people have | T-080 |
 | ECE / NLL | how badly calibrated probabilities are (lower = better) |
 | DeLong test | statistical test: are two AUROCs really different? (p-value) |
 | Wilcoxon test | paired test: is one method's error really lower? |

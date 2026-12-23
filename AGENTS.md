@@ -12,7 +12,8 @@ working in this repo. Read this file fully before touching anything.
 3. writes a structured report that a **grounding gate** checks: every number must come from a
    tool call. The language model chooses and explains; it never invents a measurement.
 
-Module A = fracture X-rays (2D). Module B = knee bone + cartilage (3D MRI). More bones later
+Module A = fracture X-rays (2D). Module B = knee bone + cartilage (3D MRI). Module S = spine
+X-rays (started). Module F = face photos (a side test, D-046). More bones later
 (docs/VISION.md). Training runs on free Kaggle/Colab GPUs; laptops do code, tests and local
 agent inference.
 
@@ -23,7 +24,7 @@ agent inference.
    - `docs/SPEC.md` — phases, task table (T-xxx), acceptance criteria
    - `docs/ARCHITECTURE.md` — layers, import rules, data/agent/training flows, extension recipes
    - `docs/DECISIONS.md` — why things are the way they are (D-xxx). Don't relitigate without a new D-entry.
-   - `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md` — per-module design
+   - `docs/modules/A_fracture_xray.md`, `docs/modules/B_knee_mri.md`, `docs/modules/S_spine_xray.md`, `docs/modules/F_face_photo.md` — per-module design
    - `docs/RUNBOOK_CLOUD.md` — Kaggle/Colab/HF Hub workflow
    - `docs/DEPLOYMENT.md` — how people and agents use it: website (in-browser), local MCP, MedOS contracts (D-039)
    - `docs/LEARNING.md` — concept map (what each task teaches); `docs/GLOSSARY.md` — terms
@@ -47,6 +48,8 @@ agent inference.
 | `uv run orthoagent analyze FILE --checkpoint runs/<cls> --detector runs/<det> [--overlay out.png]` | T-060: any PNG/JPG/DICOM (`--extra dicom`) through our models, the tools and the gate; JSON out; T-062: `--overlay` draws the receipts; T-067: `--runtime onnx` runs the ONNX files (no torch) |
 | `uv run orthoagent export-onnx --run runs/<id>` | T-067: the run as ONNX files (`--extra onnx`): float32 + weight-only fp16/int8 + `manifest.json`, into `runs/<id>/onnx/` |
 | `uv run orthoagent onnx-check --checkpoint runs/<cls> --detector runs/<det> --variants fp32,fp16w,int8w` | T-067: PyTorch vs the ONNX files on the real test split (`--axis-model runs/<axis>` for the angles); exit 0 = every variant passes D-044 |
+| `uv run scripts/face/photo_to_head.py side.jpg front.jpg` | T-080: photos or a video of a face → 3D head files, a page to turn the head, an `.obj` (into `data/face/`; own environment, first run downloads 3.5 GB) |
+| `uv run orthoagent face HEAD.npz [HEAD.npz] [--photo P --overlay O.png] [--neck-cm N --bmi B --age A --sex S --snores yes]` | T-080: jaw profile with errors and percentiles, grounded report; the answers add the NoSAS sleep-apnea score |
 | `uv run orthoagent golden [--check]` | T-068: write (or compare) `tests/golden/`, the input → output cases the TypeScript port must reproduce |
 | `uv run orthoagent eval-agent --n 50 [--checkpoint runs/<id>]` | score an agent; `--checkpoint` swaps the oracle for our model |
 | `uv run orthoagent synth --out s.png` | eyeball synthetic X-rays |
@@ -92,15 +95,15 @@ agent inference.
 ```
 src/orthoagent/
   core/       config (pydantic, hash → run id) · fsutil (atomic writes) · checkpoint · rng · metrics (JSONL) · store (HF Hub mirror)
-  data/       synthetic.py (deterministic fracture X-rays + exact ground truth) · datasets.py (torch Datasets, batch contract) · image_file.py (read one PNG/JPG/DICOM, explicit statuses) · letterbox.py (fit into a model's canvas, exact inverse)
+  data/       synthetic.py (deterministic fracture X-rays + exact ground truth) · datasets.py (torch Datasets, batch contract) · head_file.py (the 3D head file of module F) · image_file.py (read one PNG/JPG/DICOM, explicit statuses) · letterbox.py (fit into a model's canvas, exact inverse)
   models/     classifier.py (TinyCNN, torchvision backbones)
   train/      trainer.py (AMP, grad accum, DDP, resumable) · sampler.py (resumable, rank-aware) · tasks.py (what to train) · export.py (a run → ONNX files)
-  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools; PyTorch or ONNX runtime) · heads.py (raw outputs → numbers, numpy) · receipts.py (geometry behind each number, drawn on the image)
+  tools/      geometry.py (pure math) · spine.py (Cobb angles, pure math) · face.py (face profile, pure math) · face_tools.py (module F tool + refusals) · clinical.py (published scores: NoSAS) · registry.py (typed tools → JSON schemas) · xray_tools.py (Module A tools) · predictors.py (our models as tools; PyTorch or ONNX runtime) · heads.py (raw outputs → numbers, numpy) · receipts.py (geometry behind each number, drawn on the image)
   agent/      loop.py · backends.py (rule / scripted / OpenAI-compatible) · report.py (output contract) · grounding.py (the gate)
   evals/      agent_eval.py (agent vs ground truth) · onnx_parity.py (PyTorch vs ONNX, case by case) · golden.py (fixtures for the TS port)
   cli.py      `orthoagent ...`
 configs/      YAML experiments (configs/fracture/, later configs/knee/)
-scripts/      verify.sh · smoke.sh · kaggle/{push.sh, run.py}
+scripts/      verify.sh · smoke.sh · kaggle/{push.sh, run.py} · face/ (Google's face model + the T-080 evaluation)
 tests/        one file per area; test_architecture.py enforces layers; golden/ = the T-068 fixtures
 docs/         see "Start every session" above
 ```

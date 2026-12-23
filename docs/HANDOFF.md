@@ -1,6 +1,6 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-17 (session 12: RSI session 2, T-060 `analyze <file>`, T-062 receipts, T-067 ONNX, T-068 golden fixtures)._ Keep this short: current state, next task, what is
+_Last updated: 2026-12-23 (session 13: project review, T-080 face photos)._ Keep this short: current state, next task, what is
 unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 
 ## State
@@ -9,9 +9,21 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
   commit SHAs):** #12 `fix/agy-review-cleanup` (T-076, D-040) → #13 `feat/rsi-t074` (T-039
   judged, T-074, T-077, T-078, D-041) → #15 `rsi/session-20261217` (RSI session 2, T-079) →
   #16 `feat/t060-analyze-file` (T-060, D-042) → #17 `feat/t062-receipts` (T-062, D-043) →
-  #18 `feat/t067-onnx` (T-067, D-044) → #19 `feat/t068-golden` (T-068, D-045). After each
-  merge, retarget the next PR to `main`.
-  **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
+  #18 `feat/t067-onnx` (T-067, D-044) → #19 `feat/t068-golden` (T-068, D-045) →
+  `feat/t080-face-profile` (T-080, D-046). After each merge, retarget the next PR to `main`.
+- **Project review, 2026-12-23:** `docs/reviews/2026-12-23-project-review.md`. Main findings: the
+  gate reads numbers, not words (G-18); eight open PRs, no CI, no branch protection; a public repo
+  without a licence; pictures we never trained on still get confident answers (T-061).
+- **T-080 is done (D-046), a side test the owner asked for:** `scripts/face/photo_to_head.py`
+  (Google GNM, own environment) → head file → `orthoagent face` → grounded jaw profile.
+  - Against 3D scans of 256 people: chin angle from a side photo off by 1.9° (guessing: 4.9°).
+    From a front photo only a chin off to one side is reported.
+  - The bite is `NOT_VISIBLE`. No class III verdict, no beauty score, no "after surgery" picture.
+    Sleep apnea = NoSAS from five answers, never from the face.
+  - Results: `docs/experiments/T-080.md`. Module page: `docs/modules/F_face_photo.md`.
+  - Photos, scans and per-person numbers are only in `data/face/` (not in git, not in the Drive
+    mirror).
+- **#14 `fix/fresh-install-deps`** stands alone: the documented install (`--extra torch`) lacked
   scipy, so 11 tests failed on a fresh clone. **Merge it after the stack (#19).** It conflicts with the
   stack in `uv.lock` and in `tests/test_architecture.py`, where both sides added a test at the
   same spot. To resolve: rebase it on `main`, keep both tests, run `uv lock`, then verify.
@@ -68,17 +80,23 @@ unverified. History goes in git, DECISIONS.md and docs/learn/LOGBOOK.md.
 Direction (D-037, `docs/reviews/2026-12-14-product-direction.md`): **two parallel tracks**.
 Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 
+0. **Owner, first:** merge the stack in the order above, then #14. Pick a licence for this public
+   repo. Then a small CI job that runs `scripts/verify.sh` on every PR (review, findings 2 and 5).
+   **Owner decides:** the jaw as a real module? Then on side X-rays (T-081, after T-052), where
+   bone and teeth are visible. A face photo cannot get there.
 1. **Owner:** review session 11 (`rsi report`, LOGBOOK), merge the two branches in order, and
    decide whether `~/rsi-harness` goes to GitHub (it needs a licence first).
    Session 2 waits for review too (`rsi/session-20261217`, stacked on `feat/rsi-t074`).
-   **Next RSI session, after your review:** G-17 first (pin the two known false rejects, then
-   fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
+   **Next RSI session, after your review:** G-18 first (pin the word lies of the review, then
+   close them; the owner must allow a change to the frozen runner), then G-17 (pin the two known
+   false rejects, then fix them), then G-16 (numbers as words, slash lists). Merge rsi-harness 0.1.2 (branch
    `fix/report-lists-every-lesson`) before it.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
    ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**:
    - TypeScript + Vitest + onnxruntime-web, run against `tests/golden/`;
    - it also measures browser timing (moved from T-067);
-   - this laptop has node 26 and npm, but no pnpm and no browser for headless tests;
+   - this laptop has node 26 and npm, but no pnpm; a headless Chromium is in
+     `~/.cache/ms-playwright` since session 13;
    - it must settle Pillow's resampler (D-045).
 
    Then T-070, the page on zainlabs-site; T-071 MCP
@@ -93,6 +111,11 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 4. T-035 (Q4 vs bf16, an L4 hour) on SFT v2 (the served student); T-048 follow-up (GPU).
 
 ## Unverified / known issues
+- **The face tool has never seen a phone photo of a real person** (T-080): the 256 test photos are
+  studio pictures, and the only video was a synthetic head. Also untested: children, older people,
+  darker skin, people with a known jaw problem. IDEAS F-2 is the cheap first check.
+- **The face reference group** is 256 mostly young, lighter-skinned volunteers, and its data is
+  CC BY-NC: a commercial product needs its own group.
 - **ONNX in a browser is untested:** T-067 ran ONNX Runtime natively (CPU). The graphs use
   only plain operations, but load and run times in ONNX Runtime Web are T-069's to measure.
 - **The DICOM reader has seen only synthetic DICOMs** (T-060 tests: windows, VOI LUT, MONOCHROME1,

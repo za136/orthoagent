@@ -217,6 +217,17 @@ Add anything you discover while working, with one line on why it matters.
   but not a false reject: a must-accept case that fails breaks the `gate_false_rejects` guard.
   Add `KNOWN_FALSE_REJECTS` (a set that can only shrink, reported apart from the guard) to
   the red-team and the rsi-harness template, then fix both in an improve round.
+- **G-18 The gate does not read words (project review 2026-12-23):** on correct reports it missed
+  "No fracture is seen." (0 of 12 caught), "displaced fracture" on a healthy case (0 of 3), an
+  invented dislocation (0 of 12), a wrong body region (0 of 12) and a wrong knee status or plate
+  (0 of 4). Changed numbers and flipped yes/no fields are always caught. No stored LLM report has
+  done it (0 of 8,872 contradict their own verdict).
+  - Category fields: name the source key, as `FaceFinding` does since T-080 (`from: [...]`), and
+    the gate compares the word. Next: `region`, `structure`, `status`.
+  - The impression: code writes the sentence with the verdict from the checked field, or the gate
+    checks its polarity.
+  - Pin the lies in the red-team first (an eval round), with a face report as a new base. The
+    runner is frozen, so the owner allows that change.
 - **G-4 Tool-use curriculum:** fine-tune on easy → hard trajectories and check whether order
   matters.
 
@@ -263,6 +274,14 @@ Add anything you discover while working, with one line on why it matters.
   labels for anatomy.
 - **F-1 Facial bones (CBCT):** mandible + inferior alveolar nerve canal segmentation
   (ToothFairy challenges). Planning tools: canal distance from a planned screw.
+- **F-2 A phone-photo test (after T-080):** the 256 test photos are studio pictures. Take ten
+  volunteers with a phone, three times each on two days, and see how much the chin angle moves.
+  No scan needed: a number that jumps between two photos of one person is useless.
+- **F-3 The face in the browser:** Google's small landmark model (33 MB) would fit the web page
+  (T-069). It explains 58% of the chin angle where the large one explains 75%, so it needs its
+  own reference table, and most numbers would be refused.
+- **F-4 A class III score:** six profile numbers rank class III patients with an estimated AUC of
+  0.93. It needs photos of patients with a known jaw. Without them it would be a guess (D-046).
 - **S-1 Spine (now Phase 4, T-050..T-055; design in docs/modules/S_spine_xray.md):** Cobb angle on frontal X-rays as a geometry
   tool. Candidate data: AASCE (MICCAI 2019), 609 frontal spine X-rays, 68 vertebra-corner
   landmarks and 3 Cobb angles each, SpineWeb Dataset 16 (licence and download to verify in the

@@ -17,6 +17,87 @@
 
 ---
 
+## Session 13 — 2026-12-23 — A photo of a face: what it says about the jaw, and what it hides
+
+**TL;DR:** You asked whether new face models can help a jaw surgeon. We built it and tested it on
+256 people who also had a 3D scan. **A side photo measures the chin well (1.9° off). A front photo
+does not. The bite, the bone and sleep apnea cannot be read from a face photo.** We also reviewed
+the project: it is healthy, but eight finished pull requests wait for you, and the checker reads
+numbers, not words.
+
+**What we did**
+- **Project review** (`docs/reviews/2026-12-23-project-review.md`): 7 findings, each with evidence.
+- **Google's face model on the laptop:** photo or video → 3D head you can turn in the browser.
+- **A face ruler of our own:** chin angle, lips, nose and neck angles, chin off to one side.
+- **Two big tests:** photos against 3D scans (256 people), and face profile against jaw X-rays
+  (1,000 patients).
+- **Sleep apnea:** a published score from five questions (NoSAS). Not from the face.
+- **Looked at Meta too.** "Muse" has no 3D face. "SAM 3D Body" is locked, and its code switches the
+  jaw off.
+
+**Why**
+- You wanted to test it for underbite, chin and jaw, sleep apnea and looks.
+- A model that shows a face in 3D *looks* right for everyone. Only a comparison with the truth
+  tells whether the numbers are right (D-046).
+
+**How**
+```
+photo ─► Google: 3D head + marked points ─► our ruler ─► number + error + "compared with 256 people"
+                                                            │
+                            fewer than half of the real differences explained?  ─► no number, a reason
+```
+- **The surprise, with an analogy.** The 3D head is like a police sketch artist: what the witness
+  did not see, the artist fills in with an average face. So people with unusual chins got
+  average chins. Google's second model works like tracing paper: it marks points on the outline
+  that is really in the photo. Tracing won: 75% instead of 58% of the differences.
+- **Refusing helps.** The tool now refuses photos that cut off the face or hide the chin behind a
+  full beard. Those 38 of 256 photos held 8 of the 13 biggest errors (above 6°). Without them the
+  average error drops from 2.3° to 1.9°.
+- **An average is not a promise.** 9 in 10 accepted photos are within 3.8°, but the worst one is
+  11° off.
+- **Why "within the usual range" is no all-clear:** the simple rule would find only about 1 in 5
+  patients with a class III jaw.
+- **Where it ran:** the laptop is enough for your own photos (6 s for a front, 20 s for a side
+  photo). Two short Colab T4 sessions (22 and 21 minutes) did the bulk runs. Kaggle was not needed.
+- Try it: `uv run scripts/face/photo_to_head.py side.jpg front.jpg`, then `uv run orthoagent face
+  data/face/side.npz data/face/front.npz`.
+
+**What went wrong on the way** (worth remembering)
+- A breakage check once "passed" because it pointed at a test file that does not exist. Always
+  see the tests green first, then break the code.
+- An iPhone photo (HEIC) crashed our second command. Found by trying one, not by a unit test.
+- Three sentences in these pages were wrong in the first draft (one Colab session, "about an hour",
+  "most of the big errors"). They were written from memory. Checking each number against its source
+  found them.
+- The chin-neck angle does not exist when the chin runs straight into the neck. The tool would
+  have crashed on 5 of 218 people. Now it says `NOT_FOUND`.
+
+**New things** (folders, files, architecture, models, infra)
+- `scripts/face/` (Google's model in its own environment, a 3D page, the two tests).
+- `tools/face.py` (geometry), `tools/face_tools.py` (what may be reported), `tools/clinical.py`
+  (NoSAS), `data/head_file.py` (the file between Google's code and ours).
+- `configs/calibration/face-gnm3-gmr-vitl.json`: the reference group.
+- `docs/modules/F_face_photo.md`, `docs/experiments/T-080.md`, D-046, T-081 (proposed), IDEAS
+  G-18 and F-2 to F-4.
+- Outside the repo: Google's weights in `~/.cache/gnm` (3.5 GB). Delete the folder if you are done.
+
+**New words** (also in STUDY_GUIDE.md Part 9): class I/II/III, overjet / underbite, ANB, chin
+angle, E-line, share explained, reference group, percentile, sigma of a point, prevalence, AHI,
+NoSAS.
+
+**Next**
+- **You:** merge the waiting pull requests in order (HANDOFF). Pick a licence.
+- **You decide:** the jaw as a real module? Then on side X-rays, where bone and teeth are visible
+  (T-081).
+- Otherwise Track 1 goes on: T-061 (refuse wrong images) and T-069 (the web page).
+
+**🔁 Recall**
+<details><summary>1. Why does the tool measure on points marked on the photo and not on the 3D head?</summary>The 3D head fills in what the photo does not show with an average face, so unusual chins look normal. Marked points follow the real outline: 75% of the real differences instead of 58%.</details>
+<details><summary>2. Someone has a normal chin angle in our report. Is their jaw fine?</summary>Not proven. The rule finds only about 1 in 5 class III jaws, and the bite is hidden behind the lips.</details>
+<details><summary>3. What is the difference between an underbite and a class III jaw?</summary>Underbite = the lower teeth are in front of the upper teeth. Class III = the lower jaw bone is ahead of the upper. They often come together, but 59 of 92 class III patients had a normal bite.</details>
+
+---
+
 ## Session 12, part 3 — 2026-12-17 — Golden fixtures: the rules a browser copy must follow
 
 **TL;DR:** The browser will run a TypeScript copy of our Python maths (T-069). To keep the copy
