@@ -1,6 +1,7 @@
 """T-074: entity attribution inside the impression text. A clause that names one measured
 entity (a bone with a per-bone angle, a Cobb curve) owns its numbers: they must be that
-entity's value. Ambiguous clauses are not judged; unmeasured words are just words."""
+entity's value. Ambiguous clauses are not judged. That a bone may be named at all needs a tool
+too (T-083, test_grounding_words.py)."""
 
 import pytest
 
@@ -81,8 +82,27 @@ def test_curves_are_entities_on_spine_outputs():
 def test_entities_apply_only_where_a_tool_measured_them():
     out = {"case_id": CID, "status": "OK", "angulation_deg": 23.5}
     single = {"m": ToolResult(call_id="m", tool="measure_angulation", args={}, ok=True, output=out)}
-    assert _codes(single, "Distal radius fracture, angulation 23.5°.") == []
-    assert _codes(single, "The ulna is angulated 23.5°.") == [], "no per-bone output: not checkable"
+    assert _codes(single, "Fracture, angulation 23.5°.") == []
+    # no per-bone output: the number belongs to no bone, and the bone has no source (T-083)
+    assert _codes(single, "Distal radius fracture, angulation 23.5°.") == ["UNGROUNDED_WORD"]
+    assert _codes(single, "The ulna is angulated 23.5°.") == ["UNGROUNDED_WORD"]
+
+
+@pytest.mark.parametrize(
+    ("text", "codes"),
+    [
+        ("Compared with the ulna, the radius is more angulated (14.2° against 3.1°).", []),
+        ("Compared with the radius, the ulna is straighter: 3.1° versus 14.2°.", []),
+        ("The ulna is angulated more than 14.2°.", ["ENTITY_MISMATCH"]),
+        ("Unlike the radius, the ulna is angulated more than 14.2°.", ["ENTITY_MISMATCH"]),
+        ("The radius is fractured. The ulna is worse than 14.2°.", ["ENTITY_MISMATCH"]),
+        ("Compared with the ulna, the radius is worse (3.1° against 14.2°).", ["ENTITY_MISMATCH"]),
+    ],
+)
+def test_a_compared_number_belongs_to_the_other_bone_of_the_sentence(text, codes):
+    """T-083: "against 3.1°" is the value of the bone it is compared with, if the sentence names
+    that bone. Otherwise the number stays with the bone the clause is about."""
+    assert _codes(_wrist(), text) == codes
 
 
 def test_a_unitless_number_that_is_no_entity_value_is_not_attributed():

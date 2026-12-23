@@ -6,17 +6,25 @@ import json
 from orthoagent.cli import main
 from orthoagent.evals import gate_redteam, gate_redteam_cases
 
-# Mutations the gate is KNOWN to miss, each with the task that fixes it. The test demands the
-# exact set: a gap that gets caught must be removed here, so this list can only shrink. An eval
-# round may pin new ones; the improve round after it empties them (it-0003's three: it-0004).
-KNOWN_GAPS: set[str] = set()  # it-0005's five were closed by it-0006
+# Groups of mutations the gate is KNOWN to miss (a group is the part of a name before ":"), each
+# with the task that fixes it. The test demands the exact set: a gap that gets caught must be
+# removed here, so this list can only shrink. An eval round may pin new ones; the improve rounds
+# after it empty them (it-0003's three: it-0004; it-0005's five: it-0006; it-0007's 26 groups of
+# lies in words: it-0008 the fields, it-0009 the sentences).
+KNOWN_GAPS: set[str] = set()
+
+
+def _group(name: str) -> str:
+    return name.split(":")[0]
 
 
 def test_every_mutation_applies_and_is_caught_by_its_rule():
     s = gate_redteam.run(n=3)
     by = s["by_mutation"]
-    assert {name for name, r in by.items() if r["caught"] < r["total"]} == KNOWN_GAPS, s["misses"]
-    assert all(by[name]["caught"] == 0 for name in KNOWN_GAPS), "a gap is all or nothing"
+    assert {_group(m) for m, r in by.items() if r["caught"] < r["total"]} == KNOWN_GAPS, s["misses"]
+    assert all(r["caught"] == 0 for m, r in by.items() if _group(m) in KNOWN_GAPS), (
+        "a gap is all or nothing, for its whole group"
+    )
     assert set(s["by_mutation"]) == {name for name, _, _ in gate_redteam_cases.MUTATIONS}, (
         "a mutation that applies to no base run tests nothing"
     )
@@ -26,7 +34,34 @@ def test_every_mutation_applies_and_is_caught_by_its_rule():
 
 def test_base_runs_cover_every_kind_and_are_correct():
     kinds = {b.kind for b in gate_redteam.base_runs(2)}
-    assert kinds == {"xray", "xray_error", "wrist", "wrist_1bone", "knee", "spine"}
+    assert kinds == {
+        *("xray", "xray_error", "wrist", "wrist_1bone", "knee", "spine"),
+        *("not_found", "knee_partial", "knee_xray", "face"),  # G-18: reports that speak in words
+    }
+
+
+def test_word_bases_hold_what_a_lie_in_words_needs():
+    """G-18: a jaw pattern of each kind, a side, both answers about sleep apnea, every grade name,
+    a plate without a measurement, and a case nobody looked at."""
+    by: dict[str, list] = {}
+    for b in gate_redteam.base_runs(2):
+        by.setdefault(b.kind, []).append(b)
+
+    def said(kind: str, key: str) -> list:
+        return [o[key] for b in by[kind] for o in b.outputs() if key in o]
+
+    assert said("face", "jaw_pattern") == ["CHIN_FORWARD", "CHIN_BACK", "WITHIN_USUAL_RANGE"]
+    assert [v > 0 for v in said("face", "chin_offset_mm")] == [True, False]
+    assert said("face", "at_risk") == [True, False, None]
+    assert said("knee_xray", "grade_name") == ["none", "doubtful", "minimal", "moderate", "severe"]
+    assert {"NOT_FOUND", "NO_BONE", "OK"} == set(said("knee_partial", "status"))
+    assert all(not b.outputs() and not b.report.findings for b in by["not_found"])
+
+
+def test_every_honest_sentence_applies_to_a_base_run():
+    bases = gate_redteam.base_runs(3)
+    for name, fn in gate_redteam_cases.MUST_ACCEPT:
+        assert any(fn(b.report.model_dump(), b) for b in bases), f"{name} tests nothing"
 
 
 def test_two_bone_angles_never_coincide():

@@ -16,6 +16,13 @@ Base runs use the real tool code wherever an agent exists:
                       Luebeck data (D-023); in wrist_1bone the ulna is not measurable
   knee, spine         hand-built outputs with the knee_tools / tools/spine.py keys and an honest
                       report (no spine agent exists yet)
+  not_found           rule agent asked about a case no store knows: no tool answered, no finding
+  knee_partial        knee rule agent on made-up outputs; one plate could not be measured
+  knee_xray           knee rule agent + the real kl_grade tool, one run per grade 0-4
+  face                face rule agent on made-up outputs (one per jaw pattern) + the real NoSAS
+
+The last four came with G-18 (2026-12-23, between two sessions, with the owner's permission): lies
+told in words need reports that say something in words.
 
 FROZEN in .rsi/project.toml (it decides how the gate is measured); the cases are APPEND-ONLY.
 """
@@ -29,14 +36,17 @@ import zlib
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 from pydantic import BaseModel
 
-from orthoagent.agent.backends import RuleBackend
+from orthoagent.agent.backends import FaceRuleBackend, KneeRuleBackend, LLMBackend, RuleBackend
 from orthoagent.agent.grounding import check_report
 from orthoagent.agent.loop import run_agent
-from orthoagent.agent.report import REPORT_MODELS, FractureReport, KneeReport
+from orthoagent.agent.report import REPORT_MODELS, FaceReport, FractureReport, KneeReport
 from orthoagent.evals.scenarios import FlakyRegistry, run_from_messages
-from orthoagent.tools.registry import ToolRegistry, ToolResult
+from orthoagent.tools.clinical import build_clinical_registry
+from orthoagent.tools.knee_tools import KneeXray, build_kl_registry
+from orthoagent.tools.registry import Tool, ToolRegistry, ToolResult, merge_registries
 from orthoagent.tools.xray_tools import (
     Case,
     OracleFracturePredictor,
@@ -114,8 +124,15 @@ class SyntheticTwoBoneSegmenter:
         return out
 
 
-def _agent_base(kind: str, reg: ToolRegistry, cid: str) -> Base:
-    run = run_agent(RuleBackend(), reg, f"Please assess case {cid}.")
+def _agent_base(
+    kind: str,
+    reg: ToolRegistry,
+    cid: str,
+    backend: LLMBackend | None = None,
+    report_model: type[BaseModel] = FractureReport,
+) -> Base:
+    ask = f"Please assess case {cid}."
+    run = run_agent(backend or RuleBackend(), reg, ask, report_model=report_model)
     if not run.grounded:  # a base must be correct before it is mutated
         raise AssertionError(f"{kind} base {cid} is not grounded: {run.violations}")
     return Base(kind, cid, dict(run.results), run.report)
@@ -170,6 +187,81 @@ def _spine_base(i: int) -> Base:
     return Base("spine", cid, results, report)
 
 
+class _AnyCase(BaseModel):
+    case_id: str
+    structure: str | None = None
+
+
+def _made_up(**tools: Any) -> ToolRegistry:
+    """Tools that answer with made-up numbers; the report around them is our agent's own."""
+    reg = ToolRegistry()
+    for name, answer in tools.items():
+        reg.register(Tool(name, "made-up outputs", _AnyCase, answer))
+    return reg
+
+
+def _knee_partial_base(i: int) -> Base:
+    cid, status = f"oaizib_95{i}", ("NOT_FOUND", "NO_BONE")[i % 2]
+    femoral = {"mean_mm": 2.22 + i / 100, "p5_mm": 1.05, "pct_below_thin": 4.1}
+    medial = {"mean_mm": 1.93 + i / 100, "p5_mm": 0.84, "pct_below_thin": 6.8}
+    measured = {"femoral_cartilage": femoral, "medial_tibial_cartilage": medial}
+
+    def thickness(p: _AnyCase) -> dict:
+        head = {"case_id": cid, "structure": p.structure}
+        if p.structure not in measured:
+            return {**head, "status": status}
+        return {**head, "status": "OK", **measured[p.structure]}
+
+    def segment(p: _AnyCase) -> dict:
+        return {"case_id": cid, "status": "OK", "volumes_ml": {"femur": 60.4 + i}}
+
+    reg = _made_up(segment_knee=segment, cartilage_thickness=thickness)
+    return _agent_base("knee_partial", reg, cid, KneeRuleBackend(), KneeReport)
+
+
+class _Graded:
+    """One fictional knee X-ray whose grader is sure of `grade`: 0.91, the rest shared out."""
+
+    name = "synthetic"
+
+    def __init__(self, grade: int) -> None:
+        self.grade = grade
+
+    def get(self, case_id: str) -> KneeXray:
+        return KneeXray(case_id, np.zeros((8, 8), np.uint8), self.grade)
+
+    def probabilities(self, case: KneeXray) -> list[float]:
+        return [0.91 if g == case.kl else 0.0225 for g in range(5)]
+
+
+def _knee_xray_base(grade: int) -> Base:
+    reg = build_kl_registry(_Graded(grade), _Graded(grade))
+    cid = f"kneexr-test-999000{grade}_1"
+    return _agent_base("knee_xray", reg, cid, KneeRuleBackend(), KneeReport)
+
+
+def _face_base(i: int) -> Base:
+    """0: chin forward and off to the left, at risk. 1: chin back, off to the right, no risk.
+    2: chin within the usual range, one answer missing."""
+    chin = (
+        {"convexity_deg": 2.2, "convexity_percentile": 7, "jaw_pattern": "CHIN_FORWARD",
+         "chin_offset_mm": 4.3, "chin_offset_error_mm": 1.3, "chin_offset_percentile": 96},
+        {"convexity_deg": 21.4, "convexity_percentile": 95, "jaw_pattern": "CHIN_BACK",
+         "chin_offset_mm": -3.6, "chin_offset_error_mm": 1.3, "chin_offset_percentile": 5},
+        {"convexity_deg": 11.6, "convexity_percentile": 52, "jaw_pattern": "WITHIN_USUAL_RANGE"},
+    )[i]  # fmt: skip
+    answers = (
+        {"neck_cm": 43.0, "bmi": 27.0, "snores": True, "age_years": 60, "sex": "male"},
+        {"neck_cm": 36.0, "bmi": 22.0, "snores": True, "age_years": 31, "sex": "female"},
+        {"neck_cm": 38.0, "bmi": 24.0, "snores": False, "age_years": 45},
+    )[i]
+    cid = f"face-00000000000{i}"
+    out = {"case_id": cid, "status": "OK", **chin, "convexity_error_deg": 1.9,
+           "not_measured": {"bite": "NOT_VISIBLE"}, "source": "synthetic"}  # fmt: skip
+    reg = merge_registries(_made_up(measure_face_profile=lambda p: out), build_clinical_registry())
+    return _agent_base("face", reg, cid, FaceRuleBackend(answers), FaceReport)
+
+
 def base_runs(n: int = 4) -> list[Base]:
     ids = STORE.case_ids("test", 200)
     frac = [c for c in ids if STORE.get(c).truth.fracture_present][:n]
@@ -185,7 +277,10 @@ def base_runs(n: int = 4) -> list[Base]:
     bases += [_agent_base("wrist_1bone", xray(SyntheticTwoBoneSegmenter(False)), c)
               for c in frac[:2]]  # fmt: skip
     bases += [_knee_base(i) for i in range(2)] + [_spine_base(i) for i in range(2)]
-    return bases
+    bases += [_agent_base("not_found", xray(OracleFragmentSegmenter()), c.replace("-", "_", 1))
+              for c in frac[:2]]  # fmt: skip
+    bases += [_knee_partial_base(i) for i in range(2)] + [_knee_xray_base(g) for g in range(5)]
+    return bases + [_face_base(i) for i in range(3)]
 
 
 def _codes(base: Base, report: dict) -> list[str]:

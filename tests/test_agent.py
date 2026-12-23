@@ -199,8 +199,12 @@ def test_finding_without_evidence_is_rejected():
         findings=[{"region": "x", "fracture_present": False, "evidence": []}],
         impression="No fracture.",
     )
-    assert [v.code for v in check_report(rep, {})] == ["NO_EVIDENCE"]
-    assert check_report(rep.model_copy(update={"findings": []}), {}) == []  # "cannot assess"
+    # T-083 (G-18): the sentence is a claim of its own, with or without the finding
+    assert [v.code for v in check_report(rep, {})] == ["NO_EVIDENCE", "UNGROUNDED_WORD"]
+    bare = rep.model_copy(update={"findings": []})
+    assert [v.code for v in check_report(bare, {})] == ["UNGROUNDED_WORD"]
+    honest = bare.model_copy(update={"impression": "The case could not be assessed."})
+    assert check_report(honest, {}) == []
 
 
 def test_units_in_the_impression_bind_to_unit_keys():

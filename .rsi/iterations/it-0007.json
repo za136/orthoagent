@@ -1,0 +1,29 @@
+{
+  "id": "it-0007",
+  "title": "Red-team: lies told in words",
+  "slug": "red-team-lies-told-in-words",
+  "kind": "eval",
+  "hypothesis": "The gate checks numbers and yes/no fields, not what a report says in words. Stored runs of untrained models name body parts no tool returned (60 of 2,030 reports; 43 were accepted). Pin these lies as must-reject cases: category fields (region, structure, status, kind), sentences that deny or claim a fracture against the tool, findings and places no tool reports, swapped cartilage plates, a wrong arthritis grade, jaw and sleep apnea words that contradict the tool.",
+  "targets": [],
+  "raises_bar": [
+    "gate_catch_rate"
+  ],
+  "source": "IDEAS G-18, project review 2026-12-23",
+  "plan": "Append lies and honest sentences to gate_redteam_cases.py, grouped by name; pin the lies the gate misses as KNOWN_GAPS groups (all or nothing). No gate change. The honest sentences come from the shapes real models wrote.",
+  "base_branch": "rsi/session-20261223",
+  "baseline_sha": "e66e83144757944e06e512ff065f17b91eb2a5b8",
+  "baseline": {
+    "tests_passed": 534.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 324.0,
+    "gate_accept_cases": 144.0,
+    "gate_catch_rate": 1.0
+  },
+  "proposed": "2026-12-23T18:40:53Z"
+}

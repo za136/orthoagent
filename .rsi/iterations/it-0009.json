@@ -1,0 +1,29 @@
+{
+  "id": "it-0009",
+  "title": "Gate: a word in the impression names its source",
+  "slug": "gate-a-word-in-the-impression-names-its",
+  "kind": "improve",
+  "hypothesis": "A sentence can be checked clause by clause, like a number. A verdict (fracture, angulated, arthritis, severity, jaw, side, risk) must equal the answer of a tool that looked; a finding, a treatment or a body part must be named by a tool output; cartilage plates, the KL grade and the NoSAS score own their numbers. Clauses that claim nothing are skipped: not assessed, cannot be told, general truths, questions, advice to check something. Expected: the 18 text groups of it-0007 are caught, 0 false rejects, no changed verdict in the 17,675 stored runs. Two old tests encode the old leniency and get stricter.",
+  "targets": [
+    "gate_catch_rate"
+  ],
+  "raises_bar": [],
+  "source": "IDEAS G-18, KNOWN_GAPS of it-0007 (impression)",
+  "plan": "A prototype outside the repo already catches every case; it was built while attacking the idea. In the repo the tests come first: tests/test_grounding_words.py for the reader, the 18 groups leave KNOWN_GAPS, the two lenient tests are raised. Then score the 119 held-out sentences once (written before the rule, sha256 0593ff309fa70a0a...), re-grade the stored runs and read every flip.",
+  "base_branch": "rsi/session-20261223",
+  "baseline_sha": "17a7adc3fc797727e22f4d422bc76184c47122ce",
+  "baseline": {
+    "tests_passed": 572.0,
+    "rule_scenario_pass_rate": 1.0,
+    "rule_duplicate_call_rate": 0.0,
+    "rule_mean_turns": 2.4583333333333335,
+    "agent_grounded_rate": 1.0,
+    "angulation_mae_deg": 0.16105451186811745,
+    "gate_false_rejects": 0.0,
+    "gate_teacher_false_rejects": 0.0,
+    "gate_redteam_cases": 1172.0,
+    "gate_accept_cases": 749.0,
+    "gate_catch_rate": 0.3396
+  },
+  "proposed": "2026-12-23T19:04:07Z"
+}

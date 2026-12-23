@@ -5,7 +5,7 @@
 Domain-specific AI agents for human bones that **measure, show their work, and refuse to
 guess**. We train the perception models ourselves on free cloud GPUs. Deterministic geometry
 tools turn model outputs into clinical numbers. An LLM agent calls those tools and writes a
-report, and a grounding gate rejects any number the tools did not produce.
+report, and a grounding gate rejects numbers, findings and body parts that no tool produced.
 
 **Research prototype, non-commercial, not a medical device.**
 

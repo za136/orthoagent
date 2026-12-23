@@ -17,6 +17,81 @@
 
 ---
 
+## Session 15 — 2026-12-23 — The checker learns to read words
+
+**TL;DR:** Until today the gate checked only numbers. A report could say "No fracture is seen" about a
+broken bone and pass. **Now a verdict, a disease or a body part needs a tool behind it, like every number**
+(in English, and for the words the gate knows). Also done, with your yes: the pull requests are merged, `main`
+is protected, the code has a licence, the harness has a backup.
+
+**What we did**
+- **Merged the nine open pull requests** (#12 to #21). `main` now accepts a change only when both GitHub
+  computers are green, for your account too.
+- **Licence:** Apache 2.0 for our code (D-048, #22). `NOTICE` lists nine files made from other people's
+  data that it does not cover.
+- **Backup:** `~/rsi-harness` is now also a private GitHub repo.
+- **G-18 in three rounds** of the self-improvement loop (T-083, D-049):
+
+  | Round | What | Lies caught |
+  |---|---|---|
+  | 1. raise the bar | 90 new kinds of lies told in words, 79 new honest sentences | 324 of 1,172 (none of the new ones) |
+  | 2. the fields | "region: wrist" needs a tool that named or measured a wrist | 398 |
+  | 3. the sentences | "no fracture", "mild arthritis", "dislocated", "left hip" need a tool that said so | 1,172 |
+
+**Why**
+- A wrong number looks strange to a doctor. A wrong word ("no fracture") sends the patient home.
+- It had already happened: 60 of 2,030 stored reports by language models name a body part that no tool
+  returned. The old gate let 43 of them through.
+
+**How**
+```
+"No fracture is seen, but the left hip is dislocated."      cut into clauses, each word asks: who said so?
+   ├─ "no fracture is seen"      a verdict     the detector said YES            CONTRADICTS_TOOL ❌
+   ├─ "dislocated"               a finding     no tool looks for this           UNGROUNDED_WORD  ❌
+   └─ "hip"                      a body part   no tool named a hip              UNGROUNDED_WORD  ❌
+
+"Dislocation was not assessed."                claims nothing                   ✅
+```
+- **Analogy:** a witness in court. For every statement the judge asks "who saw that?". "I was not there"
+  is always an honest answer, so nobody is forced to make something up.
+- **Two different rules, on purpose:**
+  - A *field* holds two or three words, so everything not on the list is refused.
+  - A *sentence* can say anything, so only words we know are checked, and the rest passes. Otherwise the
+    gate would refuse honest reports for every harmless word that is missing on our list.
+
+**What went wrong on the way** (worth remembering)
+- **My own tests were too kind to my own rule.** It caught every lie in the red-team. Then I attacked it
+  with new sentences: 15 of 105 wrong, then 24 of 71, and after the fixes 0 of 76.
+- **The locked exam.** Before writing the rule I wrote 119 sentences and put them away. Scored once at the
+  end: 72 of 74 lies caught, 45 of 45 honest ones accepted. I fixed the two misses, but 72 is the honest
+  number: once you have seen the exam, a perfect score proves nothing.
+- **The judge said "keep", and there was still a mistake in it.** A new exception also excused "the ulna is
+  angulated more than 14.2°", which the old gate had refused. I found it by reading my own change once more. Then I
+  let the old and the new gate read 30,000 generated sentences and looked only at the differences. That is
+  a better net than my eyes, so it is now on the idea list (G-22).
+- **An old bug turned up.** The gate removed the case number from the text letter by letter. With case
+  "93", an invented "0.93" turned into "0." and passed. Older than today, fixed today.
+
+**New things** (folders, files, architecture, models, infra)
+- `src/orthoagent/agent/words.py` (which words need a tool), `tests/test_grounding_words.py`.
+- The gate's new code `UNGROUNDED_WORD`; each text field in `report.py` says where its value comes from.
+- `LICENSE`, `NOTICE`, D-048, D-049, T-083 ✅.
+
+**New words** (also in STUDY_GUIDE.md Part 9): held-out set, closed world, clause, false reassurance,
+omission.
+
+**Next**
+- **You:** look at the pull request of this session and merge it. The loop may not merge itself.
+- **Then:** the tool learns to refuse pictures it was not built for (T-061).
+- **The next hole in the gate:** a report that simply *does not mention* the fracture still passes (G-19).
+
+**🔁 Recall**
+<details><summary>1. Why is "no dislocation" refused, although there may really be none?</summary>No tool looked for a dislocation. The gate does not ask "is it true?" but "who said so?". "Dislocation was not assessed" is the honest sentence.</details>
+<details><summary>2. Why may the gate refuse unknown words in `region`, but not in a sentence?</summary>In `region` there is always an honest way out: "unspecified". A sentence can say thousands of harmless things, and refusing them all would block honest reports.</details>
+<details><summary>3. The rule now gets 119 of 119 on the locked sentences. Why do we still say 72 of 74?</summary>The two misses were fixed after looking at them. From then on the set is practice material, no longer an exam.</details>
+
+---
+
 ## Session 14 — 2026-12-23 — A second pair of eyes, and "do we need a harness?"
 
 **TL;DR:** You asked whether we should build a harness. **No: we already have three, and they work.**

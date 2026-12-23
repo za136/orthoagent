@@ -1,20 +1,20 @@
 # HANDOFF: where we are
 
-_Last updated: 2026-12-23 (session 15: the stack is merged, G-18 started)._ Keep this short:
+_Last updated: 2026-12-23 (session 15: the stack is merged, the gate reads words)._ Keep this short:
 current state, next task, what is unverified. History goes in git, DECISIONS.md and
 docs/learn/LOGBOOK.md.
 
 ## Start here (next session)
-1. **`main` is up to date again:** #12 to #21 were merged on 2026-12-23, and GitHub is green on it.
-   Start new work on a branch from `main`.
+1. **The pull request of `rsi/session-20261223` waits for the owner** (the gate reads words: T-083, D-049).
+   Only a human merges an RSI session. Once it is merged, start new work on a branch from `main`.
 2. **`main` is protected:** a change gets in only through a pull request with both GitHub jobs green, for
    the owner's account too. A direct push to `main` is refused.
-3. **G-18 (lies told in words) is being built** on `rsi/session-20261223`. If that branch has an open pull
-   request, read its description first: it needs the owner's review and merge.
-4. **After G-18: T-061, the input guard.** First a failing test in `tests/test_input_guard.py`: two
+3. **Next task: T-061, the input guard.** First a failing test in `tests/test_input_guard.py`: two
    synthetic X-rays glued side by side must come back from `analyze` as `UNSUPPORTED_INPUT`, without a
    measurement. For the check on real pictures, glue views from `data/grazpedwri-448` (local only). The two
    web pictures of D-042 are not under `data/` or `runs/` (searched by name).
+4. **Next hole in the gate: G-19.** A report that does not mention the fracture a tool found still passes.
+   That is a new RSI session, after the merge.
 5. **The full check in 67 s instead of over 2 min** (same tests; P-17): lint first, then five parts side by
    side with `OMP_NUM_THREADS=1`: smoke · `test_onnx`, `test_receipts` · `test_training`, `test_classifier`,
    `test_agent_fracatlas` · `test_dense`, `test_axis_task` · all other tests with `--ignore`.
@@ -28,10 +28,14 @@ docs/learn/LOGBOOK.md.
   frozen red-team runner.
 - **T-082 is done (D-047): GitHub runs all of `scripts/verify.sh` on every pull request,** on two clean
   machines (documented install on Python 3.10; every extra on 3.12, nothing skipped).
-- **Do we need a harness?** No new one (`docs/reviews/2026-12-23-harness-review.md`). Worth adding: word
-  checks in the gate (G-18), then one repair turn for the language model (T-075).
-- **Project review, 2026-12-23:** `docs/reviews/2026-12-23-project-review.md`. Still open: the gate reads
-  numbers, not words (G-18), and pictures we never trained on get confident answers (T-061).
+- **T-083 is done (D-049): the gate reads words.** A verdict, a disease, a treatment or a body part needs a
+  tool output that says so (`agent/words.py`; the text fields of a finding declare their source in
+  `report.py`). Red-team 1,172/1,172, 0 false rejects; sentences written before the rule: 72 of 74 lies,
+  45 of 45 honest. The served model's pass count is unchanged (364 of 400); untrained Gemma's is 346 (was 350).
+- **Do we need a harness?** No new one (`docs/reviews/2026-12-23-harness-review.md`). Still worth adding:
+  one repair turn for the language model (T-075).
+- **Project review, 2026-12-23:** `docs/reviews/2026-12-23-project-review.md`. Still open:
+  pictures we never trained on get confident answers (T-061).
 - **T-080 is done (D-046), a side test the owner asked for:** `scripts/face/photo_to_head.py`
   (Google GNM, own environment) → head file → `orthoagent face` → grounded jaw profile.
   - Against 3D scans of 256 people: chin angle from a side photo off by 1.9° (guessing: 4.8°).
@@ -76,7 +80,10 @@ docs/learn/LOGBOOK.md.
   **Session 2 (2026-12-17, branch `rsi/session-20261217`), 3/3, all KEEP:** T-079 closed
   (169/169) → five older holes pinned (hyphenated '37.9-degree' / '6.7-mm' numbers and '37.9º'
   were never scanned) → closed: red-team **231/231**, 0 false rejects (112 honest variants,
-  11,264 teacher rows). `rsi report` prints both sessions; `rsi ledger verify` OK.
+  11,264 teacher rows).
+  **Session 3 (2026-12-23, branch `rsi/session-20261223`), 3/3, all KEEP:** 90 kinds of lies in words pinned →
+  the fields of a finding name their source → the sentences do too (T-083). The owner allowed the change to
+  the frozen runner. `rsi report` prints all sessions; `rsi ledger verify` OK.
   A local pre-commit secret scan is installed (`.git/hooks/pre-commit`, P-15 half done).
 - **Session 10 results** (all in docs): T-038 SFT v3 **REJECT** (D-034; 14/18 combined
   failures are `"region": null`); T-031 done (MedGemma nothink weak); A-x15 fold 0: ulna 5 → 6 of
@@ -94,9 +101,9 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 
 0. **Owner decides:** the jaw as a real module? Then on side X-rays (T-081, after T-052), where
    bone and teeth are visible. A face photo cannot get there.
-1. **RSI session 3, running:** G-18 (pin the word lies of the review, then close them). After it, in a
-   later session: G-17 (pin the two known false rejects, then fix them), then G-16 (numbers as words,
-   slash lists).
+1. **RSI session 4 (after the merge):** G-19 (a report that leaves out the fracture), then G-20 (swapped
+   numbers in brackets), G-17 (pin the two known false rejects, then fix them), G-16 (numbers as words,
+   slash lists). Three rounds are the budget, so this is more than one session.
 2. **Track 1 (laptop), in order** (design: `docs/DEPLOYMENT.md`, D-039): ~~T-060~~ ✅ →
    ~~T-062~~ ✅ → ~~T-067~~ ✅ → ~~T-068~~ ✅ → **T-069 `web/` package (next)**. The project review
    advises T-061 (input guard) and T-064 (± bands) before it, because `analyze` answers today:
@@ -118,7 +125,10 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
 4. T-035 (Q4 vs bf16, an L4 hour) on SFT v2 (the served student); T-048 follow-up (GPU).
 
 ## Unverified / known issues
-- **The repair turn (T-075) has never been tried.** "14 of 50 failures would be enough" is what it would
+- **The word check has met only two kinds of text:** sentences by one author, and the stored runs of our own
+  models, which hold almost no lies in words. It reads English only (G-21). The next LLM eval is its first real test:
+  read every `UNGROUNDED_WORD` by eye and count the unfair ones.
+- **The repair turn (T-075) has never been tried.** "18 of 54 failures would be enough" is what it would
   take to match SFT v2, not a result.
 - **The face tool has never seen a phone photo of a real person** (T-080): the 256 test photos are
   studio pictures, and the only video was a synthetic head. Also untested: children, older people,
@@ -137,7 +147,7 @@ Laptop = Phase 5 "first user"; GPU = the spine. The LLM is frozen after T-039.
   strict on purpose (T-031).
 - `ENTITY_MISMATCH` (T-074) has only been tested by the red-team: no stored LLM run has a
   per-bone or curve output yet. The first LLM eval on a wrist or spine case will be its first
-  real test. Three known holes are pinned (T-079).
+  real test.
 - Kaggle T4x2 DDP is still unverified live. Data loading caps the 2-vCPU T4 (IDEAS P-10).
 - Hardware shortcut: 97/99 FracAtlas images with metal are fractured (IDEAS A-x6).
 
