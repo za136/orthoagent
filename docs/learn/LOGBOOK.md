@@ -31,7 +31,7 @@ request, and its very first run found a bug that this laptop could not see.
 - **A new test guards the public repo:** no datasets, no model files, no passwords in git.
 
 **Why**
-- The project review said it: only one laptop had ever run our tests.
+- The project review said it: since 7 December, only this laptop has run our tests.
 - "Works on my computer" proves little. A stranger starts with an empty one.
 
 **How**

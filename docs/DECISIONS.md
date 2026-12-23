@@ -1136,8 +1136,8 @@ that matters.
 
 ## D-047: T-082 GitHub runs the whole done-check on every pull request, in two clean environments; no new harness is built
 
-**Context.** The project review (2026-12-23) found that only one laptop had ever run the tests. The
-owner then asked whether we need to build a harness and whether it would add value.
+**Context.** Since the move to the 16 GB laptop (T-010, 7 December), no other machine had run the tests
+(project review, 2026-12-23). The owner then asked whether we need to build a harness and whether it would add value.
 
 **Decision.**
 1. **CI runs `scripts/verify.sh` itself,** not a copy of its steps, so the laptop and GitHub can

@@ -16,7 +16,7 @@ decides what happens next. Every number below was measured today on stored runs 
 | Around what | Where | What it has shown | Advice |
 |---|---|---|---|
 | **the language model** | `agent/loop.py` (156 lines) and the gate | 368 of 2,260 stored runs failed. The gate had flagged all 368. The loop then stops: it never tells the model what was wrong | add one repair turn (T-075) |
-| **our tests and evals** | `scripts/verify.sh`, scenarios, red-team, golden fixtures | until today they had run on one laptop only | done: T-082 |
+| **our tests and evals** | `scripts/verify.sh`, scenarios, red-team, golden fixtures | since 7 December they had run on one laptop only | done: T-082 |
 | **our own changes** | `~/rsi-harness` (2,470 lines) | 6 rounds in 2 sessions, 3 to 11 minutes each: eight holes in the gate found and closed. All 6 rounds were kept, so it has not yet had to stop a bad change | use it for G-18, do not extend it |
 
 ## Where the added value is
