@@ -1,37 +1,37 @@
 {
-  "label": "baseline",
+  "label": "it-0007 candidate",
   "project": "orthoagent",
   "manifest_digest": "6d391887ce41e3e52bba1b936a88eb77f18b9a80a15ddd6fef3cab0cef939811",
-  "time": "2026-12-23T18:36:44Z",
+  "time": "2026-12-23T18:47:40Z",
   "git": {
-    "sha": "e66e83144757944e06e512ff065f17b91eb2a5b8",
-    "tree": "440ff74c0eb998ad6de6d3542a2c07db8e407d15",
-    "branch": "rsi/session-20261223",
+    "sha": "491d96f69aa3c57447647345a10b3e7712f47efb",
+    "tree": "357b09534b523c11fe6671eb51715130200fe849",
+    "branch": "rsi/it-0007-red-team-lies-told-in-words",
     "dirty": false
   },
   "verify": {
     "ok": true,
     "exit": 0,
     "timed_out": false,
-    "seconds": 161.9,
+    "seconds": 278.0,
     "tail": [
       "........................................................................ [ 94%]",
-      "..............................                                           [100%]",
+      "...............................                                          [100%]",
       "=============================== warnings summary ===============================",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
       "tests/test_training.py::test_bench_reports_throughput_per_variant",
-      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=407919) is multi-threaded, use of fork() may lead to deadlocks in the child.",
+      "  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=410314) is multi-threaded, use of fork() may lead to deadlocks in the child.",
       "    self.pid = os.fork()",
       "",
       "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
-      "534 passed, 1 deselected, 2 warnings in 136.87s (0:02:16)",
+      "535 passed, 1 deselected, 2 warnings in 210.77s (0:03:30)",
       "SMOKE OK  run=cls-smoke-12785fcc  steps=60  loss 0.701 -> 0.444  {'val_loss': 0.5289737656712532, 'val_acc': 0.734375, 'val_auroc': 0.8999258710155671, 'val_sens_at_spec90': 0.676056338028169}",
       "verify: OK"
     ]
   },
   "metrics": {
     "tests_passed": {
-      "value": 534.0,
+      "value": 535.0,
       "ok": true,
       "kind": "guard"
     },
@@ -71,17 +71,17 @@
       "kind": "guard"
     },
     "gate_redteam_cases": {
-      "value": 324.0,
+      "value": 1172.0,
       "ok": true,
       "kind": "guard"
     },
     "gate_accept_cases": {
-      "value": 144.0,
+      "value": 749.0,
       "ok": true,
       "kind": "guard"
     },
     "gate_catch_rate": {
-      "value": 1.0,
+      "value": 0.2765,
       "ok": true,
       "kind": "target"
     }
